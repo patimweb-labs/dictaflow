@@ -13,3 +13,5 @@ path = "src/main.rs"
 dictaflow-core = { path = "../core" }
 anyhow.workspace = true
 serde_json.workspace = true
+ureq.workspace = true
+dirs.workspace = true

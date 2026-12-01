@@ -90,15 +90,12 @@ impl Capture {
             .unwrap_or_default()
     }
 
-    pub fn stop(mut self) -> Vec<f32> {
+    pub fn stop(self) -> Vec<f32> {
         let _ = self.stream.pause();
-        let samples = self
-            .samples
+        self.samples
             .lock()
             .map(|buffer| buffer.clone())
-            .unwrap_or_default();
-        self.stream = self.stream; // keep the stream alive until here
-        samples
+            .unwrap_or_default()
     }
 }
 
