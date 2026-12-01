@@ -36,7 +36,8 @@ modules:
       - install -Dm755 linux/target/release/dictaflow-gtk /app/bin/dictaflow-gtk
       - install -Dm755 linux/target/release/dictaflow /app/bin/dictaflow
       - install -Dm644 linux/packaging/com.patimweb.DictaFlow.desktop /app/share/applications/com.patimweb.DictaFlow.desktop
-      - install -Dm644 design/brand/appicon-1024.png /app/share/icons/hicolor/1024x1024/apps/com.patimweb.DictaFlow.png
+      # Flatpak refuses icons above 512 px.
+      - install -Dm644 design/brand/appicon-512.png /app/share/icons/hicolor/512x512/apps/com.patimweb.DictaFlow.png
     sources:
       - type: dir
         path: ../..
