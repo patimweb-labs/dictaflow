@@ -28,15 +28,14 @@ for bundle in "$BIN"/*.bundle; do
 done
 
 # Attribution required by CC-BY-4.0 (weights) and Apache-2.0 (runtime).
-MODEL_DIR="$HOME/Library/Application Support/DictaFlow/Models/Phonon-2.5-CoreML"
+MODEL_DIR="$HOME/Library/Application Support/PhononDiktat/Models/Phonon-2.5-CoreML"
 for f in NOTICE LICENSE-WEIGHTS-CC-BY-4.0.txt LICENSE-RUNTIME-Apache-2.0.txt; do
     [ -f "$MODEL_DIR/$f" ] && cp "$MODEL_DIR/$f" "$APP/Contents/Resources/"
 done
 cat > "$APP/Contents/Resources/ATTRIBUTION.txt" <<'TXT'
-DictaFlow — local speech to text.
-
-macOS build uses Core ML on the Neural Engine; the Linux build (same repo)
-runs the same Parakeet model family through sherpa-onnx on the CPU.
+DictaFlow — local speech to text for macOS.
+Core ML on the Neural Engine, no Python, no server, no network after the
+one-time model download.
 
 Speech model: Phonon-2.5 Core ML by Fermion Research
   https://huggingface.co/FermionResearch/Phonon-2.5-CoreML
@@ -66,7 +65,7 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleDisplayName</key><string>DictaFlow</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleExecutable</key><string>DictaFlow</string>
-    <key>CFBundleIdentifier</key><string>de.weppelmann.dictaflow</string>
+    <key>CFBundleIdentifier</key><string>de.weppelmann.phonondiktat</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1.0</string>
     <key>CFBundleVersion</key><string>1</string>

@@ -65,51 +65,76 @@ public struct ContentView: View {
 
 struct TitleBar: View {
     @EnvironmentObject private var model: AppModel
-    @State private var showModelPicker = false
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            HStack(spacing: 14) {
-                Spacer()
-                PushToTalkPill()
-                TitlePill(icon: "lock.fill", text: "Offline")
-                enginePill
-                if WindowChrome.ownButtons { WindowButtons() }
-            }
-            .padding(.horizontal, 16)
-            .frame(height: WindowChrome.stacked ? 34 : WindowChrome.titlebarHeight)
+        Group {
+            if WindowChrome.stacked {
+                // Taller bar: the window buttons keep the corner, the brand sits below.
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 14) {
+                        Spacer()
+                        PushToTalkPill()
+                        TitlePill(icon: "lock.fill", text: "Offline")
+                        enginePill
+                    }
+                    .frame(height: 30)
 
-            HStack(spacing: 9) {
-                BrandMark(size: 26)
-                Text("DictaFlow")
-                    .font(FontBook.sans(14, .semibold))
-                    .foregroundStyle(T.ink)
+                    HStack(spacing: 9) {
+                        BrandMark(size: 26)
+                        Text("DictaFlow")
+                            .font(FontBook.sans(14, .semibold))
+                            .foregroundStyle(T.ink)
+                        Spacer()
+                    }
+                    .padding(.bottom, 10)
+                }
+                .padding(.horizontal, 16)
+            } else {
+                HStack(spacing: 14) {
+                    HStack(spacing: 9) {
+                        BrandMark(size: 26)
+                        Text("DictaFlow")
+                            .font(FontBook.sans(14, .semibold))
+                            .foregroundStyle(T.ink)
+                    }
+                    // Measured: the system buttons sit at x=9/32/55 and end at 69 pt.
+                    .padding(.leading, WindowChrome.ownButtons
+                             ? 0
+                             : max(0, WindowChrome.brandInset - 16))
+                    Spacer()
+                    PushToTalkPill()
+                    TitlePill(icon: "lock.fill", text: "Offline")
+                    enginePill
+                    if WindowChrome.ownButtons { WindowButtons() }
+                }
+                .padding(.horizontal, 16)
             }
-            .padding(.leading, WindowChrome.stacked
-                     ? 16
-                     : (WindowChrome.ownButtons ? 16 : max(0, WindowChrome.brandInset - 16)))
-            .frame(height: WindowChrome.stacked ? 48 : WindowChrome.titlebarHeight,
-                   alignment: .bottom)
-            .padding(.bottom, WindowChrome.stacked ? 6 : 0)
         }
         .frame(height: WindowChrome.titlebarHeight)
         .background(T.side)
         .overlay(alignment: .bottom) {
             Rectangle().fill(T.line).frame(height: 1)
         }
+        // Real geometry of the running window, not of a rendered snapshot: the capture
+        // instance draws itself and does not necessarily share the window's inset.
+        .background(
+            GeometryReader { proxy in
+                Color.clear.onAppear {
+                    let bar = proxy.frame(in: .global)
+                    let window = NSApp.windows.first(where: { $0.isVisible })
+                    AppLog.write(String(
+                        format: "header: bar y=%.1f h=%.1f, window h=%.1f, contentLayout=%@",
+                        bar.minY, bar.height,
+                        window?.frame.height ?? 0,
+                        NSStringFromRect(window?.contentLayoutRect ?? .zero)
+                    ))
+                }
+            }
+        )
     }
 
     private var enginePill: some View {
-        Button { showModelPicker.toggle() } label: {
-            TitlePill(dot: dotColor, text: engineText)
-        }
-        .buttonStyle(.plain)
-        .pointerStyle(.link)
-        .help("Modell wechseln")
-        .popover(isPresented: $showModelPicker, arrowEdge: .bottom) {
-            ModelPicker()
-                .environmentObject(model)
-        }
+        TitlePill(dot: dotColor, text: engineText)
     }
 
     private var engineText: String {
@@ -293,12 +318,47 @@ struct ModelCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(model.spec.title).font(FontBook.sans(13, .semibold)).foregroundStyle(T.ink)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                // The whole model switch, in one dropdown: no second screen for it.
+                Menu {
+                    ForEach(ModelSpec.all) { candidate in
+                        Button {
+                            Task { await model.use(candidate) }
+                        } label: {
+                            let mark = candidate == model.spec ? "✓  " : "     "
+                            let state = model.isInstalled(candidate)
+                                ? ""
+                                : "  ·  \(candidate.megabytes) MB laden"
+                            Text("\(mark)\(candidate.title)\(state)")
+                        }
+                    }
+                    let removable = model.installedModels.filter { $0 != model.spec }
+                    if !removable.isEmpty {
+                        Divider()
+                        ForEach(removable) { other in
+                            Button("\(other.title) löschen") {
+                                Task { await model.deleteModel(other) }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(model.spec.title)
+                            .font(FontBook.sans(13, .semibold))
+                            .foregroundStyle(T.ink)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(T.ink3)
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .linkCursor()
                 Spacer()
-                Text("346 MB").font(FontBook.mono(11)).foregroundStyle(T.ink3)
+                Text("\(model.spec.megabytes) MB").font(FontBook.mono(11)).foregroundStyle(T.ink3)
             }
-            Text("\(model.spec.languageLabel) · Core ML")
+            Text(model.spec.languageLabel + " · automatische Spracherkennung · Core ML")
                 .font(FontBook.sans(12))
                 .foregroundStyle(T.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -751,53 +811,6 @@ struct DocSection: View {
     }
 }
 
-// MARK: - Model picker
-
-/// The catalogue behind the model pill in the title bar: switch, download, delete.
-struct ModelPicker: View {
-    @EnvironmentObject private var model: AppModel
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("MODELL")
-                .font(FontBook.mono(9))
-                .tracking(1.1)
-                .foregroundStyle(T.ink3)
-
-            ForEach(ModelSpec.all) { candidate in
-                HStack(spacing: 6) {
-                    ModelRow(
-                        spec: candidate,
-                        selected: candidate == model.spec,
-                        installed: model.isInstalled(candidate)
-                    ) {
-                        Task { await model.use(candidate) }
-                    }
-                    if candidate != model.spec, model.isInstalled(candidate) {
-                        Button {
-                            Task { await model.deleteModel(candidate) }
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(T.ink3)
-                        }
-                        .buttonStyle(.plain)
-                        .pointerStyle(.link)
-                        .help("Modell löschen")
-                    }
-                }
-            }
-
-            Text("Alle Modelle teilen dasselbe Format: laden, wechseln, löschen.")
-                .font(FontBook.mono(10))
-                .foregroundStyle(T.ink3)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(width: 380)
-    }
-}
-
 // MARK: - Model catalogue
 
 /// One entry of the catalogue. All of them share the same bundle layout, so the
@@ -901,22 +914,9 @@ struct Onboarding: View {
                 HStack(spacing: 8) {
                     Chip { Text("\(model.spec.megabytes) MB") }
                     Chip { Text(model.spec.languageLabel) }
-                    if model.spec.recommended { Chip { Text("≈ 6,7 % WER Deutsch") } }
+                    Chip { Text("≈ 6,7 % WER Deutsch") }
                 }
-                .padding(.bottom, 18)
-
-                VStack(spacing: 4) {
-                    ForEach(ModelSpec.all) { candidate in
-                        ModelRow(
-                            spec: candidate,
-                            selected: candidate == model.spec,
-                            installed: model.isInstalled(candidate)
-                        ) {
-                            Task { await model.use(candidate) }
-                        }
-                    }
-                }
-                .padding(.bottom, 20)
+                .padding(.bottom, 26)
 
                 content
             }

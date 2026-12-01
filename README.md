@@ -1,133 +1,101 @@
-# Phonon Diktat
+# DictaFlow
 
-Lokale Diktat-App für macOS. Aufnahme vom Mikrofon, Text als Ergebnis — Phonon-2.5
-läuft als Core-ML-Paket auf der Neural Engine. Kein Python, kein Server, keine Cloud:
-nach dem einmaligen Modelldownload spricht die App mit niemandem mehr.
+Lokales Diktat für macOS. Aufnahme vom Mikrofon, Text als Ergebnis — das Modell läuft
+als Core-ML-Paket auf der Neural Engine. Kein Python, kein Server, keine Cloud: nach
+dem einmaligen Modelldownload spricht die App mit niemandem mehr.
 
-Name und Icon kommen aus dem Branding: **VoiceForge**. Das Markenzeichen und das
-App-Icon werden von `Scripts/make-icon.sh` aus dem Branding-Sheet geschnitten
-(`build/AppIcon.icns`, `Sources/PhononUI/Resources/Brand/logo.png`).
+Push-to-Talk: Taste halten, sprechen, loslassen — der Text landet in der App, die den
+Fokus hat. Während des Sprechens wächst das Transkript mit.
 
-Die Oberfläche folgt `design/index.html` (Design v1) — Tokens, Abstände, Komponenten
-und die Zustände (bereit, Aufnahme, dekodiert, fertig, ohne Modell) sind von dort
-übernommen. Abweichend vom Mockup gilt **eine Schriftfamilie für die ganze App**
-(Inter Tight, auch für Transkript und Zahlen); das Mockup mischte Inter Tight,
-Instrument Serif und JetBrains Mono. Umstellen lässt sich das an genau einer Stelle —
-`FontBook.serif` und `FontBook.mono` in `Sources/PhononUI/Theme.swift`.
+## Modelle
+
+Drei Pakete stehen im Katalog, alle im selben Bundle-Format (`*.mlpackage` +
+`decoder.bin` + `manifest.json` + `SHA256SUMS`), also lädt die Engine jedes davon ohne
+Sonderfall:
+
+| Modell | Sprachen | Größe | Anmerkung |
+| --- | --- | --- | --- |
+| Phonon-2.5 | 25, erkennt die Sprache selbst | 346 MB | Standard, ≈ 6,7 % WER Deutsch |
+| Phonon-2.5 English | Englisch | 345 MB | auf Englisch etwas genauer |
+| Phonon-2 | Englisch | 345 MB | Vorgänger, auf 6 von 7 Sets schwächer |
+
+Wechseln, laden und löschen geht in der App: Modell-Pille in der Kopfzeile, oder die
+Liste im Startbildschirm. `dictaflow-cli --install <id>` lädt ein Modell ohne UI.
+
+Quelle: [FermionResearch](https://huggingface.co/FermionResearch) (Weights CC-BY-4.0,
+abgeleitet von NVIDIA `parakeet-tdt-0.6b-v3`). Prüfsummen werden nach dem Download
+gegen `SHA256SUMS` verifiziert; stimmt etwas nicht, wird die Datei verworfen.
 
 ## Bauen und starten
 
 ```bash
-./Scripts/make-app.sh release          # baut build/VoiceForge.app
-open build/VoiceForge.app
+./Scripts/make-app.sh release     # baut build/DictaFlow.app
+open build/DictaFlow.app          # nicht das Binary direkt starten (siehe unten)
+./Scripts/make-dmg.sh 0.1.0       # baut build/DictaFlow-0.1.0.dmg
 ```
 
-Kein Xcode nötig — SwiftPM plus Command Line Tools genügen. Das Skript baut das
-Bundle, legt den Core-ML-Runtime-Framework und den SwiftPM-Ressourcenbundle
-(Schriften) hinein und signiert ad-hoc.
+Kein Xcode nötig — SwiftPM plus Command Line Tools genügen. `make-app.sh` legt das
+Core-ML-Runtime-Framework und die SwiftPM-Ressourcen (Schriften, Marke) ins Bundle und
+signiert es.
 
 ## Aufbau
 
 | Target | Inhalt |
-|---|---|
-| `PhononKit` | Modellverwaltung, Download, Aufnahme, Engine, CoreAudio-Geräte |
-| `PhononUI` | Design-Tokens, Komponenten, `AppModel`, `ContentView` |
-| `PhononDiktat` | Die App (Fenster, Menübefehle) |
-| `phonon-cli` | Headless-Test der Pipeline auf Audiodateien |
-| `phonon-snapshot` | Rendert jeden UI-Zustand als PNG nach `build/snapshots` |
+| --- | --- |
+| `DictaFlowKit` | Modellkatalog und -download, Aufnahme, Core-ML-Engine, CoreAudio-Geräte, Push-to-Talk, Log |
+| `DictaFlowUI` | Theme, Komponenten, `AppModel`, Fenster, Diktat-HUD, Popover |
+| `DictaFlowApp` | App-Einstieg, Fenster, Capture-/Aktivierungs-Hilfen für die Entwicklung |
+| `dictaflow-cli` | Transkription einer Datei, Modellinstallation, Live-Schleife zum Messen |
+| `dictaflow-snapshot` | rendert alle Oberflächenzustände als PNG nach `build/snapshots` |
 
-```bash
-.build/release/phonon-cli "$HOME/Library/Application Support/PhononDiktat/Models/Phonon-2.5-CoreML" TestKit/1089-134686-0000.flac
-.build/release/phonon-snapshot build/snapshots      # alle UI-Zustände als PNG
-```
+## Push-to-Talk
 
-Das eigene Fenster lässt sich ohne Bildschirmaufnahme-Berechtigung aufnehmen — wichtig,
-weil dieser Rechner keine hat und Layoutfehler sonst nur geraten werden können:
+- Auslöser wählbar: rechtes ⌥ (Standard), linkes ⌥, Fn oder rechtes ⌘. Esc verwirft.
+- Ziel: das aktive Fenster oder eine fest gebundene App. Eine gebundene App wird über
+  `open -b <bundle-id>` nach vorn geholt — `NSRunningApplication.activate` und
+  `kAXFrontmost` werden aus dem eigenen Prozess heraus ignoriert (gemessen: erst nach
+  Prozessende wirksam). Kommt das Ziel nicht nach vorn, wird **nicht** eingefügt.
+- „Fokus" gibt den Fokus nach dem Einfügen an die vorherige App zurück.
+- Ausgabe: Tippen (Unicode-Tastaturereignisse, für Terminals wie Herdr) oder Einfügen
+  über die Zwischenablage, oder automatisch nach Bundle-ID.
 
-```bash
-./build/VoiceForge.app/Contents/MacOS/PhononDiktat --capture /tmp/window.png   # 2× PNG
-```
+## Berechtigungen
 
-## Wo was liegt
+Zwei Freigaben, beide an die Bundle-ID `de.weppelmann.phonondiktat` gebunden:
 
-- Modell: `~/Library/Application Support/PhononDiktat/Models/Phonon-2.5-CoreML`
-  (346 MB, einmalig geladen, jede Datei gegen `SHA256SUMS` geprüft)
-- Aufnahmen: `~/Library/Application Support/PhononDiktat/Recordings`
-- Log: `~/Library/Logs/PhononDiktat.log` (Ladezeiten, Geräte, Transkriptionen)
-- ANE-Kompilat: `~/Library/Caches/de.weppelmann.phonondiktat` (1,2 GB, wird vom
-  System verwaltet)
+1. **Mikrofon** — beim ersten Aufnehmen.
+2. **Bedienungshilfen** — für globale Tastenerkennung und das Einfügen.
 
-## Live-Diktat
+`Scripts/make-signing-identity.sh` legt eine stabile, selbstsignierte Identität an
+(„DictaFlow Dev"). Ohne sie ist jeder Rebuild ad-hoc signiert, und macOS vergisst die
+Bedienungshilfen-Freigabe bei jedem Build, weil TCC an den cdhash bindet.
 
-Während der Aufnahme dekodiert die App das aktuelle Segment alle 500 ms neu und zeigt
-den Text wortweise mit Cursor. Nach ~1,5 s Sprechpause wird das Segment festgeschrieben
-und ein neues begonnen; beim Stoppen läuft eine finale Dekodierung über die ganze
-Aufnahme und ersetzt den Live-Text. Ein Tick kostet ~120 ms Dekodierung auf der ANE (gemessen: 30–46 ms mit den kleinen
-Encoder-Fenstern, 120 ms mit dem einen 35-s-Fenster, das die App benutzt). Die App lädt
-nur dieses eine Fenster: eine Kompilierung beim ersten Start statt vier, und ein
-Live-Tick kann nie auf ein noch nicht kompiliertes Fenster warten. Lange Dateien
-bleiben davon unberührt — 60 s Audio in 0,72 s (83×).
+Die Bundle-ID ist aus historischen Gründen `de.weppelmann.phonondiktat` geblieben:
+sie hängt an den erteilten Berechtigungen und am Modellordner. Der sichtbare Name ist
+DictaFlow.
 
-## Push-to-Talk in jede App
+Die App muss über `open`/Finder gestartet werden. Ein direkt gestartetes Binary erbt
+die Berechtigungen des Terminals, nicht die eigenen.
 
-Taste halten (Standard: rechte ⌥, wählbar), sprechen, loslassen — der Text wird in das
-Feld getippt, das gerade den Fokus hat. Während des Sprechens zeigt ein schwebendes,
-nicht aktivierendes Panel den Live-Text; Esc verwirft die Aufnahme.
+## Release
 
-Zwei Voraussetzungen:
+`.github/workflows/macos-dmg.yml` baut auf einem Tag `v*` das DMG und hängt es an das
+GitHub-Release. Im CI liegt kein Zertifikat, dort wird ad-hoc signiert — beim ersten
+Start Rechtsklick → Öffnen.
 
-1. **Bedienungshilfen** (Systemeinstellungen › Datenschutz & Sicherheit): nötig, um
-   Modifier-Tasten systemweit zu hören und ⌘V synthetisch zu senden. Ohne das Recht
-   feuert der globale Monitor einfach nie — deshalb zeigt die Pille den Status.
-2. Das Modell muss geladen sein (Fenster einmal geöffnet).
+## Fallstricke, die schon Zeit gekostet haben
 
-Eingefügt wird auf zwei Wegen, wählbar im Popover (Automatisch / ⌘V / Tippen):
-
-- **⌘V**: Transkript auf die Zwischenablage, synthetisches ⌘V, alter Inhalt nach
-  0,6 s zurück. Schnell, funktioniert in Editor, Browser, Electron.
-- **Tippen**: zeichenweise als Unicode-Key-Events. Nötig für Herdr (`dev.herdr.app`)
-  und andere Terminals, die ein fremdes ⌘V nicht annehmen. Läuft abseits des
-  Main Threads, sonst friert das Fenster ein.
-- **Automatisch** (Standard): Tippen für eine Liste bekannter Terminals, sonst ⌘V.
-
-Ist VoiceForge selbst im Vordergrund, wird nicht eingefügt — der Text steht dann
-ohnehin im Fenster.
-
-### Signatur und Berechtigungen
-
-`make-app.sh` signiert mit der Identität **VoiceForge Dev**, sobald sie existiert
-(`Scripts/make-signing-identity.sh`, einmalig). Ad-hoc-Signaturen binden die
-Bedienungshilfen-Freigabe an den `cdhash` — nach jedem Neubau wäre sie wertlos, obwohl
-der Haken in den Systemeinstellungen stehen bleibt. Mit Zertifikat bleibt sie gültig.
-
-## Fallstricke, die schon einmal Zeit gekostet haben
-
-- **Titelbar 32 pt zu tief**: `.hiddenTitleBar` hält Apples Titelbar-Streifen frei.
-  `ignoresSafeArea(.container, edges: .top)` im Scene-Inhalt behebt es; im Log steht
-  `layout: root h=680` gegen `contentLayout` 648, wenn es noch fehlt.
-- **Absturz „message sent to deallocated object"**: NSEvent-Monitore dürfen nicht aus
-  einer SwiftUI-Button-Action heraus entfernt werden. Immer einen Runloop-Tick später.
-- **Popover schließt sich nicht / stürzt ab**: Zustand erst ändern, wenn das Popover
-  zu ist (`open = false`, dann `DispatchQueue.main.async { … }`).
-- **`security import` scheitert mit „MAC verification failed"**: Homebrew-OpenSSL
-  erzeugt PKCS#12, das macOS nicht liest. `/usr/bin/openssl` (LibreSSL) plus
-  `-P … -f pkcs12` benutzen.
-
-## Verhalten
-
-- **Sprache**: Phonon-2.5 erkennt sie selbst, das Paket kennt keinen Sprachparameter.
-  Die Auswahl im Chip ist deshalb ein Etikett (mit dem WER der Sprache), kein Schalter.
-- **Mikrofon**: CoreAudio-Auswahl, gespeichert über die Geräte-UID, wird vor dem
-  Start der Engine in das Audio Unit gesetzt.
-- **Pegel**: RMS → dBFS, auf −55 … −3 dB normiert, schnelle Attack, langsame Release.
-- **Erster Start**: Das Core-ML-Paket wird einmal für die ANE kompiliert (~80 s,
-  Fortschritt mit Sekundenzähler im Onboarding). Danach lädt es in unter einer Sekunde.
-- **Text**: read-only, markierbar; „Bearbeiten" schaltet den Editor frei und markiert
-  das Transkript als „von Hand bearbeitet".
-
-## Lizenzen
-
-Gewichte: Phonon-2.5 Core ML von Fermion Research, CC-BY-4.0, abgeleitet von
-NVIDIA `parakeet-tdt-0.6b-v3`. Runtime: Apache-2.0. Schriften: Inter Tight,
-Instrument Serif, JetBrains Mono (SIL OFL). `NOTICE` und die Lizenztexte liegen im
-App-Bundle unter `Contents/Resources`.
+- `hiddenTitleBar` lässt 32 pt Fensterleiste über dem Inhalt stehen; ohne
+  `.ignoresSafeArea(.container, edges: .top)` sitzt die eigene Kopfzeile zu tief.
+- NSEvent-Monitore dürfen nicht in einer SwiftUI-Button-Action entfernt werden
+  (Absturz) — über `DispatchQueue.main.async` verschieben.
+- `NSPasteboardItem.copy()` wirft bei unbekannten Typen `doesNotRecognizeSelector`;
+  stattdessen die Rohdaten je Typ sichern und wieder einsetzen.
+- `security import` braucht `/usr/bin/openssl` (LibreSSL) und `-f pkcs12`, sonst
+  „MAC verification failed".
+- Entwicklungs-Instanzen (`--capture`, `--activate-test`) dürfen den Verlauf nicht
+  schreiben — sie laufen als zweite App-Instanz und überschreiben sonst die echte
+  `history.json`.
+- Das Logo sitzt bei 76 pt, weil die Fensterbuttons bei x=9/32/55 enden (14 pt breit,
+  Kante bei 69). Höher geht nur, wenn die Buttons wandern oder die Leiste höher wird
+  (`DF_STACKED=1`, `DF_OWN_BUTTONS=1` zum Vergleichen).

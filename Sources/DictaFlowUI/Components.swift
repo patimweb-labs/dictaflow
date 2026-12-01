@@ -97,9 +97,9 @@ public struct BrandMark: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
-    private var image: NSImage? {
-        colorScheme == .dark ? Self.lightMark : Self.darkMark
-    }
+    /// One asset: the coloured neon mark from the branding sheet. It carries its own
+    /// contrast on the dark bar; the second, monochrome asset was tried and dropped.
+    private var image: NSImage? { Self.lightMark }
 
     private let size: CGFloat
 

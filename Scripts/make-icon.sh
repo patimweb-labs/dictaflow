@@ -56,7 +56,10 @@ if start is not None and band.width - start > 40:
 if not runs:
     sys.exit("no icon tiles found in the sheet")
 
-tile_left, tile_right = max(runs, key=lambda r: r[1] - r[0])
+# Of the five variants the dark one is wanted: the third tile from the left — a dark
+# rounded square with the mark knocked out in white. Fall back to the largest tile.
+ordered = sorted(runs, key=lambda r: r[0])
+tile_left, tile_right = ordered[2] if len(ordered) >= 3 else max(runs, key=lambda r: r[1] - r[0])
 
 rows = [sum(1 for x in range(tile_left, tile_right) if pixels[x, y] > 58)
         for y in range(band.height)]

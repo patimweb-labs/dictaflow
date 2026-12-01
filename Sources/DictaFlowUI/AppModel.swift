@@ -725,7 +725,17 @@ public final class AppModel: ObservableObject {
         AppLog.write("history: \(items.count) entries loaded")
     }
 
+    /// True for the dev entry points (`--capture`, `--activate-test`). They start a
+    /// second instance of the same app, which would otherwise write its empty history
+    /// over the real one — measured: five entries in, zero out.
+    private static var isThrowawayInstance: Bool {
+        let args = CommandLine.arguments
+        return args.contains("--capture") || args.contains("--activate-test")
+            || args.contains("--snapshot")
+    }
+
     private func saveHistory() {
+        if Self.isThrowawayInstance { return }
         guard let data = try? JSONEncoder().encode(history) else { return }
         try? data.write(to: historyURL, options: .atomic)
     }

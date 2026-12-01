@@ -24,7 +24,7 @@ public enum ModelStoreError: LocalizedError {
 public enum ModelPaths {
     public static var support: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("DictaFlow", isDirectory: true)
+        let dir = base.appendingPathComponent("PhononDiktat", isDirectory: true)
         migrate(from: base, to: dir)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
@@ -35,7 +35,11 @@ public enum ModelPaths {
     private static func migrate(from base: URL, to dir: URL) {
         let fileManager = FileManager.default
         guard !fileManager.fileExists(atPath: dir.path) else { return }
-        let old = base.appendingPathComponent("PhononDiktat", isDirectory: true)
+        // The name went to DictaFlow and back; either folder may be the one on disk.
+        let old = ["DictaFlow", "PhononDiktat"]
+            .map { base.appendingPathComponent($0, isDirectory: true) }
+            .first { fileManager.fileExists(atPath: $0.path) }
+            ?? base.appendingPathComponent("DictaFlow", isDirectory: true)
         guard fileManager.fileExists(atPath: old.path) else { return }
         do {
             try fileManager.moveItem(at: old, to: dir)
