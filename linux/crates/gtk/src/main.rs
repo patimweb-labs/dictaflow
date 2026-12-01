@@ -3,13 +3,17 @@
 //! Deliberately smaller than the macOS build. Live dictation there works because the
 //! Core ML model stays in memory; here every decode is a fresh process that has to
 //! load 650 MB of weights, so the text arrives after you stop talking. Everything
-//! else — the model catalogue, push-free insertion, the Enter option — is the same.
+//! else — the model catalogue, insertion, the Enter option — is the same.
+//!
+//! Threading: GTK widgets are not `Send`, so worker threads only ever send plain data
+//! (strings, results) through a channel, and one main-loop timer does the drawing.
 
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver, Sender};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use gtk::prelude::*;
 use gtk::{gdk, glib, Application, ApplicationWindow, Box as GtkBox, Button, DropDown, Label, TextView};
 
@@ -21,6 +25,12 @@ use dictaflow_core::download;
 use dictaflow_core::insert;
 
 const APP_ID: &str = "com.patimweb.DictaFlow";
+
+enum Message {
+    DownloadProgress(String, u32),
+    DownloadDone { id: &'static str, title: String, result: Result<(), String> },
+    Transcript(Result<String, String>),
+}
 
 fn main() -> glib::ExitCode {
     let app = Application::builder().application_id(APP_ID).build();
@@ -39,6 +49,7 @@ fn build_ui(app: &Application) {
         capture: None,
         started: None,
     }));
+    let (sender, receiver): (Sender<Message>, Receiver<Message>) = channel();
 
     let window = ApplicationWindow::builder()
         .application(app)
@@ -66,10 +77,9 @@ fn build_ui(app: &Application) {
     subtitle.add_css_class("dim-label");
     root.append(&subtitle);
 
-    // ---- model row -----------------------------------------------------------
-    let model_names: Vec<&str> = catalog::all().iter().map(|spec| spec.title).collect();
-    let dropdown = DropDown::from_strings(&model_names);
-    let root_dirs = models_root();
+    // ---- model ---------------------------------------------------------------
+    let names: Vec<&str> = catalog::all().iter().map(|spec| spec.title).collect();
+    let dropdown = DropDown::from_strings(&names);
     if let Some(index) = catalog::all()
         .iter()
         .position(|spec| spec.id == config.borrow().model_id)
@@ -90,8 +100,8 @@ fn build_ui(app: &Application) {
     // ---- transcript ----------------------------------------------------------
     let transcript = TextView::new();
     transcript.set_editable(false);
+    transcript.set_cursor_visible(false);
     transcript.set_wrap_mode(gtk::WrapMode::Word);
-    transcript.set_vexpand(true);
     transcript.add_css_class("view");
     let scroll = gtk::ScrolledWindow::new();
     scroll.set_child(Some(&transcript));
@@ -106,87 +116,74 @@ fn build_ui(app: &Application) {
 
     window.set_child(Some(&root));
 
-    // Registers every time the window appears, so the state is never stale.
-    let refresh_status = {
-        let status = status.clone();
+    // ---- status text ---------------------------------------------------------
+    let describe = {
         let config = Rc::clone(&config);
-        let root_dirs = root_dirs.clone();
         move || {
             let spec = config.borrow().model();
-            let installed = spec.is_installed(&root_dirs);
+            let installed = spec.is_installed(&models_root());
             let typing = match insert::typing_tool() {
                 Some((name, _)) => format!("Tippen über {name}"),
                 None => "kein Tipp-Werkzeug — Text geht in die Zwischenablage".to_string(),
             };
-            status.set_text(&format!(
+            format!(
                 "{} · {} · {} MB · {}",
                 spec.title,
                 if installed { "geladen" } else { "nicht geladen" },
                 spec.megabytes(),
                 typing
-            ));
+            )
         }
     };
-    refresh_status();
+    status.set_text(&describe());
 
     // ---- load model ----------------------------------------------------------
     {
+        let sender = sender.clone();
         let status = status.clone();
         let config = Rc::clone(&config);
         let dropdown = dropdown.clone();
-        let root_dirs = root_dirs.clone();
         model_button.connect_clicked(move |button| {
-            let index = dropdown.selected() as usize;
-            let spec = &catalog::all()[index.min(catalog::all().len() - 1)];
-            if spec.is_installed(&root_dirs) {
+            let index = (dropdown.selected() as usize).min(catalog::all().len() - 1);
+            let spec = &catalog::all()[index];
+            if spec.is_installed(&models_root()) {
                 status.set_text("Modell ist bereits geladen.");
                 return;
             }
             button.set_sensitive(false);
-            let status = status.clone();
-            let button = button.clone();
-            let config = Rc::clone(&config);
-            let root_dirs = root_dirs.clone();
-            let spec: &'static catalog::ModelSpec = spec;
+            let sender = sender.clone();
             std::thread::spawn(move || {
-                let outcome = download::install(spec, &root_dirs, |progress| {
-                    let percent = (progress.fraction() * 100.0) as u32;
-                    let status = status.clone();
-                    glib::idle_add_local_once(move || {
-                        status.set_text(&format!("lade {} · {percent} %", progress.file));
-                    });
+                let result = download::install(spec, &models_root(), |progress| {
+                    let _ = sender.send(Message::DownloadProgress(
+                        progress.file.clone(),
+                        (progress.fraction() * 100.0) as u32,
+                    ));
                 });
-                let message = match outcome {
-                    Ok(()) => format!("{} ist geladen.", spec.title),
-                    Err(error) => format!("Download fehlgeschlagen: {error}"),
-                };
-                glib::idle_add_local_once(move || {
-                    status.set_text(&message);
-                    button.set_sensitive(true);
-                    if let Ok(mut config) = config.try_borrow_mut() {
-                        config.model_id = spec.id.to_string();
-                        let _ = config.save();
-                    }
+                let _ = sender.send(Message::DownloadDone {
+                    id: spec.id,
+                    title: spec.title.to_string(),
+                    result: result.map_err(|error| error.to_string()),
                 });
             });
+            let _ = config; // the id is written when the download finishes
         });
     }
 
     // ---- record / transcribe -------------------------------------------------
     {
+        let sender = sender.clone();
         let state = Rc::clone(&state);
         let config = Rc::clone(&config);
-        let record_button = record.clone();
-        let transcript = transcript.clone();
+        let record = record.clone();
         let status = status.clone();
+        let transcript = transcript.clone();
         record.connect_clicked(move |_| {
-            let recording = state.borrow().capture.is_some();
-            if !recording {
+            if state.borrow().capture.is_none() {
                 match Capture::start(None) {
                     Ok(capture) => {
                         state.borrow_mut().capture = Some(capture);
                         state.borrow_mut().started = Some(Instant::now());
-                        record_button.set_label("Aufnahme beenden");
+                        record.set_label("Aufnahme beenden");
                         transcript.buffer().set_text("");
                         status.set_text("Aufnahme läuft …");
                     }
@@ -197,69 +194,103 @@ fn build_ui(app: &Application) {
 
             let capture = state.borrow_mut().capture.take();
             let Some(capture) = capture else { return };
-            record_button.set_sensitive(false);
-            record_button.set_label("Aufnahme starten");
+            state.borrow_mut().started = None;
+            record.set_sensitive(false);
+            record.set_label("Aufnahme starten");
             status.set_text("Erkenne …");
 
             let rate = capture.sample_rate;
             let samples = capture.stop();
-            let samples = audio::resample(&samples, rate, TARGET_RATE);
-            let config = Rc::clone(&config);
-            let transcript = transcript.clone();
-            let status = status.clone();
-            let record_button = record_button.clone();
-
+            let model_id = config.borrow().model_id.clone();
+            let sender = sender.clone();
             std::thread::spawn(move || {
                 let result = (|| -> Result<String> {
+                    let samples = audio::resample(&samples, rate, TARGET_RATE);
                     let wav = std::env::temp_dir().join("dictaflow-capture.wav");
                     audio::write_wav(&samples, TARGET_RATE, &wav)?;
-                    let settings = Config::load();
-                    let recognizer = Recognizer::new(settings.model(), &models_root());
-                    let started = Instant::now();
-                    let text = recognizer.transcribe(&wav).context("Erkennung")?;
-                    eprintln!(
-                        "decoded {} samples in {:.2} s",
-                        samples.len(),
-                        started.elapsed().as_secs_f32()
-                    );
-                    Ok(text)
-                })();
-
-                glib::idle_add_local_once(move || {
-                    match result {
-                        Ok(text) if !text.trim().is_empty() => {
-                            transcript.buffer().set_text(&text);
-                            let settings = config.borrow();
-                            let outcome = insert::deliver(&text, settings.insert_mode);
-                            let message = match outcome {
-                                insert::Delivered::Typed(tool) => format!("eingefügt ({tool})"),
-                                insert::Delivered::Copied(tool) => {
-                                    format!("in der Zwischenablage ({tool}) — bitte einfügen")
-                                }
-                                insert::Delivered::NotPossible(reason) => reason,
-                            };
-                            status.set_text(&message);
-                            if settings.press_return_after_insert {
-                                insert::press_return();
-                            }
-                        }
-                        Ok(_) => status.set_text("Nichts erkannt."),
-                        Err(error) => status.set_text(&format!("Fehler: {error}")),
-                    }
-                    record_button.set_sensitive(true);
-                });
+                    let spec = catalog::named(&model_id).unwrap_or(&catalog::MULTILINGUAL);
+                    let recognizer = Recognizer::new(spec, &models_root());
+                    recognizer.transcribe(&wav)
+                })()
+                .map_err(|error| error.to_string());
+                let _ = sender.send(Message::Transcript(result));
             });
         });
     }
 
-    // Escape stops nothing dangerous here, but it keeps the muscle memory honest.
+    // ---- one timer that applies everything the workers produced --------------
+    {
+        let state = Rc::clone(&state);
+        let config = Rc::clone(&config);
+        let status = status.clone();
+        let record = record.clone();
+        let model_button = model_button.clone();
+        let transcript = transcript.clone();
+        glib::timeout_add_local(Duration::from_millis(200), move || {
+            while let Ok(message) = receiver.try_recv() {
+                match message {
+                    Message::DownloadProgress(file, percent) => {
+                        status.set_text(&format!("lade {file} · {percent} %"));
+                    }
+                    Message::DownloadDone { id, title, result } => {
+                        model_button.set_sensitive(true);
+                        match result {
+                            Ok(()) => {
+                                config.borrow_mut().model_id = id.to_string();
+                                let _ = config.borrow().save();
+                                status.set_text(&format!("{title} ist geladen und aktiv."));
+                            }
+                            Err(error) => status.set_text(&format!("Download fehlgeschlagen: {error}")),
+                        }
+                    }
+                    Message::Transcript(result) => {
+                        record.set_sensitive(true);
+                        match result {
+                            Ok(text) if !text.trim().is_empty() => {
+                                transcript.buffer().set_text(&text);
+                                let settings = config.borrow();
+                                let outcome = insert::deliver(&text, settings.insert_mode);
+                                let note = match outcome {
+                                    insert::Delivered::Typed(tool) => format!("eingefügt ({tool})"),
+                                    insert::Delivered::Copied(tool) => {
+                                        format!("in der Zwischenablage ({tool}) — bitte einfügen")
+                                    }
+                                    insert::Delivered::NotPossible(reason) => reason,
+                                };
+                                if settings.press_return_after_insert {
+                                    insert::press_return();
+                                }
+                                drop(settings);
+                                status.set_text(&note);
+                            }
+                            Ok(_) => status.set_text("Nichts erkannt."),
+                            Err(error) => status.set_text(&format!("Fehler: {error}")),
+                        }
+                    }
+                }
+            }
+
+            if let Some(started) = state.borrow().started {
+                status.set_text(&format!(
+                    "Aufnahme läuft … {:.1} s",
+                    started.elapsed().as_secs_f32()
+                ));
+            }
+            glib::ControlFlow::Continue
+        });
+    }
+
+    // Escape throws away a recording that was started by mistake.
     let key = gtk::EventControllerKey::new();
     {
         let state = Rc::clone(&state);
         let status = status.clone();
-        key.connect_key_pressed(move |_, key, _, _| {
-            if key == gdk::Key::Escape && state.borrow().capture.is_some() {
+        let record = record.clone();
+        key.connect_key_pressed(move |_, pressed, _, _| {
+            if pressed == gdk::Key::Escape && state.borrow().capture.is_some() {
                 state.borrow_mut().capture = None;
+                state.borrow_mut().started = None;
+                record.set_label("Aufnahme starten");
                 status.set_text("Aufnahme verworfen.");
                 return glib::Propagation::Stop;
             }
@@ -267,20 +298,6 @@ fn build_ui(app: &Application) {
         });
     }
     window.add_controller(key);
-
-    // Keep the clock ticking so the user sees that something is happening.
-    {
-        let state = Rc::clone(&state);
-        let status = status.clone();
-        glib::timeout_add_local(Duration::from_millis(500), move || {
-            if let Some(started) = state.borrow().started {
-                if state.borrow().capture.is_some() {
-                    status.set_text(&format!("Aufnahme läuft … {:.1} s", started.elapsed().as_secs_f32()));
-                }
-            }
-            glib::ControlFlow::Continue
-        });
-    }
 
     window.present();
 }
