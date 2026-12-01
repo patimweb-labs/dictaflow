@@ -65,6 +65,7 @@ public struct ContentView: View {
 
 struct TitleBar: View {
     @EnvironmentObject private var model: AppModel
+    @State private var showModelPicker = false
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -99,7 +100,16 @@ struct TitleBar: View {
     }
 
     private var enginePill: some View {
-        TitlePill(dot: dotColor, text: engineText)
+        Button { showModelPicker.toggle() } label: {
+            TitlePill(dot: dotColor, text: engineText)
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .help("Modell wechseln")
+        .popover(isPresented: $showModelPicker, arrowEdge: .bottom) {
+            ModelPicker()
+                .environmentObject(model)
+        }
     }
 
     private var engineText: String {
@@ -288,7 +298,7 @@ struct ModelCard: View {
                 Spacer()
                 Text("346 MB").font(FontBook.mono(11)).foregroundStyle(T.ink3)
             }
-            Text("25 Sprachen · automatische Spracherkennung · Core ML")
+            Text("\(model.spec.languageLabel) · Core ML")
                 .font(FontBook.sans(12))
                 .foregroundStyle(T.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -741,6 +751,123 @@ struct DocSection: View {
     }
 }
 
+// MARK: - Model picker
+
+/// The catalogue behind the model pill in the title bar: switch, download, delete.
+struct ModelPicker: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("MODELL")
+                .font(FontBook.mono(9))
+                .tracking(1.1)
+                .foregroundStyle(T.ink3)
+
+            ForEach(ModelSpec.all) { candidate in
+                HStack(spacing: 6) {
+                    ModelRow(
+                        spec: candidate,
+                        selected: candidate == model.spec,
+                        installed: model.isInstalled(candidate)
+                    ) {
+                        Task { await model.use(candidate) }
+                    }
+                    if candidate != model.spec, model.isInstalled(candidate) {
+                        Button {
+                            Task { await model.deleteModel(candidate) }
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(T.ink3)
+                        }
+                        .buttonStyle(.plain)
+                        .pointerStyle(.link)
+                        .help("Modell löschen")
+                    }
+                }
+            }
+
+            Text("Alle Modelle teilen dasselbe Format: laden, wechseln, löschen.")
+                .font(FontBook.mono(10))
+                .foregroundStyle(T.ink3)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(width: 380)
+    }
+}
+
+// MARK: - Model catalogue
+
+/// One entry of the catalogue. All of them share the same bundle layout, so the
+/// difference is which model you want, not whether it will work.
+struct ModelRow: View {
+    let spec: ModelSpec
+    let selected: Bool
+    let installed: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(alignment: .top, spacing: 11) {
+                ZStack {
+                    Circle()
+                        .strokeBorder(selected ? T.ember : T.lineStrong, lineWidth: 1.5)
+                        .frame(width: 15, height: 15)
+                    if selected {
+                        Circle().fill(T.ember).frame(width: 7, height: 7)
+                    }
+                }
+                .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 7) {
+                        Text(spec.title)
+                            .font(FontBook.sans(13, .semibold))
+                            .foregroundStyle(T.ink)
+                        if spec.recommended {
+                            Text("empfohlen")
+                                .font(FontBook.mono(9))
+                                .foregroundStyle(T.ember)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Capsule().fill(T.emberSoft))
+                        }
+                        Spacer(minLength: 8)
+                        Text("\(spec.megabytes) MB")
+                            .font(FontBook.mono(10))
+                            .foregroundStyle(T.ink3)
+                    }
+                    Text(spec.detail)
+                        .font(FontBook.sans(11.5))
+                        .foregroundStyle(T.ink2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if installed {
+                        Text("installiert")
+                            .font(FontBook.mono(9))
+                            .foregroundStyle(T.signal)
+                    }
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(selected ? T.surface2 : Color.clear)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(selected ? T.line : Color.clear, lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+    }
+}
+
 // MARK: - Onboarding
 
 struct Onboarding: View {
@@ -762,20 +889,34 @@ struct Onboarding: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
-                Text("Phonon-2.5 läuft komplett lokal auf der Neural Engine. Einmal laden – danach braucht die App nie wieder Internet.")
+                Text("Das Modell läuft komplett lokal auf der Neural Engine. Einmal laden – danach braucht die App nie wieder Internet.")
                     .font(FontBook.sans(14))
                     .lineSpacing(4)
                     .foregroundStyle(T.ink2)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
                     .padding(.bottom, 24)
 
                 HStack(spacing: 8) {
-                    Chip { Text("346 MB") }
-                    Chip { Text("25 Sprachen") }
-                    Chip { Text("≈ 6,7 % WER Deutsch") }
+                    Chip { Text("\(model.spec.megabytes) MB") }
+                    Chip { Text(model.spec.languageLabel) }
+                    if model.spec.recommended { Chip { Text("≈ 6,7 % WER Deutsch") } }
                 }
-                .padding(.bottom, 26)
+                .padding(.bottom, 18)
+
+                VStack(spacing: 4) {
+                    ForEach(ModelSpec.all) { candidate in
+                        ModelRow(
+                            spec: candidate,
+                            selected: candidate == model.spec,
+                            installed: model.isInstalled(candidate)
+                        ) {
+                            Task { await model.use(candidate) }
+                        }
+                    }
+                }
+                .padding(.bottom, 20)
 
                 content
             }

@@ -1,5 +1,37 @@
 import Foundation
 import DictaFlowKit
+
+/// `dictaflow-cli --install <model-id>` downloads a catalogue entry through the same
+/// store the app uses — a way to prove a model works before shipping it as an option.
+func installModel(id: String) async {
+    guard let spec = ModelSpec.named(id) else {
+        let known = ModelSpec.all.map { $0.id }.joined(separator: ", ")
+        print("unknown model \(id); known: \(known)")
+        exit(2)
+    }
+    print("installing \(spec.title) -> \(ModelPaths.bundle(for: spec).path)")
+    let store = ModelStore()
+    var lastLine = ""
+    do {
+        _ = try await store.install(spec) { status in
+            let line: String
+            switch status {
+            case .downloading(let fraction):
+                line = "download \(Int(fraction * 100)) %"
+            case .verifying: line = "verifying"
+            case .ready: line = "ready"
+            case .absent: line = "absent"
+            case .failed(let message): line = "failed: \(message)"
+            }
+            if line != lastLine { print(line); lastLine = line }
+        }
+        print("done: \(ModelPaths.bundle(for: spec).path)")
+    } catch {
+        print("failed: \(error.localizedDescription)")
+        exit(1)
+    }
+}
+
 import PhononCoreML
 
 // usage:
@@ -7,6 +39,10 @@ import PhononCoreML
 //   dictaflow-cli --live <model-dir> <audio>          simulate the app's live loop
 
 let args = CommandLine.arguments
+if let index = args.firstIndex(of: "--install"), args.count > index + 1 {
+    await installModel(id: args[index + 1])
+    exit(0)
+}
 var rest = Array(args.dropFirst())
 let liveMode = rest.first == "--live"
 if liveMode { rest.removeFirst() }

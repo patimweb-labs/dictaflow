@@ -84,6 +84,12 @@ public actor ModelStore {
         }
     }
 
+    /// Deletes a downloaded bundle. The 346 MB per model are worth reclaiming.
+    public func remove(_ spec: ModelSpec) {
+        let root = ModelPaths.bundle(for: spec)
+        try? FileManager.default.removeItem(at: root)
+    }
+
     public func install(
         _ spec: ModelSpec,
         progress: @escaping @Sendable (ModelStatus) -> Void

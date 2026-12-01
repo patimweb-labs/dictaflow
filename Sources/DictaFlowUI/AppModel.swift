@@ -105,7 +105,11 @@ public final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(inputDeviceUID, forKey: "inputDeviceUID") }
     }
 
-    public let spec = ModelSpec.multilingual
+    /// The model in use. Every entry in the catalogue shares the same layout, so
+    /// switching is a reload — the engine does not know which one it got.
+    @Published public var spec: ModelSpec {
+        didSet { UserDefaults.standard.set(spec.id, forKey: "modelID") }
+    }
     public let recorder = Recorder()
 
     private let store = ModelStore()
@@ -151,6 +155,7 @@ public final class AppModel: ObservableObject {
     }
 
     public init() {
+        spec = ModelSpec.named(UserDefaults.standard.string(forKey: "modelID") ?? "") ?? .multilingual
         languageID = UserDefaults.standard.string(forKey: "languageID") ?? "de"
         inputDeviceUID = UserDefaults.standard.string(forKey: "inputDeviceUID")
         pttEnabled = UserDefaults.standard.bool(forKey: "pttEnabled")
@@ -419,6 +424,47 @@ public final class AppModel: ObservableObject {
         devices = AudioDevices.inputs()
         if inputDeviceUID == nil { inputDeviceUID = AudioDevices.defaultInput()?.uid }
         AppLog.write("inputs: \(devices.map { $0.name }.joined(separator: ", "))")
+    }
+
+    /// Models that are on disk right now.
+    public var installedModels: [ModelSpec] {
+        ModelSpec.all.filter { store.isInstalled($0) }
+    }
+
+    public func isInstalled(_ model: ModelSpec) -> Bool {
+        store.isInstalled(model)
+    }
+
+    /// Switches the active model and loads it, downloading it first when missing.
+    public func use(_ model: ModelSpec) async {
+        guard model != spec else { return }
+        await stopForModelChange()
+        spec = model
+        if store.isInstalled(model) {
+            modelStatus = .ready
+            await loadEngine()
+        } else {
+            modelStatus = .absent
+            statusLine = "Modell noch nicht geladen"
+            await downloadModel()
+        }
+    }
+
+    public func deleteModel(_ model: ModelSpec) async {
+        guard model != spec else {
+            errorText = "Das aktive Modell lässt sich nicht löschen. Erst ein anderes wählen."
+            return
+        }
+        await store.remove(model)
+        AppLog.write("model removed: \(model.id)")
+        objectWillChange.send()
+    }
+
+    private func stopForModelChange() async {
+        engineState = .preparing("Modellwechsel …")
+        liveTask?.cancel()
+        liveTask = nil
+        recorder.stop()
     }
 
     public func downloadModel() async {
@@ -750,6 +796,7 @@ public final class AppModel: ObservableObject {
     }
 
     public init(preview: PreviewState) {
+        spec = .multilingual
         FontBook.register()
         languageID = "de"
         inputDeviceUID = nil
