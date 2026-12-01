@@ -1,0 +1,26 @@
+{
+ "name": "Phonon-2.5 Core ML",
+ "model": "phonon-2.5",
+ "version": "3.2",
+ "container_sha256": "17cb62d08e751a41819eb779db089aa7ac4eb2bab433ba5c2991d8cbd3cfefb9",
+ "multifunction": "Phonon-2.5.mlpackage",
+ "functions_s": [
+  5,
+  10,
+  15,
+  35
+ ],
+ "program_prefix": "enc_",
+ "frames_rule": "hf",
+ "long_audio": "windows15",
+ "window_s": 15,
+ "band_min_s": 10,
+ "overlap_s": 2.0,
+ "single_shot_max_s": 35,
+ "residual_scale": 64.0,
+ "leading_pad_s": 0.25,
+ "expander_kit": "kit",
+ "final_sigma": true,
+ "min_os": "macOS 15 / iOS 18",
+ "compute_units": "cpuAndNeuralEngine"
+}

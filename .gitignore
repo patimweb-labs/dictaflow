@@ -1,0 +1,9 @@
+.build/
+build/
+*.xcodeproj
+*.xcworkspace
+.DS_Store
+TestKit/*.wav
+linux/target/
+linux/build/
+dist/

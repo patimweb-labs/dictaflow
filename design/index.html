@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phonon Diktat Design</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ───────── Tokens ───────── */
+:root {
+  --bg: #F3F1EC;
+  --page-ink: #1A1A1F;
+  --win: #FBFAF7;
+  --side: #F1EEE8;
+  --surface: #FFFFFF;
+  --surface-2: #F6F3EE;
+  --line: rgba(20, 18, 30, .09);
+  --line-strong: rgba(20, 18, 30, .16);
+  --ink: #16151B;
+  --ink-2: #5E5B66;
+  --ink-3: #94909C;
+  --ember: #FF5B2E;
+  --ember-2: #FF8A3D;
+  --ember-soft: rgba(255, 91, 46, .12);
+  --signal: #14B87A;
+  --signal-soft: rgba(20, 184, 122, .14);
+  --amber: #E8A21A;
+  --bar-idle: rgba(20, 18, 30, .14);
+  --shadow-win: 0 40px 80px -30px rgba(40, 30, 20, .35), 0 0 0 1px rgba(20, 18, 30, .08);
+  --glow: rgba(255, 91, 46, .35);
+  --serif: "Instrument Serif", "New York", Georgia, serif;
+  --sans: "Inter Tight", -apple-system, "SF Pro Text", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #07080B; --page-ink: #ECEAF2; --win: #0E1015; --side: #0B0C10; --surface: #14161D; --surface-2: #181B23;
+    --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.13);
+    --ink: #F1EFF6; --ink-2: #A3A0AE; --ink-3: #6B6876;
+    --ember-soft: rgba(255,91,46,.16); --signal: #3DDC97; --signal-soft: rgba(61,220,151,.14);
+    --bar-idle: rgba(255,255,255,.12);
+    --shadow-win: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.08);
+    --glow: rgba(255, 91, 46, .5);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #07080B; --page-ink: #ECEAF2; --win: #0E1015; --side: #0B0C10; --surface: #14161D; --surface-2: #181B23;
+  --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.13);
+  --ink: #F1EFF6; --ink-2: #A3A0AE; --ink-3: #6B6876;
+  --ember-soft: rgba(255,91,46,.16); --signal: #3DDC97; --signal-soft: rgba(61,220,151,.14);
+  --bar-idle: rgba(255,255,255,.12);
+  --shadow-win: 0 50px 120px -30px rgba(0,0,0,.8), 0 0 0 1px rgba(255,255,255,.08);
+  --glow: rgba(255, 91, 46, .5);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: var(--bg); color: var(--page-ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+body { min-height: 100vh; padding: 28px 16px 80px; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+
+/* ───────── Page chrome (outside the mock) ───────── */
+.page-head { max-width: 1080px; margin: 0 auto 28px; display: flex; flex-wrap: wrap; gap: 16px; align-items: end; justify-content: space-between; }
+.page-head h1 { font-family: var(--serif); font-weight: 400; font-size: 44px; letter-spacing: -.01em; line-height: 1; }
+.page-head h1 em { color: var(--ember); }
+.page-head p { color: var(--ink-2); font-size: 14px; margin-top: 8px; max-width: 520px; }
+.controls { display: flex; gap: 10px; flex-wrap: wrap; }
+.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.seg button { padding: 6px 12px; border-radius: 7px; font-size: 13px; color: var(--ink-2); font-weight: 500; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--win); }
+
+/* ───────── Window ───────── */
+.stage-wrap { max-width: 1080px; margin: 0 auto; position: relative; }
+.stage-wrap::before { /* ambient glow behind the window */
+  content: ""; position: absolute; inset: 10% 15% -5%; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--glow), transparent); filter: blur(60px); opacity: .35; z-index: 0;
+  transition: opacity .6s;
+}
+.window[data-state="recording"] ~ .x, .stage-wrap:has(.window[data-state="recording"])::before { opacity: .9; }
+.window { position: relative; z-index: 1; background: var(--win); border-radius: 14px; box-shadow: var(--shadow-win); overflow: hidden; display: grid; grid-template-rows: 52px 1fr; height: 680px; }
+
+.titlebar { display: flex; align-items: center; gap: 14px; padding: 0 16px; border-bottom: 1px solid var(--line); background: var(--side); }
+.lights { display: flex; gap: 8px; }
+.lights i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+.lights i:nth-child(1) { background: #FF5F57; } .lights i:nth-child(2) { background: #FEBC2E; } .lights i:nth-child(3) { background: #28C840; }
+.brand { display: flex; align-items: center; gap: 10px; margin-left: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
+.logo { width: 22px; height: 22px; }
+.titlebar .spacer { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink-2); white-space: nowrap; }
+.pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 3px var(--signal-soft); }
+.pill.offline svg { width: 12px; height: 12px; }
+
+.body { display: grid; grid-template-columns: 264px 1fr; min-height: 0; }
+
+/* Sidebar */
+.side { background: var(--side); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.side h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); padding: 18px 18px 8px; display: flex; justify-content: space-between; }
+.hist { flex: 1; overflow: auto; padding: 0 10px; }
+.hist-item { display: block; width: 100%; text-align: left; padding: 10px 10px 11px; border-radius: 9px; margin-bottom: 2px; }
+.hist-item:hover { background: var(--surface-2); }
+.hist-item.active { background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.04); }
+.hist-item .t { font-size: 13px; line-height: 1.38; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.hist-item .m { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); margin-top: 5px; display: flex; gap: 8px; }
+.hist-item .spark { display: inline-flex; gap: 1px; align-items: center; height: 10px; }
+.hist-item .spark b { width: 2px; border-radius: 1px; background: var(--ink-3); opacity: .6; }
+.hist-item.new { animation: slideIn .5s cubic-bezier(.2,.8,.2,1); }
+@keyframes slideIn { from { opacity: 0; transform: translateY(-8px); } }
+
+.model-card { margin: 12px; padding: 14px; border-radius: 12px; background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.model-card .row { display: flex; justify-content: space-between; align-items: baseline; }
+.model-card .name { font-weight: 600; font-size: 13px; }
+.model-card .size { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+.model-card .desc { font-size: 12px; color: var(--ink-2); margin-top: 4px; line-height: 1.4; }
+.model-card .links { display: flex; gap: 14px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.model-card .links button { font-size: 12px; color: var(--ink-2); display: inline-flex; gap: 5px; align-items: center; }
+.model-card .links button:hover { color: var(--ember); }
+
+/* Main */
+.main { display: grid; grid-template-rows: auto 1fr; min-height: 0; position: relative; }
+.recorder { padding: 30px 36px 24px; display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: center; border-bottom: 1px solid var(--line); }
+
+.rec-btn { --lvl: 0; position: relative; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+  background: radial-gradient(circle at 35% 30%, var(--ember-2), var(--ember) 60%, #E03A12);
+  box-shadow: 0 12px 30px -8px var(--glow), inset 0 1px 0 rgba(255,255,255,.35), inset 0 -6px 14px rgba(120,20,0,.25);
+  transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .3s; }
+.rec-btn:hover { transform: scale(1.04); }
+.rec-btn:active { transform: scale(.97); }
+.rec-btn:disabled { filter: grayscale(1) opacity(.45); cursor: not-allowed; transform: none; }
+.rec-btn svg { width: 30px; height: 30px; position: relative; z-index: 2; }
+.rec-btn .ring { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid var(--ember); opacity: 0; pointer-events: none; }
+.window[data-state="recording"] .rec-btn .ring { opacity: calc(.15 + var(--lvl) * .6); transform: scale(calc(1.12 + var(--lvl) * .35)); transition: transform .08s, opacity .08s; }
+.window[data-state="recording"] .rec-btn .ring:nth-child(2) { transform: scale(calc(1.3 + var(--lvl) * .7)); opacity: calc(var(--lvl) * .4); }
+.window[data-state="recording"] .rec-btn .ring:nth-child(3) { animation: ping 1.6s cubic-bezier(0,0,.2,1) infinite; }
+@keyframes ping { 0% { transform: scale(1); opacity: .5; } 100% { transform: scale(1.9); opacity: 0; } }
+.ico-stop, .window[data-state="recording"] .ico-mic { display: none; }
+.window[data-state="recording"] .ico-stop { display: block; }
+
+.rec-meta { min-width: 0; }
+.rec-top { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.timer { font-family: var(--mono); font-size: 40px; font-weight: 400; letter-spacing: -.03em; color: var(--ink-3); font-variant-numeric: tabular-nums; transition: color .2s; }
+.window[data-state="recording"] .timer { color: var(--ink); }
+.rec-label { font-size: 13px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 8px; }
+.rec-label .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ember); display: none; animation: blink 1s steps(2) infinite; }
+.window[data-state="recording"] .rec-label .live { display: inline-block; }
+@keyframes blink { 50% { opacity: .2; } }
+.kbd { font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px; background: var(--surface-2); box-shadow: inset 0 -1px 0 var(--line-strong), 0 0 0 1px var(--line); color: var(--ink-2); }
+
+.wave { height: 54px; margin-top: 12px; display: flex; align-items: center; gap: 3px; }
+.wave b { flex: 1; min-width: 2px; height: 4px; border-radius: 2px; background: var(--bar-idle); transition: height .09s ease-out, background .3s; }
+.window[data-state="recording"] .wave b.on { background: linear-gradient(var(--ember-2), var(--ember)); }
+.window[data-state="done"] .wave b, .window[data-state="transcribing"] .wave b { background: var(--ink-3); opacity: .5; }
+
+.rec-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; color: var(--ink-2); background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); }
+.chip select { appearance: none; background: none; border: 0; font: inherit; color: var(--ink); font-weight: 500; cursor: pointer; padding-right: 2px; }
+.chip .wer { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
+.hint { font-size: 12px; color: var(--ink-3); }
+
+/* Transcript */
+.doc { padding: 26px 36px 22px; display: grid; grid-template-rows: auto 1fr auto; min-height: 0; gap: 14px; }
+.doc-head { display: flex; align-items: center; gap: 10px; }
+.doc-head h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); }
+.doc-head .badge { font-size: 11px; color: var(--amber); display: none; }
+.window[data-editing="true"] .doc-head .badge { display: inline; }
+.doc-head .spacer { flex: 1; }
+.stats { display: flex; gap: 6px; flex-wrap: wrap; justify-content: end; }
+.stat { font-family: var(--mono); font-size: 11px; color: var(--ink-2); padding: 3px 8px; border-radius: 6px; background: var(--surface-2); }
+.stat.hot { color: var(--signal); background: var(--signal-soft); }
+
+.paper { position: relative; overflow: auto; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(0,0,0,.04); padding: 22px 26px; min-height: 0; }
+.text { font-family: var(--serif); font-size: 25px; line-height: 1.42; color: var(--ink); letter-spacing: -.003em; outline: none; white-space: pre-wrap; }
+.text .caret { display: inline-block; width: 2px; height: 1em; background: var(--ember); vertical-align: -0.12em; margin-left: 1px; animation: blink 1s steps(2) infinite; }
+.window[data-editing="true"] .paper { box-shadow: 0 0 0 2px var(--ember), 0 0 0 6px var(--ember-soft); }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; color: var(--ink-3); pointer-events: none; }
+.empty .big { font-family: var(--serif); font-size: 28px; color: var(--ink-2); font-style: italic; }
+.empty .small { font-size: 13px; margin-top: 6px; }
+.empty .drop { width: 46px; height: 46px; margin: 0 auto 12px; border-radius: 12px; border: 1.5px dashed var(--line-strong); display: grid; place-items: center; }
+.skel { display: none; }
+.window[data-state="transcribing"] .skel { display: block; }
+.window[data-state="transcribing"] .empty { display: none; }
+.skel i { display: block; height: 18px; border-radius: 6px; margin: 10px 0 16px; background: linear-gradient(90deg, var(--surface-2) 20%, var(--ember-soft) 40%, var(--surface-2) 60%); background-size: 300% 100%; animation: shimmer 1.4s linear infinite; }
+.skel i:nth-child(2) { width: 92%; } .skel i:nth-child(3) { width: 76%; } .skel i:nth-child(4) { width: 54%; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+.skel .note { font-size: 12px; color: var(--ink-3); display: flex; gap: 8px; align-items: center; }
+.spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--ember); animation: rot .8s linear infinite; }
+@keyframes rot { to { transform: rotate(360deg); } }
+
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.btn { display: inline-flex; align-items: center; gap: 7px; padding: 8px 13px; border-radius: 9px; font-size: 13px; font-weight: 500; background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(0,0,0,.05); color: var(--ink); transition: background .15s; }
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn svg { width: 15px; height: 15px; }
+.btn.primary { background: var(--ink); color: var(--win); box-shadow: none; }
+.actions .spacer { flex: 1; }
+.toast { font-size: 12px; color: var(--signal); opacity: 0; transition: opacity .3s; display: inline-flex; gap: 6px; align-items: center; }
+.toast.show { opacity: 1; }
+
+/* No-model onboarding overlay */
+.onboard { position: absolute; inset: 0; background: var(--win); display: none; place-items: center; z-index: 5; padding: 24px; }
+.window[data-state="nomodel"] .onboard { display: grid; }
+.ob { max-width: 440px; text-align: center; }
+.ob .orb { width: 120px; height: 120px; margin: 0 auto 26px; }
+.ob h2 { font-family: var(--serif); font-weight: 400; font-size: 38px; line-height: 1.05; letter-spacing: -.01em; }
+.ob h2 em { color: var(--ember); }
+.ob p { color: var(--ink-2); font-size: 14px; line-height: 1.55; margin: 12px 0 24px; }
+.ob .facts { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-bottom: 26px; }
+.progress { height: 6px; border-radius: 3px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; margin: 18px 0 8px; display: none; }
+.progress > i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ember-2), var(--ember)); border-radius: 3px; transition: width .2s; }
+.ob.loading .progress { display: block; }
+.ob .plabel { font-family: var(--mono); font-size: 11px; color: var(--ink-3); display: none; }
+.ob.loading .plabel { display: block; }
+.ob.loading .btn.primary { display: none; }
+.btn.big { padding: 12px 20px; font-size: 14px; border-radius: 11px; }
+
+.drag-over .paper { box-shadow: 0 0 0 2px var(--ember), 0 0 0 8px var(--ember-soft); }
+
+/* ───────── Spec strip ───────── */
+.spec { max-width: 1080px; margin: 56px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border-radius: 14px; padding: 18px; box-shadow: 0 0 0 1px var(--line); color: var(--ink); }
+.card h4 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-3); margin-bottom: 14px; }
+.sw { display: flex; gap: 8px; flex-wrap: wrap; }
+.sw div { width: 52px; }
+.sw span { display: block; height: 40px; border-radius: 9px; box-shadow: inset 0 0 0 1px var(--line); }
+.sw small { display: block; font-family: var(--mono); font-size: 9.5px; color: var(--ink-3); margin-top: 5px; }
+.type-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.type-row:last-child { border: 0; }
+.type-row small { font-family: var(--mono); font-size: 10px; color: var(--ink-3); white-space: nowrap; }
+.card ul { list-style: none; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.card li { padding-left: 14px; position: relative; margin-bottom: 6px; }
+.card li::before { content: ""; position: absolute; left: 0; top: .6em; width: 5px; height: 5px; border-radius: 50%; background: var(--ember); }
+
+/* ───────── Responsive ───────── */
+@media (max-width: 820px) {
+  .window { height: auto; }
+  .body { grid-template-columns: 1fr; }
+  .side { order: 2; border-right: 0; border-top: 1px solid var(--line); max-height: 360px; }
+  .recorder { grid-template-columns: 1fr; justify-items: start; padding: 22px 20px; }
+  .doc { padding: 20px; }
+  .paper { min-height: 240px; }
+  .text { font-size: 21px; }
+  .titlebar .pill.engine { display: none; }
+  .page-head h1 { font-size: 34px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<header class="page-head">
+  <div>
+    <h1>Phonon <em>Diktat</em></h1>
+    <p>Design v1 · Interaktives Mockup der macOS-App. Aufnahme klicken (oder <span class="kbd">Leertaste</span>), stoppen, Transkript erscheint. Zustände rechts direkt anspringen.</p>
+  </div>
+  <div class="controls">
+    <div class="seg" id="stateSeg" role="group" aria-label="Zustand">
+      <button data-s="nomodel">Ohne Modell</button>
+      <button data-s="ready" aria-pressed="true">Bereit</button>
+      <button data-s="recording">Aufnahme</button>
+      <button data-s="transcribing">Dekodiert</button>
+      <button data-s="done">Fertig</button>
+    </div>
+    <div class="seg" id="themeSeg" role="group" aria-label="Erscheinungsbild">
+      <button data-t="light">Hell</button>
+      <button data-t="dark">Dunkel</button>
+    </div>
+  </div>
+</header>
+
+<div class="stage-wrap">
+<div class="window" id="win" data-state="ready" data-editing="false">
+
+  <div class="titlebar">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 24 24" fill="none">
+        <rect width="24" height="24" rx="6.5" fill="url(#lg)"/>
+        <path d="M5.5 12h1.6M8.6 9v6M11.2 6.5v11M13.8 8.5v7M16.4 10.5v3M18.5 12h.1" stroke="#fff" stroke-width="1.7" stroke-linecap="round"/>
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="24" y2="24"><stop stop-color="#FF8A3D"/><stop offset="1" stop-color="#F0401A"/></linearGradient></defs>
+      </svg>
+      Phonon Diktat
+    </div>
+    <div class="spacer"></div>
+    <span class="pill offline" title="Keine Daten verlassen diesen Mac">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="7" width="10" height="7" rx="2"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/></svg>
+      Offline
+    </span>
+    <span class="pill engine" id="enginePill"><span class="dot" id="engineDot"></span><span id="engineText">Phonon-2.5 · Neural Engine</span></span>
+  </div>
+
+  <div class="body">
+    <aside class="side">
+      <h3>Verlauf <span id="histCount">4</span></h3>
+      <div class="hist" id="hist"></div>
+      <div class="model-card">
+        <div class="row"><span class="name">Phonon-2.5</span><span class="size">346 MB</span></div>
+        <div class="desc">25 Sprachen · automatische Spracherkennung · Core ML</div>
+        <div class="links">
+          <button><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4.5h4l1.5 1.5H14v6.5a1 1 0 01-1 1H3a1 1 0 01-1-1z"/></svg>Aufnahmen</button>
+          <button><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.5l5.5 3v7L8 14.5l-5.5-3v-7z M2.5 4.5L8 7.5l5.5-3M8 7.5v7"/></svg>Modellordner</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <section class="recorder">
+        <button class="rec-btn" id="rec" aria-label="Aufnahme starten">
+          <span class="ring"></span><span class="ring"></span><span class="ring"></span>
+          <svg class="ico-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21"/></svg>
+          <svg class="ico-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor"/></svg>
+        </button>
+        <div class="rec-meta">
+          <div class="rec-top">
+            <span class="timer" id="timer">00:00</span>
+            <span class="rec-label"><span class="live"></span><span id="recLabel">Bereit zum Diktieren</span></span>
+          </div>
+          <div class="wave" id="wave"></div>
+          <div class="rec-foot">
+            <label class="chip">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.2"/><path d="M1.8 8h12.4M8 1.8c1.8 1.7 2.6 3.8 2.6 6.2S9.8 12.5 8 14.2C6.2 12.5 5.4 10.4 5.4 8S6.2 3.5 8 1.8z"/></svg>
+              <select id="lang"></select>
+              <span class="wer" id="wer"></span>
+            </label>
+            <span class="hint">Sprache wird automatisch erkannt · <span class="kbd">⌘R</span></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="doc">
+        <div class="doc-head">
+          <h2>Transkript</h2>
+          <span class="badge">· von Hand bearbeitet</span>
+          <span class="spacer"></span>
+          <div class="stats" id="stats"></div>
+        </div>
+        <div class="paper" id="paper">
+          <div class="text" id="text" spellcheck="false"></div>
+          <div class="empty" id="empty">
+            <div>
+              <div class="drop"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/></svg></div>
+              <div class="big">Sprich einfach los.</div>
+              <div class="small">Oder zieh eine Audiodatei hierher.</div>
+            </div>
+          </div>
+          <div class="skel">
+            <div class="note"><span class="spin"></span>Dekodiere auf der Neural Engine …</div>
+            <i></i><i></i><i></i><i></i>
+          </div>
+        </div>
+        <div class="actions">
+          <button class="btn primary" id="copy" disabled>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 009.5 2h-6A1.5 1.5 0 002 3.5v6A1.5 1.5 0 003.5 11H5"/></svg>Kopieren</button>
+          <button class="btn" id="save" disabled>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2v8M5 7l3 3 3-3M2.5 11v1.5a1.5 1.5 0 001.5 1.5h8a1.5 1.5 0 001.5-1.5V11"/></svg>Sichern</button>
+          <button class="btn" id="edit" disabled>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg><span>Bearbeiten</span></button>
+          <span class="spacer"></span>
+          <span class="toast" id="toast">✓ In die Zwischenablage kopiert</span>
+        </div>
+      </section>
+
+      <div class="onboard">
+        <div class="ob" id="ob">
+          <svg class="orb" viewBox="0 0 120 120" fill="none">
+            <defs><radialGradient id="og" cx=".38" cy=".32" r=".75"><stop stop-color="#FF9A4D"/><stop offset=".6" stop-color="#FF5B2E"/><stop offset="1" stop-color="#C92E0B"/></radialGradient></defs>
+            <circle cx="60" cy="60" r="58" stroke="var(--line-strong)"/>
+            <circle cx="60" cy="60" r="44" stroke="var(--line)"/>
+            <circle cx="60" cy="60" r="30" fill="url(#og)"/>
+            <path d="M44 60h3M50 54v12M56 49v22M62 52v16M68 56v8M74 60h2" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+          </svg>
+          <h2>Dein Diktat bleibt <em>auf diesem Mac.</em></h2>
+          <p>Phonon-2.5 läuft komplett lokal auf der Neural Engine. Einmal laden – danach braucht die App nie wieder Internet.</p>
+          <div class="facts">
+            <span class="chip">346 MB</span><span class="chip">25 Sprachen</span><span class="chip">≈ 6,7 % WER Deutsch</span>
+          </div>
+          <button class="btn primary big" id="dl">Modell laden</button>
+          <div class="progress"><i id="bar"></i></div>
+          <div class="plabel" id="plabel">0 / 346 MB</div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</div>
+
+<section class="spec">
+  <div class="card">
+    <h4>Farben</h4>
+    <div class="sw">
+      <div><span style="background:#FF5B2E"></span><small>Ember</small></div>
+      <div><span style="background:#FF8A3D"></span><small>Ember 2</small></div>
+      <div><span style="background:#3DDC97"></span><small>Signal</small></div>
+      <div><span style="background:#0E1015"></span><small>Ink 900</small></div>
+      <div><span style="background:#FBFAF7"></span><small>Paper</small></div>
+    </div>
+  </div>
+  <div class="card">
+    <h4>Typografie</h4>
+    <div class="type-row"><span style="font-family:var(--serif);font-size:24px">Transkript</span><small>Serif 25/1.42</small></div>
+    <div class="type-row"><span style="font-weight:600">Oberfläche</span><small>Sans 13 · 600</small></div>
+    <div class="type-row"><span style="font-family:var(--mono);font-size:20px">01:24</span><small>Mono · tabular</small></div>
+  </div>
+  <div class="card">
+    <h4>Prinzipien</h4>
+    <ul>
+      <li>Ein Akzent: Ember gehört der Stimme – Aufnahme, Pegel, Fokus.</li>
+      <li>Das Transkript ist ein Dokument, kein Formularfeld.</li>
+      <li>Privatsphäre sichtbar machen: „Offline“ immer im Blick.</li>
+    </ul>
+  </div>
+</section>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const win = $("win");
+  const LANGS = [["de","Deutsch",6.67],["en","Englisch",6.58],["fr","Französisch",8.12],["es","Spanisch",4.80],["it","Italienisch",5.21],["nl","Niederländisch",9.21],["pl","Polnisch",10.20]];
+  const SAMPLE = "Liebe Frau Albrecht,\n\nvielen Dank für Ihre schnelle Rückmeldung. Wie besprochen schicke ich Ihnen die überarbeitete Fassung bis Freitag. Die offenen Punkte zur Gliederung klären wir am besten in einem kurzen Telefonat Anfang nächster Woche.\n\nHerzliche Grüße";
+  let history = [
+    { text: "Notiz für das Teammeeting: Release auf Donnerstag verschieben, QA braucht noch zwei Tage für die Regressionstests.", dur: "0:14", at: "14:02", x: "71×" },
+    { text: "Einkaufsliste: Hafermilch, Espresso, Zitronen, Basilikum und Backpapier.", dur: "0:06", at: "11:47", x: "64×" },
+    { text: "Idee für den Blogpost – warum lokale Spracherkennung auf dem Mac endlich schnell genug ist.", dur: "0:09", at: "09:15", x: "69×" },
+    { text: "Rückruf bei der Werkstatt wegen des Termins am Mittwoch.", dur: "0:04", at: "Gestern", x: "58×" },
+  ];
+
+  // Language select
+  LANGS.forEach(([id, name]) => $("lang").add(new Option(name, id)));
+  const setWer = () => { const l = LANGS.find(x => x[0] === $("lang").value); $("wer").textContent = l[2].toFixed(1).replace(".", ",") + " % WER"; };
+  $("lang").onchange = setWer; setWer();
+
+  // Waveform bars
+  const N = 72; const bars = [];
+  for (let i = 0; i < N; i++) { const b = document.createElement("b"); $("wave").appendChild(b); bars.push(b); }
+  let levels = new Array(N).fill(0);
+  const paintBars = () => bars.forEach((b, i) => { b.style.height = Math.max(4, levels[i] * 54) + "px"; b.classList.toggle("on", levels[i] > .04); });
+
+  // History
+  const spark = () => Array.from({ length: 12 }, () => `<b style="height:${2 + Math.random() * 8}px"></b>`).join("");
+  function renderHistory(fresh) {
+    $("hist").innerHTML = history.map((h, i) => `
+      <button class="hist-item ${i === 0 && fresh ? "new active" : ""}" data-i="${i}">
+        <div class="t">${h.text.replace(/\n+/g, " ")}</div>
+        <div class="m"><span class="spark">${spark()}</span><span>${h.dur}</span><span>${h.x}</span><span style="margin-left:auto">${h.at}</span></div>
+      </button>`).join("");
+    $("histCount").textContent = history.length;
+  }
+  $("hist").onclick = (e) => {
+    const it = e.target.closest(".hist-item"); if (!it) return;
+    document.querySelectorAll(".hist-item").forEach(x => x.classList.remove("active"));
+    it.classList.add("active");
+    const h = history[+it.dataset.i];
+    stopAll(); set("done"); showText(h.text, false); showStats(h);
+  };
+  renderHistory(false);
+
+  // State machine
+  let t0 = 0, raf = 0, typing = 0, phase = 0;
+  function set(s) {
+    win.dataset.state = s;
+    document.querySelectorAll("#stateSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === s));
+    const labels = { ready: "Bereit zum Diktieren", recording: "Aufnahme läuft", transcribing: "Wird transkribiert", done: "Fertig", nomodel: "" };
+    $("recLabel").textContent = labels[s];
+    $("rec").setAttribute("aria-label", s === "recording" ? "Aufnahme stoppen" : "Aufnahme starten");
+    $("rec").disabled = s === "transcribing";
+    const pill = { nomodel: ["Kein Modell", "var(--ink-3)"], transcribing: ["Dekodiert …", "var(--amber)"], recording: ["Hört zu", "var(--ember)"] }[s] || ["Phonon-2.5 · Neural Engine", "var(--signal)"];
+    $("engineText").textContent = pill[0]; $("engineDot").style.background = pill[1];
+    const has = s === "done";
+    ["copy", "save", "edit"].forEach(id => $(id).disabled = !has);
+    $("empty").style.display = (s === "ready" || s === "recording") ? "" : "none";
+    if (s !== "done") { $("text").textContent = ""; $("stats").innerHTML = ""; setEditing(false); }
+  }
+  function stopAll() { cancelAnimationFrame(raf); clearInterval(typing); clearTimeout(phase); $("rec").style.setProperty("--lvl", 0); }
+
+  function startRecording() {
+    stopAll(); set("recording"); levels.fill(0); paintBars();
+    t0 = performance.now(); let last = 0, smooth = 0;
+    const loop = (now) => {
+      const t = (now - t0) / 1000;
+      $("timer").textContent = fmt(t);
+      if (now - last > 55) {
+        last = now;
+        // synthetic speech envelope: syllables riding on phrase swells
+        const phrase = .5 + .5 * Math.sin(t * 1.3) * Math.sin(t * .37 + 1);
+        const syl = Math.abs(Math.sin(t * 9.5 + Math.sin(t * 3) * 2));
+        let lvl = Math.max(0, phrase * syl * (.55 + Math.random() * .45));
+        if (Math.sin(t * .9) < -.85) lvl *= .08; // short pauses
+        smooth = smooth * .4 + lvl * .6;
+        levels.shift(); levels.push(Math.min(1, smooth)); paintBars();
+        $("rec").style.setProperty("--lvl", smooth.toFixed(3));
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+  }
+  function stopRecording() {
+    const secs = Math.max(1, (performance.now() - t0) / 1000);
+    stopAll(); set("transcribing");
+    phase = setTimeout(() => {
+      const entry = { text: SAMPLE, dur: fmt(secs).replace(/^0/, ""), at: new Date().toTimeString().slice(0, 5), x: "68×", secs };
+      history.unshift(entry); renderHistory(true);
+      set("done"); showText(SAMPLE, true); showStats(entry);
+    }, 1100);
+  }
+  function showText(str, animate) {
+    clearInterval(typing);
+    $("empty").style.display = "none";
+    if (!animate) { $("text").textContent = str; return; }
+    const words = str.split(/(\s+)/); let i = 0;
+    $("text").innerHTML = '<span id="tw"></span><span class="caret"></span>';
+    typing = setInterval(() => {
+      $("tw").textContent += words.slice(i, i + 2).join(""); i += 2;
+      if (i >= words.length) { clearInterval(typing); const c = document.querySelector(".text .caret"); c && c.remove(); }
+    }, 28);
+  }
+  function showStats(h) {
+    const secs = h.secs || 12.4;
+    $("stats").innerHTML = `<span class="stat">${secs.toFixed(1).replace(".", ",")} s Audio</span><span class="stat">${Math.round(120 + secs * 4)} ms</span><span class="stat hot">${h.x} Echtzeit</span>`;
+  }
+  const fmt = (t) => { const s = Math.floor(t); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+
+  $("rec").onclick = () => win.dataset.state === "recording" ? stopRecording() : startRecording();
+  document.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && !e.target.closest("button, select, [contenteditable=true]") && win.dataset.state !== "nomodel" && win.dataset.state !== "transcribing") { e.preventDefault(); $("rec").click(); }
+  });
+
+  // State jump buttons
+  $("stateSeg").onclick = (e) => {
+    const s = e.target.dataset.s; if (!s) return;
+    stopAll();
+    if (s === "recording") return startRecording();
+    set(s);
+    if (s === "ready") { levels.fill(0); paintBars(); $("timer").textContent = "00:00"; }
+    if (s === "transcribing") { levels = levels.map((_, i) => .15 + .6 * Math.abs(Math.sin(i * .4) * Math.sin(i * .13))); paintBars(); }
+    if (s === "done") { const h = { ...history[0], secs: 12.4, x: "68×" }; showText(SAMPLE, true); showStats(h); }
+    if (s === "nomodel") { $("ob").classList.remove("loading"); $("bar").style.width = "0"; }
+  };
+
+  // Actions
+  $("copy").onclick = () => {
+    try { navigator.clipboard && navigator.clipboard.writeText($("text").innerText); } catch (_) {}
+    $("toast").classList.add("show"); setTimeout(() => $("toast").classList.remove("show"), 1600);
+  };
+  function setEditing(on) {
+    win.dataset.editing = on; $("text").contentEditable = on;
+    $("edit").querySelector("span").textContent = on ? "Fertig" : "Bearbeiten";
+    if (on) $("text").focus();
+  }
+  $("edit").onclick = () => setEditing(win.dataset.editing !== "true");
+
+  // Download simulation
+  $("dl").onclick = () => {
+    $("ob").classList.add("loading"); let p = 0;
+    const tick = setInterval(() => {
+      p = Math.min(1, p + .02 + Math.random() * .04);
+      $("bar").style.width = (p * 100) + "%";
+      $("plabel").textContent = p < 1 ? `${Math.round(p * 346)} / 346 MB · ${(38 + Math.random() * 6).toFixed(1)} MB/s` : "Prüfsummen werden geprüft …";
+      if (p >= 1) { clearInterval(tick); setTimeout(() => { set("ready"); $("ob").classList.remove("loading"); }, 900); }
+    }, 90);
+  };
+
+  // Drag & drop affordance
+  const main = $("main");
+  main.addEventListener("dragover", (e) => { e.preventDefault(); main.classList.add("drag-over"); });
+  main.addEventListener("dragleave", () => main.classList.remove("drag-over"));
+  main.addEventListener("drop", (e) => { e.preventDefault(); main.classList.remove("drag-over"); stopAll(); set("transcribing"); phase = setTimeout(() => { set("done"); showText(SAMPLE, true); showStats({ secs: 31.0, x: "74×" }); }, 1100); });
+
+  // Theme
+  const root = document.documentElement;
+  const currentTheme = () => root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const markTheme = () => document.querySelectorAll("#themeSeg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === currentTheme()));
+  $("themeSeg").onclick = (e) => { if (!e.target.dataset.t) return; root.dataset.theme = e.target.dataset.t; try { localStorage.setItem("pd-theme", e.target.dataset.t); } catch (_) {} markTheme(); };
+  try { const t = localStorage.getItem("pd-theme"); if (t) root.dataset.theme = t; } catch (_) {}
+  markTheme();
+
+  set("ready"); paintBars();
+})();
+</script>
+</body>
+</html>

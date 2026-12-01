@@ -1,0 +1,299 @@
+// swift-interface-format-version: 1.0
+// swift-compiler-version: Apple Swift version 6.3.3 (swiftlang-6.3.3.1.3 clang-2100.1.1.101)
+// swift-module-flags: -target arm64-apple-macosx15.0 -enable-objc-interop -enable-library-evolution -swift-version 6 -O -module-name PhononCoreML -package-name bin_src
+// swift-module-flags-ignorable:  -formal-cxx-interoperability-mode=off -interface-compiler-version 6.3.3
+import AVFoundation
+import Accelerate
+import Compression
+import CoreML
+import CryptoKit
+import Foundation
+import Swift
+import _Concurrency
+import _StringProcessing
+import _SwiftConcurrencyShims
+public protocol AudioSource {
+  var count: Swift.Int { get }
+  func read(_ range: Swift.Range<Swift.Int>) throws -> [Swift.Float]
+}
+public struct ArraySource : PhononCoreML.AudioSource {
+  public let samples: [Swift.Float]
+  public init(_ s: [Swift.Float])
+  public var count: Swift.Int {
+    get
+  }
+  public func read(_ r: Swift.Range<Swift.Int>) throws -> [Swift.Float]
+}
+final public class FileSource : PhononCoreML.AudioSource {
+  final public let count: Swift.Int
+  public init(url: Foundation.URL) throws
+  final public func read(_ r: Swift.Range<Swift.Int>) throws -> [Swift.Float]
+  @objc deinit
+}
+extension PhononCoreML.AudioSource {
+  public func blockRMS(block: Swift.Int = 800) throws -> [Swift.Float]
+}
+public enum BundleExpander {
+  public struct Kit : Swift.Decodable {
+    public struct Entry : Swift.Decodable {
+      public let op: Swift.String, input: Swift.String, tensor: Swift.String, scale_pow2: Swift.Double, data_offset: Swift.Int, bytes: Swift.Int, rows_per_group: Swift.Int, bits: Swift.Int, bit_order: Swift.String, kind: Swift.String, shape: [Swift.Int]
+      public let col_perm: Swift.String?
+      public init(from decoder: any Swift.Decoder) throws
+    }
+    public let format: Swift.String, package: Swift.String, weight_bin_bytes: Swift.Int, weight_bin_sha256: Swift.String, container_sha256: Swift.String, entries: [PhononCoreML.BundleExpander.Kit.Entry]
+    public init(from decoder: any Swift.Decoder) throws
+  }
+  public struct Report {
+    public var seconds: Swift.Double, matrices: Swift.Int, blobs: Swift.Int, sha256: Swift.String, identical: Swift.Bool
+  }
+  @discardableResult
+  public static func expand(container: Foundation.URL, kitDir: Foundation.URL, outPackage: Foundation.URL, threads: Swift.Int = 6) throws -> PhononCoreML.BundleExpander.Report
+}
+final public class FermionContainer {
+  public struct FiveValue {
+    public let rows: Swift.Int, cols: Swift.Int
+    public let sign: [Swift.Int8], isHi: [Swift.Bool], lo: [Swift.Float16], hi: [Swift.Float16]
+  }
+  public init(url: Foundation.URL) throws
+  final public func fiveValue(named n: Swift.String) throws -> PhononCoreML.FermionContainer.FiveValue
+  @objc deinit
+}
+final public class DecoderTables {
+  final public var vocab: [Swift.String] {
+    get
+  }
+  final public var containerSHA256: Swift.String {
+    get
+  }
+  public init(url: Foundation.URL) throws
+  @objc deinit
+}
+final public class TDTDecoder {
+  final public var vocab: [Swift.String] {
+    get
+  }
+  final public var containerSHA256: Swift.String {
+    get
+  }
+  convenience public init(url: Foundation.URL, threads: Swift.Int32 = 1) throws
+  public init(tables: PhononCoreML.DecoderTables, threads: Swift.Int32 = 1) throws
+  final public func setThreads(_ n: Swift.Int32)
+  @objc deinit
+  final public func decode(_ enc: [Swift.Float], frames T: Swift.Int) -> [Swift.Int32]
+  final public func decodeTimed(_ enc: [Swift.Float], frames T: Swift.Int) -> (tokens: [Swift.Int32], frame: [Swift.Int32], duration: [Swift.Int32])
+  final public func timedTokens(_ d: (tokens: [Swift.Int32], frame: [Swift.Int32], duration: [Swift.Int32])) -> [PhononCoreML.TimedToken]
+  final public func text(_ toks: [Swift.Int32]) -> Swift.String
+}
+public struct LogMel {
+  public static let nFFT: Swift.Int, hop: Swift.Int, win: Swift.Int, nMels: Swift.Int, sampleRate: Swift.Int
+  public init()
+  public func features(_ wave: [Swift.Float], rule: Swift.String = "hf") -> ([Swift.Float], Swift.Int)
+}
+public enum Segmenter {
+  public static let sampleRate: Swift.Int
+  public static let singleShotMaxS: Swift.Double, bandMinS: Swift.Double, bandMaxS: Swift.Double, targetS: Swift.Double, blockS: Swift.Double
+  public static let noiseFloorRMS: Swift.Float, gateRatio: Swift.Float
+  public static func isSilent(_ a: Swift.ArraySlice<Swift.Float>) -> Swift.Bool
+  public static func plan(_ audio: [Swift.Float]) -> [(Swift.Int, Swift.Int)]
+  public static func plan(rms: [Swift.Float], count n: Swift.Int, singleShotMaxS: Swift.Double = Segmenter.singleShotMaxS) -> [(Swift.Int, Swift.Int)]
+}
+public struct BiasTables {
+  public let S: Swift.Int32, K: Swift.Int32, ncol: Swift.Int32, lam: Swift.Float
+  public let table: Swift.UnsafePointer<Swift.Int32>, toks: Swift.UnsafePointer<Swift.Int32>, col: Swift.UnsafePointer<Swift.Int32>, depth: Swift.UnsafePointer<Swift.Int32>
+  public init(S: Swift.Int32, K: Swift.Int32, table: Swift.UnsafePointer<Swift.Int32>, toks: Swift.UnsafePointer<Swift.Int32>, col: Swift.UnsafePointer<Swift.Int32>, ncol: Swift.Int32, depth: Swift.UnsafePointer<Swift.Int32>, lam: Swift.Float)
+}
+extension PhononCoreML.TDTDecoder {
+  @discardableResult
+  final public func setBias(_ b: PhononCoreML.BiasTables?) -> Swift.Bool
+}
+public struct SingleShotResult {
+  public var tokens: [Swift.Int32], frames: [Swift.Int32], durations: [Swift.Int32]
+  public var encodeSeconds: Swift.Double, decodeSeconds: Swift.Double, functionSeconds: Swift.Double, encoderFrames: Swift.Int
+}
+final public class SingleShotEngine {
+  final public let transcriber: PhononCoreML.Transcriber
+  final public var vocab: [Swift.String] {
+    get
+  }
+  final public var largestWindowSeconds: Swift.Double {
+    get
+  }
+  final public var singleShotMaxSeconds: Swift.Double {
+    get
+  }
+  final public func warm(seconds: Swift.Double = 3.0)
+  final public func waitForAllFunctions()
+  final public var loadedFunctions: [Swift.Int] {
+    get
+  }
+  final public var functionSeconds: [Swift.Double] {
+    get
+  }
+  public static func needsCompile(bundle: Foundation.URL) -> Swift.Bool
+  final public let longDecoderIndices: [Swift.Int]
+  public init(bundle: Foundation.URL, decoders: Swift.Int = 2, longAudioWorkers: Swift.Int = 4, computeUnits: CoreML.MLComputeUnits = .cpuAndNeuralEngine) throws
+  final public func transcribeLong(source: any PhononCoreML.AudioSource, rescue: Swift.Bool = true, windowSeconds: Swift.Double? = nil, bandMinSeconds: Swift.Double? = nil, onWindow: ((Swift.Int, Swift.Int) -> Swift.Void)? = nil, isCancelled: (() -> Swift.Bool)? = nil) throws -> PhononCoreML.Transcript
+  final public func decode(_ wave: [Swift.Float], bias: PhononCoreML.BiasTables? = nil) throws -> PhononCoreML.SingleShotResult
+  @objc deinit
+}
+public struct Manifest : Swift.Decodable {
+  public let name: Swift.String
+  public let container_sha256: Swift.String
+  public let program_prefix: Swift.String
+  public let multifunction: Swift.String
+  public let functions_s: [Swift.Double]
+  public let frames_rule: Swift.String?
+  public let long_audio: Swift.String?
+  public let residual_scale: Swift.Double?
+  public let version: Swift.String?
+  public let single_shot_max_s: Swift.Double?
+  public let leading_pad_s: Swift.Double?
+  public let model: Swift.String?
+  public let window_s: Swift.Double?
+  public let band_min_s: Swift.Double?
+  public init(from decoder: any Swift.Decoder) throws
+}
+public struct Transcript {
+  public var text: Swift.String
+  public var words: [PhononCoreML.Word]
+  public var segments: [PhononCoreML.Segment]
+  public var audioSeconds: Swift.Double
+  public var decodeSeconds: Swift.Double
+  public var windows: Swift.Int
+}
+final public class Transcriber {
+  public struct Options {
+    public var computeUnits: CoreML.MLComputeUnits
+    public var fastPrediction: Swift.Bool
+    public var decoderThreads: Swift.Int32
+    public var decoderWorkers: Swift.Int
+    public var fastDecoderThreads: Swift.Int32
+    public var encoderInFlight: Swift.Int
+    public var longAudio: Swift.String?
+    public var singleShotMaxSeconds: Swift.Double?
+    public var functions: [Swift.Double]?
+    public var eagerFunctions: [Swift.Double]?
+    public var parallelLoad: Swift.Bool
+    public var eagerParallel: Swift.Bool
+    public var loadOrder: [Swift.Double]?
+    public var requestDeadlineSeconds: Swift.Double
+    public var backgroundLoad: Swift.Bool
+    public var windowSeconds: Swift.Double, bandMinSeconds: Swift.Double, overlapSeconds: Swift.Double
+    public var rescue: Swift.Bool
+    public var rescueMode: Swift.String
+    public var rescueGapSeconds: Swift.Double, rescueMinDensity: Swift.Double
+    public var progress: ((Swift.String, Swift.Double) -> Swift.Void)?
+    public init()
+  }
+  public struct Timing {
+    public var melS: Swift.Double, encS: Swift.Double, decS: Swift.Double, wallS: Swift.Double, audioS: Swift.Double, windows: Swift.Int, overlapped: Swift.Int, rescued: Swift.Int, rescueTried: Swift.Int, rescueWords: Swift.Int
+  }
+  final public var timing: PhononCoreML.Transcriber.Timing {
+    get
+  }
+  final public let manifest: PhononCoreML.Manifest
+  final public let options: PhononCoreML.Transcriber.Options
+  final public var loadSeconds: Swift.Double, compileSeconds: Swift.Double
+  final public var functionLoadSeconds: [Swift.Int : Swift.Double] {
+    get
+  }
+  final public var compiledURL: Foundation.URL {
+    get
+  }
+  final public var deadlineRetries: Swift.Int, deadlineFailures: Swift.Int
+  final public func loadState() -> [Swift.String : Any]
+  final public func waitForBackgroundLoads()
+  final public func waitForRetries()
+  final public var rescueLongAudio: Swift.Bool?
+  final public var longWindowOverride: (window: Swift.Double, bandMin: Swift.Double)?
+  final public var rescueModeOverride: Swift.String?
+  final public var longPadSeconds: Swift.Double
+  final public var leadPadSeconds: Swift.Double
+  final public var longCutRule: PhononCoreML.Windower.CutRule
+  final public var longSeamSeconds: Swift.Double
+  final public var finalSigmaRule: Swift.Bool
+  public static func framesFor(seconds: Swift.Double) -> Swift.Int
+  public static func subLen(_ n: Swift.Int) -> Swift.Int
+  final public var framesRule: Swift.String {
+    get
+  }
+  final public var functionSeconds: [Swift.Double] {
+    get
+  }
+  public init(bundle: Foundation.URL, options: PhononCoreML.Transcriber.Options = Options()) throws
+  public static func cacheKey(bundle: Foundation.URL, manifest: PhononCoreML.Manifest) -> Swift.String
+  final public var recompiledURL: Foundation.URL? {
+    get
+  }
+  @objc deinit
+  final public func preloadAllFunctions() throws
+  final public var loadedFunctions: [Swift.Int] {
+    get
+  }
+  final public func warm(seconds: Swift.Double = 3.0)
+  final public func transcribe(_ wave: [Swift.Float]) throws -> PhononCoreML.Transcript
+  final public func transcribe(url: Foundation.URL) throws -> PhononCoreML.Transcript
+  final public func plan(source: any PhononCoreML.AudioSource) throws -> [PhononCoreML.Window]
+  final public func transcribe(source: any PhononCoreML.AudioSource) throws -> PhononCoreML.Transcript
+  final public func transcribe(source: any PhononCoreML.AudioSource, decoderIndices: [Swift.Int]?, onWindow: ((Swift.Int, Swift.Int) -> Swift.Void)?, isCancelled: (() -> Swift.Bool)?) throws -> PhononCoreML.Transcript
+  final public func resetTiming()
+}
+final public class DictationSession {
+  final public var keepWarmInterval: Swift.Double?
+  public init(_ t: PhononCoreML.Transcriber)
+  final public func begin(expectedSeconds: Swift.Double = 3.0)
+  final public func append(_ chunk: [Swift.Float])
+  final public func finish() throws -> PhononCoreML.Transcript
+  @objc deinit
+}
+public struct Window : Swift.Equatable {
+  public let start: Swift.Int, end: Swift.Int
+  public let overlapFromPrevious: Swift.Bool
+  public let splitSample: Swift.Int?
+  public static func == (a: PhononCoreML.Window, b: PhononCoreML.Window) -> Swift.Bool
+}
+public enum Windower {
+  public static let sampleRate: Swift.Int
+  public static let blockS: Swift.Double, noiseFloorRMS: Swift.Float, gateRatio: Swift.Float
+  public static func plan(_ audio: [Swift.Float], windowS: Swift.Double = 15.0, bandMinS: Swift.Double = 10.0, overlapS: Swift.Double = 2.0, singleShotMaxS: Swift.Double = 35.0) -> [PhononCoreML.Window]
+  public static func plan(rms: [Swift.Float], count n: Swift.Int, windowS: Swift.Double = 15.0, bandMinS: Swift.Double = 10.0, overlapS: Swift.Double = 2.0, singleShotMaxS: Swift.Double = 35.0, cutRule: PhononCoreML.Windower.CutRule = .longestRun, seamS: Swift.Double = 0) -> [PhononCoreML.Window]
+  public struct State : Swift.Equatable {
+    public var start: Swift.Int, overlapped: Swift.Bool
+    public var split: Swift.Int?
+    public init()
+    public static func == (a: PhononCoreML.Windower.State, b: PhononCoreML.Windower.State) -> Swift.Bool
+  }
+  public static func planPrefix(rms: [Swift.Float], available: Swift.Int, state: inout PhononCoreML.Windower.State, windowS: Swift.Double = 15.0, bandMinS: Swift.Double = 10.0, overlapS: Swift.Double = 2.0) -> [PhononCoreML.Window]
+  public enum CutRule {
+    case longestRun, quietest300ms
+    public static func == (a: PhononCoreML.Windower.CutRule, b: PhononCoreML.Windower.CutRule) -> Swift.Bool
+    public func hash(into hasher: inout Swift.Hasher)
+    public var hashValue: Swift.Int {
+      get
+    }
+  }
+}
+public struct Word : Swift.Codable, Swift.Equatable {
+  public let text: Swift.String
+  public let start: Swift.Double
+  public let end: Swift.Double
+  public static func == (a: PhononCoreML.Word, b: PhononCoreML.Word) -> Swift.Bool
+  public func encode(to encoder: any Swift.Encoder) throws
+  public init(from decoder: any Swift.Decoder) throws
+}
+public struct Segment : Swift.Codable, Swift.Equatable {
+  public let id: Swift.Int
+  public let start: Swift.Double
+  public let end: Swift.Double
+  public let text: Swift.String
+  public static func == (a: PhononCoreML.Segment, b: PhononCoreML.Segment) -> Swift.Bool
+  public func encode(to encoder: any Swift.Encoder) throws
+  public init(from decoder: any Swift.Decoder) throws
+}
+public struct TimedToken {
+  public let piece: Swift.String
+  public let start: Swift.Double
+  public let duration: Swift.Double
+}
+extension PhononCoreML.Windower.CutRule : Swift.Equatable {}
+extension PhononCoreML.Windower.CutRule : Swift.Hashable {}

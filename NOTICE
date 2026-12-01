@@ -1,0 +1,19 @@
+DictaFlow bundles or downloads third-party work that is licensed separately
+from this source code (MIT, see LICENSE).
+
+Speech model weights
+  Phonon-2.5 Core ML — https://huggingface.co/FermionResearch/Phonon-2.5-CoreML
+  (c) Fermion Research, derived from NVIDIA parakeet-tdt-0.6b-v3
+  Licence: CC-BY-4.0
+  Downloaded on first start, never redistributed in the app bundle.
+
+  Linux builds use the same model family through sherpa-onnx:
+  https://github.com/k2-fsa/sherpa-onnx (Apache-2.0)
+
+Inference runtime (macOS)
+  PhononCoreML.framework — Apache-2.0
+
+Fonts
+  Inter Tight — SIL Open Font License 1.1
+  JetBrains Mono — SIL Open Font License 1.1
+  Instrument Serif — SIL Open Font License 1.1
