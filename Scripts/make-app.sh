@@ -47,7 +47,14 @@ Audio never leaves this Mac. The only network access is the one-time
 model download on first start.
 TXT
 
-[ -f "$ROOT/build/AppIcon.icns" ] || "$ROOT/Scripts/make-icon.sh"
+# The full branding sheet normally makes the icon; CI only has the exported PNG.
+if [ ! -f "$ROOT/build/AppIcon.icns" ]; then
+    if [ -f "$HOME/Downloads/DictaFlow_ Neon-Mikrofon-Branding.png" ]; then
+        "$ROOT/Scripts/make-icon.sh"
+    else
+        "$ROOT/Scripts/make-icns.sh"
+    fi
+fi
 cp "$ROOT/build/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
