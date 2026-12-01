@@ -1,0 +1,42 @@
+id: com.patimweb.DictaFlow
+runtime: org.gnome.Platform
+runtime-version: "46"
+sdk: org.gnome.Sdk
+command: dictaflow-gtk
+
+finish-args:
+  # Wayland where possible, X11 for the tools that still need it.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Microphone.
+  - --device=all
+  # The model is downloaded on first start, into the app's own data directory.
+  - --share=network
+  - --filesystem=xdg-data/dictaflow:create
+
+modules:
+  # sherpa-onnx ships prebuilt binaries; the app calls one as a subprocess.
+  - name: sherpa-onnx
+    buildsystem: simple
+    build-commands:
+      - tar -xjf sherpa.tar.bz2
+      - mkdir -p /app/bin /app/lib
+      - cp -r sherpa-onnx-*/bin/* /app/bin/
+      - cp -r sherpa-onnx-*/lib/* /app/lib/ 2>/dev/null || true
+    sources:
+      - type: file
+        url: https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-v2.0.3-linux-x64-shared-no-tts.tar.bz2
+        sha256: c16987540bc90cd10bab271023b2dcfb0864892b5af74cb1c9a9c7f1c4efe3af
+        dest-filename: sherpa.tar.bz2
+
+  - name: dictaflow
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 target/release/dictaflow-gtk /app/bin/dictaflow-gtk
+      - install -Dm755 target/release/dictaflow /app/bin/dictaflow
+      - install -Dm644 linux/packaging/com.patimweb.DictaFlow.desktop /app/share/applications/com.patimweb.DictaFlow.desktop
+      - install -Dm644 design/brand/appicon-1024.png /app/share/icons/hicolor/1024x1024/apps/com.patimweb.DictaFlow.png
+    sources:
+      - type: dir
+        path: ../..

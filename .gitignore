@@ -7,3 +7,4 @@ TestKit/*.wav
 linux/target/
 linux/build/
 dist/
+build.log

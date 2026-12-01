@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=DictaFlow
+GenericName=Diktat
+Comment=Lokales Diktat — Text in jede Anwendung
+Exec=dictaflow-gtk
+Icon=com.patimweb.DictaFlow
+Terminal=false
+Categories=Utility;AudioVideo;
+Keywords=dictation;speech;transcription;diktat;

@@ -1,0 +1,57 @@
+name: macOS DMG
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for the file name"
+        default: "0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  dmg:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: swift --version
+
+      - name: Build
+        run: swift build -c release --product DictaFlow
+
+      - name: Assemble app bundle
+        run: ./Scripts/make-app.sh release
+
+      - name: Package DMG
+        id: dmg
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          ./Scripts/make-dmg.sh "$VERSION"
+          echo "path=build/DictaFlow-$VERSION.dmg" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DictaFlow-macOS-dmg
+          path: |
+            build/DictaFlow-*.dmg
+            build/DictaFlow-*.dmg.sha256
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/DictaFlow-*.dmg
+            build/DictaFlow-*.dmg.sha256
+          body: |
+            macOS-Build. Die App ist ad-hoc signiert, weil im CI kein Zertifikat liegt:
+            beim ersten Start Rechtsklick → Öffnen, danach Bedienungshilfen und Mikrofon
+            in den Systemeinstellungen erlauben.
+
+            Das Spracherkennungsmodell wird beim ersten Start geladen (346 MB).
