@@ -19,8 +19,11 @@ mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib" "$APPDIR/usr/share/applications" \
 
 install -Dm755 "$ROOT/linux/target/release/dictaflow-gtk" "$APPDIR/usr/bin/dictaflow-gtk"
 install -Dm755 "$ROOT/linux/target/release/dictaflow" "$APPDIR/usr/bin/dictaflow"
+# appimagetool insists on the desktop file and the icon at the AppDir root.
 install -Dm644 "$ROOT/linux/packaging/com.patimweb.DictaFlow.desktop" \
     "$APPDIR/usr/share/applications/com.patimweb.DictaFlow.desktop"
+cp "$APPDIR/usr/share/applications/com.patimweb.DictaFlow.desktop" \
+   "$APPDIR/com.patimweb.DictaFlow.desktop"
 install -Dm644 "$ROOT/design/brand/appicon-1024.png" \
     "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/com.patimweb.DictaFlow.png"
 
@@ -46,7 +49,9 @@ if [ ! -x "$TOOL" ]; then
     curl -sL "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage" -o "$TOOL"
     chmod +x "$TOOL"
 fi
-ln -sf "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/com.patimweb.DictaFlow.png" "$APPDIR/.DirIcon"
+cp "$APPDIR/usr/share/icons/hicolor/1024x1024/apps/com.patimweb.DictaFlow.png" \
+   "$APPDIR/com.patimweb.DictaFlow.png"
+ln -sf "com.patimweb.DictaFlow.png" "$APPDIR/.DirIcon"
 VERSION="$VERSION" ARCH=x86_64 "$TOOL" --appimage-extract-and-run "$APPDIR" \
     "$ROOT/build/DictaFlow-$VERSION-x86_64.AppImage"
 echo "appimage: $ROOT/build/DictaFlow-$VERSION-x86_64.AppImage"

@@ -33,8 +33,8 @@ modules:
   - name: dictaflow
     buildsystem: simple
     build-commands:
-      - install -Dm755 target/release/dictaflow-gtk /app/bin/dictaflow-gtk
-      - install -Dm755 target/release/dictaflow /app/bin/dictaflow
+      - install -Dm755 linux/target/release/dictaflow-gtk /app/bin/dictaflow-gtk
+      - install -Dm755 linux/target/release/dictaflow /app/bin/dictaflow
       - install -Dm644 linux/packaging/com.patimweb.DictaFlow.desktop /app/share/applications/com.patimweb.DictaFlow.desktop
       - install -Dm644 design/brand/appicon-1024.png /app/share/icons/hicolor/1024x1024/apps/com.patimweb.DictaFlow.png
     sources:
