@@ -31,8 +31,8 @@ impl Capture {
         };
 
         let supported = pick_config(&device)?;
-        let sample_rate = supported.sample_rate().0;
-        let channels = supported.channels() as usize;
+        let sample_rate = supported.sample_rate.0;
+        let channels = supported.channels as usize;
         let samples = Arc::new(Mutex::new(Vec::<f32>::new()));
         let sink = Arc::clone(&samples);
 
@@ -115,8 +115,9 @@ fn pick_config(device: &cpal::Device) -> Result<cpal::StreamConfig> {
     {
         return Ok(config.clone().with_sample_rate(cpal::SampleRate(TARGET_RATE)).config());
     }
-    if let Some(config) = supported.first() {
-        return Ok(config.clone().config());
+    if let Some(range) = supported.first() {
+        // Nothing offered 16 kHz: take the highest rate and resample on the way in.
+        return Ok(range.clone().with_sample_rate(range.max_sample_rate()).config());
     }
     bail!("the input device offers no usable format")
 }
