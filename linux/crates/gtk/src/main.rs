@@ -174,7 +174,7 @@ fn build_ui(app: &Application) {
         let sender = sender.clone();
         let state = Rc::clone(&state);
         let config = Rc::clone(&config);
-        let record = record.clone();
+        let widget = record.clone();
         let status = status.clone();
         let transcript = transcript.clone();
         record.connect_clicked(move |_| {
@@ -183,7 +183,7 @@ fn build_ui(app: &Application) {
                     Ok(capture) => {
                         state.borrow_mut().capture = Some(capture);
                         state.borrow_mut().started = Some(Instant::now());
-                        record.set_label("Aufnahme beenden");
+                        widget.set_label("Aufnahme beenden");
                         transcript.buffer().set_text("");
                         status.set_text("Aufnahme läuft …");
                     }
@@ -195,8 +195,8 @@ fn build_ui(app: &Application) {
             let capture = state.borrow_mut().capture.take();
             let Some(capture) = capture else { return };
             state.borrow_mut().started = None;
-            record.set_sensitive(false);
-            record.set_label("Aufnahme starten");
+            widget.set_sensitive(false);
+            widget.set_label("Aufnahme starten");
             status.set_text("Erkenne …");
 
             let rate = capture.sample_rate;
