@@ -358,9 +358,11 @@ struct ModelCard: View {
                 Spacer()
                 Text("\(model.spec.megabytes) MB").font(FontBook.mono(11)).foregroundStyle(T.ink3)
             }
-            Text(model.spec.languageLabel + " · automatische Spracherkennung · Core ML")
+            // Two lines at most: the dropdown above already names the model.
+            Text(model.spec.detail)
                 .font(FontBook.sans(12))
                 .foregroundStyle(T.ink2)
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 4)
             HStack(spacing: 14) {
