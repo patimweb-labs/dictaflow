@@ -49,9 +49,4 @@ jobs:
           files: |
             build/DictaFlow-*.dmg
             build/DictaFlow-*.dmg.sha256
-          body: |
-            macOS-Build. Die App ist ad-hoc signiert, weil im CI kein Zertifikat liegt:
-            beim ersten Start Rechtsklick → Öffnen, danach Bedienungshilfen und Mikrofon
-            in den Systemeinstellungen erlauben.
-
-            Das Spracherkennungsmodell wird beim ersten Start geladen (346 MB).
+          body_path: RELEASE_NOTES.md
