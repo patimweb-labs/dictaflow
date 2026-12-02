@@ -1,0 +1,380 @@
+//! Seitenleiste: Marke, Verlauf, Modellkarte.
+
+use dictaflow_domain::verlauf::{dauer, zeitpunkt, Eintrag};
+use dictaflow_oberflaeche::bausteine::{self, funke, iconknopf};
+use dictaflow_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Sense, Stroke, Ui};
+use dictaflow_oberflaeche::icons::Icon;
+use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
+
+use crate::aktion::{Aktion, FensterBefehl};
+use crate::ansicht::wahl;
+use crate::modell::{Bildschirm, Modell, MotorStatus, Offen, Plattform, Reiter};
+
+/// Wo die Marke beginnt: auf dem Mac nach den drei Fensterknöpfen.
+pub fn marken_einzug(p: Plattform) -> f32 {
+    match p {
+        Plattform::Mac => thema::SIZE_AMPEL_ABSTAND + 23.0 * 2.0 + 14.0 + 16.0,
+        Plattform::Linux | Plattform::Windows => 20.0,
+    }
+}
+
+pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    let breite = ui.available_width();
+    // Markenzeile, zugleich Ziehfläche.
+    let (rect, zug) =
+        ui.allocate_exact_size(vec2(breite, thema::SIZE_KOPF), Sense::click_and_drag());
+    if zug.drag_started() {
+        a.push(Aktion::Fenster(FensterBefehl::Ziehen));
+    }
+    if zug.double_clicked() {
+        a.push(Aktion::Fenster(FensterBefehl::Maximieren));
+    }
+    let x = rect.left() + marken_einzug(m.plattform);
+    let mut k = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(Rect::from_min_size(
+                pos2(x, rect.center().y - 13.0),
+                vec2(200.0, 26.0),
+            ))
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    k.label(bausteine::gesperrt(
+        "DictaFlow",
+        schrift_halbfett(thema::FONT_SIZE_LG),
+        f.text_normal,
+        -0.1,
+    ));
+
+    // Kopf der Verlaufsliste.
+    ui.add_space(10.0);
+    ui.horizontal(|ui| {
+        ui.set_height(18.0);
+        ui.add_space(20.0);
+        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+        bausteine::ueberschrift(ui, f, "VERLAUF");
+        if !m.verlauf.eintraege.is_empty() {
+            ui.label(
+                egui::RichText::new(m.verlauf.eintraege.len().to_string())
+                    .font(schrift_halbfett(11.0))
+                    .color(bausteine::mit_alpha(f.text_blass, 0.8)),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(14.0);
+                let r = iconknopf(ui, f, Icon::Mehr, 13.0, "Verlauf", false);
+                if r.clicked() {
+                    a.push(Aktion::Oeffnen(Offen::VerlaufMenue));
+                }
+                if m.offen == Offen::VerlaufMenue
+                    && !bausteine::popover(
+                        ui.ctx(),
+                        f,
+                        "verlauf-menue",
+                        r.rect,
+                        false,
+                        180.0,
+                        |ui| {
+                            if bausteine::menuezeile(ui, f, "Verlauf leeren …", None, false, true)
+                                .clicked()
+                            {
+                                a.push(Aktion::Oeffnen(Offen::VerlaufLeeren));
+                            }
+                        },
+                    )
+                {
+                    a.push(Aktion::Schliessen);
+                }
+            });
+        }
+    });
+    ui.add_space(6.0);
+
+    let karte_hoehe = 112.0;
+    let liste_hoehe = (ui.available_height() - karte_hoehe).max(0.0);
+    let (liste, _) = ui.allocate_exact_size(vec2(breite, liste_hoehe), Sense::hover());
+    let mut lu = ui.new_child(egui::UiBuilder::new().max_rect(liste));
+    if m.verlauf.eintraege.is_empty() {
+        leer(&mut lu, f);
+    } else {
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(&mut lu, |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
+                for e in &m.verlauf.eintraege {
+                    zeile(ui, m, f, e, a);
+                }
+                ui.add_space(10.0);
+            });
+    }
+    modellkarte(ui, m, f, a);
+}
+
+fn leer(ui: &mut Ui, f: &Farben) {
+    let r = ui.max_rect();
+    let c = pos2(r.center().x, r.center().y - 20.0);
+    let s = ui.painter();
+    let _ = s;
+    Icon::Welle.malen(
+        ui,
+        Rect::from_center_size(c - vec2(0.0, 28.0), vec2(22.0, 22.0)),
+        f.text_blass,
+    );
+    ui.painter().text(
+        c,
+        egui::Align2::CENTER_CENTER,
+        "Noch keine Diktate",
+        schrift_mittel(12.5),
+        f.text_leise,
+    );
+    ui.painter().text(
+        c + vec2(0.0, 19.0),
+        egui::Align2::CENTER_CENTER,
+        "Was du diktierst, landet hier.",
+        schrift(11.5),
+        f.text_blass,
+    );
+}
+
+fn zeile(ui: &mut Ui, m: &Modell, f: &Farben, e: &Eintrag, a: &mut Vec<Aktion>) {
+    let breite = ui.available_width() - 20.0;
+    let aktiv = !m.beschaeftigt();
+    let text = e.text.replace('\n', " ");
+    let mut job = bausteine::gesperrt(&text, schrift(thema::FONT_SIZE_MD), f.text_normal, 0.0);
+    job.wrap.max_width = breite - 20.0 - 18.0;
+    job.wrap.max_rows = 2;
+    let galley = ui.painter().layout_job(job);
+    let hoehe = 9.0 + galley.size().y + 5.0 + 13.0 + 9.0;
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        let (rect, r) = ui.allocate_exact_size(
+            vec2(breite, hoehe),
+            if aktiv {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let gewaehlt = m.aktueller_eintrag.as_deref() == Some(e.id.as_str());
+        let ueber = ui.rect_contains_pointer(rect);
+        let ecke = CornerRadius::same(9);
+        if gewaehlt {
+            ui.painter().rect_filled(rect, ecke, f.bg_flaeche);
+            ui.painter().rect_stroke(
+                rect,
+                ecke,
+                Stroke::new(thema::SIZE_RAND, f.linie_normal),
+                egui::StrokeKind::Inside,
+            );
+        } else if ueber {
+            ui.painter()
+                .rect_filled(rect, ecke, bausteine::mit_alpha(f.bg_flaeche, 0.5));
+        }
+        ui.painter()
+            .galley(rect.min + vec2(10.0, 9.0), galley.clone(), f.text_normal);
+        let y = rect.top() + 9.0 + galley.size().y + 5.0;
+        let mut k = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(Rect::from_min_size(
+                    pos2(rect.left() + 10.0, y),
+                    vec2(36.0, 13.0),
+                ))
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        funke(&mut k, f, &e.spark);
+        ui.painter().text(
+            pos2(rect.left() + 10.0 + 36.0 + 8.0, y + 6.5),
+            egui::Align2::LEFT_CENTER,
+            dauer(e.seconds),
+            schrift(10.5),
+            f.text_blass,
+        );
+        let jetzt = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        ui.painter().text(
+            pos2(rect.right() - 10.0, y + 6.5),
+            egui::Align2::RIGHT_CENTER,
+            zeitpunkt(e.unix_sekunden(), jetzt, crate::zeit::ortsversatz()),
+            schrift(10.5),
+            f.text_blass,
+        );
+        let r = bausteine::klickbar(r, aktiv, &text);
+        if r.clicked() {
+            a.push(Aktion::VerlaufWaehlen(e.id.clone()));
+        }
+        r.context_menu(|ui| {
+            if ui.button("Kopieren").clicked() {
+                a.push(Aktion::VerlaufKopieren(e.id.clone()));
+                ui.close();
+            }
+            ui.separator();
+            if ui.button("Löschen").clicked() {
+                a.push(Aktion::VerlaufLoeschen(e.id.clone()));
+                ui.close();
+            }
+        });
+        if ueber && aktiv {
+            let pk = Rect::from_min_size(
+                pos2(rect.right() - 28.0, rect.top() + 6.0),
+                vec2(22.0, 22.0),
+            );
+            let mut kk = ui.new_child(egui::UiBuilder::new().max_rect(pk));
+            let ueber_pk = kk.rect_contains_pointer(pk);
+            kk.painter().circle_filled(pk.center(), 11.0, f.bg_flaeche);
+            kk.painter().circle_stroke(
+                pk.center(),
+                10.5,
+                Stroke::new(
+                    1.0,
+                    if ueber_pk {
+                        bausteine::mit_alpha(f.glut_normal, 0.3)
+                    } else {
+                        f.linie_normal
+                    },
+                ),
+            );
+            if iconknopf(&mut kk, f, Icon::Papierkorb, 11.0, "Löschen", true).clicked() {
+                a.push(Aktion::VerlaufLoeschen(e.id.clone()));
+            }
+        }
+    });
+}
+
+fn modellkarte(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    let k = m.modell();
+    let (status, farbe) = match (&m.status, m.bildschirm()) {
+        (MotorStatus::Download { anteil, .. }, _) => (
+            format!("Wird geladen · {} %", (anteil * 100.0) as u32),
+            f.bernstein_normal,
+        ),
+        (MotorStatus::StartFehler(_), _) => ("Ließ sich nicht laden".into(), f.glut_normal),
+        (_, Bildschirm::KeinModell) => (
+            format!("Nicht geladen · {} MB", k.megabytes()),
+            f.text_blass,
+        ),
+        (MotorStatus::Startet { seit_s, .. }, _) => {
+            (format!("Startet … {seit_s} s"), f.bernstein_normal)
+        }
+        (MotorStatus::Pruefen, _) => ("Wird geprüft …".into(), f.bernstein_normal),
+        _ => (format!("Bereit · {}", k.sprachen_text), f.signal_normal),
+    };
+    let rand = 12.0;
+    let breite = ui.available_width() - 2.0 * rand;
+    let oben = ui.cursor().min + vec2(rand, rand);
+    let karte = Rect::from_min_size(oben, vec2(breite, 112.0 - 2.0 * rand));
+    let p = ui.painter();
+    p.rect_filled(karte, CornerRadius::same(12), f.bg_flaeche);
+    p.rect_stroke(
+        karte,
+        CornerRadius::same(12),
+        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        egui::StrokeKind::Inside,
+    );
+    // Obere Hälfte: Modell, klickbar.
+    let kopf = Rect::from_min_size(karte.min, vec2(breite, 50.0));
+    let r = ui.interact(kopf, ui.scope_id().with("modellkarte"), Sense::click());
+    if r.hovered() {
+        ui.painter().rect_filled(
+            kopf.shrink(1.0),
+            CornerRadius {
+                nw: 11,
+                ne: 11,
+                sw: 0,
+                se: 0,
+            },
+            f.bg_flaeche_2,
+        );
+    }
+    let symbol = Rect::from_min_size(kopf.min + vec2(10.0, 10.0), vec2(30.0, 30.0));
+    ui.painter()
+        .rect_filled(symbol, CornerRadius::same(7), f.bg_flaeche_2);
+    Icon::Welle.malen(ui, symbol.shrink(8.0), f.glut_normal);
+    ui.painter().text(
+        pos2(symbol.right() + 10.0, kopf.top() + 17.0),
+        egui::Align2::LEFT_CENTER,
+        k.titel,
+        schrift_halbfett(13.0),
+        f.text_normal,
+    );
+    bausteine::punkt(
+        ui,
+        pos2(symbol.right() + 13.0, kopf.top() + 34.0),
+        6.0,
+        farbe,
+        false,
+    );
+    ui.painter().text(
+        pos2(symbol.right() + 21.0, kopf.top() + 34.0),
+        egui::Align2::LEFT_CENTER,
+        status,
+        schrift(11.5),
+        f.text_blass,
+    );
+    Icon::Auswahl.malen(
+        ui,
+        Rect::from_center_size(pos2(kopf.right() - 18.0, kopf.center().y), vec2(12.0, 12.0)),
+        f.text_blass,
+    );
+    let r = bausteine::klickbar(r, true, "Modell wechseln").on_hover_text("Modell wechseln");
+    if r.clicked() {
+        a.push(Aktion::Oeffnen(if m.offen == Offen::ModellKarte {
+            Offen::Nichts
+        } else {
+            Offen::ModellKarte
+        }));
+    }
+    if m.offen == Offen::ModellKarte
+        && !bausteine::popover(ui.ctx(), f, "modell-karte", kopf, true, 360.0, |ui| {
+            wahl::modellwahl(ui, m, f, a)
+        })
+    {
+        a.push(Aktion::Schliessen);
+    }
+    ui.painter().hline(
+        (karte.left() + 10.0)..=(karte.right() - 10.0),
+        kopf.bottom(),
+        Stroke::new(1.0, f.linie_normal),
+    );
+    // Untere Hälfte: Aufnahmen, Einstellungen.
+    let fuss = Rect::from_min_max(
+        pos2(karte.left() + 10.0, kopf.bottom() + 1.0),
+        pos2(karte.right() - 10.0, karte.bottom()),
+    );
+    let mut fu = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(fuss)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    if fussknopf(&mut fu, f, Icon::Ordner, "Aufnahmen").clicked() {
+        a.push(Aktion::AufnahmenZeigen);
+    }
+    fu.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        if fussknopf(ui, f, Icon::Einstellungen, "Einstellungen").clicked() {
+            a.push(Aktion::Oeffnen(Offen::Einstellungen(Reiter::Allgemein)));
+        }
+    });
+}
+
+fn fussknopf(ui: &mut Ui, f: &Farben, icon: Icon, text: &str) -> egui::Response {
+    let g = ui
+        .painter()
+        .layout_no_wrap(text.to_string(), schrift(12.0), f.text_leise);
+    let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 22.0, 24.0), Sense::click());
+    let farbe = if r.hovered() {
+        f.text_normal
+    } else {
+        f.text_leise
+    };
+    icon.malen(
+        ui,
+        Rect::from_center_size(pos2(rect.left() + 7.0, rect.center().y), vec2(14.0, 14.0)),
+        farbe,
+    );
+    ui.painter().galley(
+        pos2(rect.left() + 22.0, rect.center().y - g.size().y / 2.0),
+        g,
+        farbe,
+    );
+    bausteine::klickbar(r, true, text)
+}

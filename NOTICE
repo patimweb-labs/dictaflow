@@ -7,7 +7,7 @@ Speech model weights
   Licence: CC-BY-4.0
   Downloaded on first start, never redistributed in the app bundle.
 
-  Linux builds use the same model family through sherpa-onnx:
+  Linux and Windows builds use the same model family through sherpa-onnx:
   https://github.com/k2-fsa/sherpa-onnx (Apache-2.0)
 
 Inference runtime (macOS)
@@ -15,5 +15,6 @@ Inference runtime (macOS)
 
 Fonts
   Inter Tight — SIL Open Font License 1.1
-  JetBrains Mono — SIL Open Font License 1.1
-  Instrument Serif — SIL Open Font License 1.1
+
+Icons
+  Lucide — ISC License (see crates/oberflaeche/icons/LUCIDE-LICENSE.txt)

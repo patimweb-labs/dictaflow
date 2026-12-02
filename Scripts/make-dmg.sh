@@ -8,13 +8,13 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-${VERSION:-0.1.0}}"
+VERSION="${1:-${VERSION:-0.2.0}}"
 APP_NAME="DictaFlow"
 APP="$ROOT/build/$APP_NAME.app"
 OUT="$ROOT/build/$APP_NAME-$VERSION.dmg"
 STAGE="$ROOT/build/dmg"
 
-[ -d "$APP" ] || { echo "missing $APP — run Scripts/make-app.sh release first" >&2; exit 1; }
+[ -d "$APP" ] || { echo "missing $APP — run Scripts/bundle-macos.sh first" >&2; exit 1; }
 
 rm -rf "$STAGE" "$OUT"
 mkdir -p "$STAGE"
@@ -22,7 +22,7 @@ ditto "$APP" "$STAGE/$APP_NAME.app"
 ln -s /Applications "$STAGE/Applications"
 
 # A DMG is read-only once mounted, so the licence and notice belong inside the app
-# bundle (make-app.sh puts them there) — nothing extra to show here.
+# bundle (bundle-macos.sh puts them there) — nothing extra to show here.
 
 hdiutil create \
     -volname "$APP_NAME" \

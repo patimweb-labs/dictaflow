@@ -1,0 +1,66 @@
+//! Was eine Ansicht auslösen kann. Die Ansicht entscheidet nichts; sie meldet
+//! nur, und `logik` führt aus.
+
+use dictaflow_domain::einstellungen::{Einfuegen, Taste};
+
+use crate::modell::{Offen, ProblemAktion};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Aktion {
+    AufnahmeUmschalten,
+    AufnahmeVerwerfen,
+    /// Ein Modell wählen (lädt es, wenn es da ist; sonst nur auswählen).
+    ModellWaehlen(&'static str),
+    ModellLaden,
+    DownloadAbbrechen,
+    ModellLoeschen(&'static str),
+    MotorNeuStarten,
+    ModellNeuLaden,
+    Kopieren,
+    Sichern,
+    BearbeitenUmschalten,
+    TranskriptGeaendert(String),
+    VerlaufWaehlen(String),
+    VerlaufKopieren(String),
+    VerlaufLoeschen(String),
+    VerlaufLeeren,
+    AufnahmenZeigen,
+    AufnahmenLoeschen,
+    ModellordnerZeigen,
+    ProtokollOeffnen,
+    Oeffnen(Offen),
+    Schliessen,
+    Sprache(String),
+    Mikrofon(Option<String>),
+    PttAn(bool),
+    PttTaste(Taste),
+    TasteAufnehmen(bool),
+    ZielApp(Option<(String, String)>),
+    FokusZurueck(bool),
+    Ton(bool),
+    BeimAnmelden(bool),
+    EinfuegenArt(Einfuegen),
+    EnterDanach(bool),
+    AufnahmenBehalten(bool),
+    AufnahmenBehaltenTage(Option<u32>),
+    VerlaufBehaltenTage(Option<u32>),
+    AnzeigeBeimDiktieren(bool),
+    Thema(String),
+    ProblemWeg,
+    ProblemLoesen(ProblemAktion),
+    FreigabeAnfragen,
+    NeuStarten,
+    DateiTranskribieren(std::path::PathBuf),
+    DateiWaehlen,
+    TestEinfuegen,
+    Fenster(FensterBefehl),
+}
+
+/// Fensterknöpfe für Linux, wo DictaFlow sie selbst zeichnet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FensterBefehl {
+    Ziehen,
+    Minimieren,
+    Maximieren,
+    Schliessen,
+}

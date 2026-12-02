@@ -1,0 +1,161 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/marke/logo-dark.svg">
+    <img alt="DictaFlow" src="docs/marke/logo-light.svg" width="560">
+  </picture>
+</p>
+
+<p align="center">
+  <b>Taste halten, sprechen, loslassen — und der Text steht in jeder App.</b><br>
+  Eine Spracheingabe für alle Programme. Komplett lokal, ohne Konto, ohne Cloud.
+</p>
+
+<p align="center">
+  <a href="https://github.com/patimweb-labs/dictaflow/releases/latest"><b>Download</b></a> ·
+  macOS · Windows · Linux ·
+  <a href="README.md">English</a>
+</p>
+
+<p align="center">
+  <img src="docs/bilder/dictaflow-dark.png" alt="DictaFlow: Diktat fertig, Text im Fenster, Verlauf links" width="860">
+</p>
+
+**Inhalt** ·
+[Warum DictaFlow](#warum-dictaflow) ·
+[Was es kann](#was-es-kann) ·
+[So sieht es aus](#so-sieht-es-aus) ·
+[Modelle](#modelle) ·
+[Im Vergleich](#im-vergleich) ·
+[Installation](#installation) ·
+[Daten und Datenschutz](#daten-und-datenschutz) ·
+[Entwicklung](#entwicklung)
+
+## Warum DictaFlow
+
+Jedes Programm hat seine eigene Diktierfunktion — oder gar keine. Teams, Outlook,
+Slack, der Browser, das Terminal, die IDE: überall ein anderer Knopf, eine andere
+Qualität, oft ein Upload in irgendeine Cloud. **DictaFlow ersetzt das alles durch
+eine einzige Spracheingabe**, die überall gleich funktioniert: Taste halten,
+sprechen, loslassen — der Text landet genau dort, wo der Cursor steht.
+
+Der eigentliche Gewinn ist ein anderer: **Du denkst laut, statt zu tippen.**
+Wer schreibt, bleibt an Formulierungen hängen, korrigiert mitten im Satz und
+verliert den Faden. Sprechen ist schneller als jede Tastatur und näher am
+Gedanken — du sagst, was du meinst, so wie du es meinst, und hast es sofort als
+Text: eine Mail, eine Antwort im Chat, ein Ticket, eine Notiz, ein Prompt für die
+KI, einen Befehl im Terminal.
+
+Und das alles **auf deinem Rechner**. Die Erkennung läuft lokal — auf dem Mac
+sogar auf der Neural Engine. Kein Wort verlässt das Gerät, es gibt kein Konto,
+kein Abo und kein Wortlimit.
+
+## Was es kann
+
+- **Diktieren in jede App.** Push-to-Talk mit einer Taste deiner Wahl — eine
+  Modifikatortaste wie rechte ⌘/⌥, jede andere Taste oder eine Maustaste
+  (Seitentasten). Die Taste wird abgefangen, die App im Vordergrund merkt nichts
+  davon und behält den Fokus.
+- **Feste Ziel-App.** Leg eine App fest (z. B. Teams oder das Terminal) — jedes
+  Diktat landet dort, auch wenn gerade etwas anderes vorne ist. Danach geht der
+  Fokus zurück.
+- **Tippen oder Einfügen.** Automatisch das Richtige: Terminals bekommen Zeichen
+  für Zeichen, alle anderen über die Zwischenablage — deren alter Inhalt kommt
+  danach zurück. Optional mit Enter am Ende, praktisch für Befehle und Prompts.
+- **Live-Transkript.** Während du sprichst, siehst du den Text entstehen; beim
+  Loslassen wird die ganze Aufnahme noch einmal sauber erkannt.
+- **Kleine Anzeige** am unteren Bildschirmrand, solange du in eine andere App
+  diktierst — sie nimmt nie den Fokus.
+- **Verlauf** aller Diktate zum Kopieren, Bearbeiten und Sichern, mit
+  automatischem Aufräumen (z. B. nach 2 Tagen), damit sich nichts ansammelt.
+- **Dateien transkribieren:** Audiodatei ins Fenster ziehen, Text kommt.
+- **Läuft im Hintergrund** mit Symbol in der Menüleiste bzw. im Infobereich, auf
+  Wunsch ab der Anmeldung. Ton bei Start und Stopp.
+- **25+ Sprachen**, die meisten Modelle erkennen die Sprache selbst.
+- **Hell, dunkel, mono** — sieht auf allen drei Systemen gleich aus.
+
+## So sieht es aus
+
+| Live beim Diktieren | Push-to-Talk mit fester Ziel-App |
+| --- | --- |
+| ![Aufnahme läuft, Live-Transkript](docs/bilder/live.png) | ![Push-to-Talk-Einstellungen](docs/bilder/push-to-talk.png) |
+| **Modell wählen** | **Einstellungen** |
+| ![Modellwahl mit Genauigkeit und Tempo](docs/bilder/modelle.png) | ![Einstellungen: Modelle](docs/bilder/einstellungen.png) |
+| **Hell** | **Erster Start** |
+| ![DictaFlow hell](docs/bilder/dictaflow-light.png) | ![Modell einmal laden](docs/bilder/start.png) |
+
+## Modelle
+
+Ein Modell wird nur geladen, wenn du es auswählst. Danach braucht DictaFlow kein
+Internet mehr.
+
+| Modell | Sprachen | Größe | Stärke |
+| --- | --- | --- | --- |
+| **Phonon-2.5** (nur macOS, Neural Engine) | 25, erkennt selbst | 346 MB | sehr schnell und genau — Standard auf dem Mac |
+| **Parakeet v3** | 25 europäische, erkennt selbst | 671 MB | Standard auf Windows und Linux |
+| **Canary 180M Flash** | Deutsch, Englisch, Spanisch, Französisch | 207 MB | sehr schnell und klein |
+| **Whisper Large v3 Turbo** | 99 | 1,0 GB | genau, etwas langsamer |
+| **Whisper Small** | 99 | 375 MB | solide, mittelschnell |
+| **Qwen3-ASR 0.6B** | 30, erkennt selbst | 985 MB | modern, robust bei Rauschen |
+| **Cohere Transcribe** | 14 | 2,9 GB | sehr genau, groß und langsamer |
+
+Die Balken für Genauigkeit und Tempo in der App sind eine grobe Einordnung nach
+veröffentlichten Benchmarks (Open ASR Leaderboard, Modellkarten).
+
+## Im Vergleich
+
+| | DictaFlow | Diktierfunktion des Systems | Cloud-Diktat / Meeting-Tools | Diktierknopf einzelner Apps |
+| --- | --- | --- | --- | --- |
+| funktioniert in jeder App | ✓ | teilweise | – | nur in dieser App |
+| Audio bleibt auf dem Gerät | ✓ | je nach System | – | meist nicht |
+| ohne Konto und Abo | ✓ | ✓ | – | unterschiedlich |
+| Push-to-Talk mit eigener Taste/Maustaste | ✓ | – | – | – |
+| feste Ziel-App | ✓ | – | – | – |
+| Modell frei wählbar | ✓ | – | – | – |
+| macOS, Windows, Linux gleich | ✓ | – | ✓ | – |
+
+## Installation
+
+Alle Pakete: **[Releases](https://github.com/patimweb-labs/dictaflow/releases/latest)**.
+
+- **macOS** (Apple Silicon): `DictaFlow-…-macOS-arm64.dmg` öffnen, DictaFlow in
+  „Programme“ ziehen. Die App ist nicht notarisiert — beim ersten Start
+  **Rechtsklick › Öffnen**. Für Push-to-Talk fragt macOS nach den
+  Bedienungshilfen, fürs Mikrofon nach dem Mikrofonzugriff.
+- **Windows** (x64): `DictaFlow-…-Windows-x64-Setup.exe` ausführen. Der Installer
+  ist nicht signiert — bei der SmartScreen-Meldung **Weitere Informationen ›
+  Trotzdem ausführen**.
+- **Linux** (x86_64): `DictaFlow-…-x86_64.AppImage` (ausführbar machen, starten)
+  oder `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-Talk über
+  die globale Taste des Desktops (KDE Plasma ≥ 6.2, GNOME ≥ 48) oder ein eigenes
+  Tastenkürzel auf `dictaflow --toggle`. Zum Einfügen in andere Apps:
+  `ydotool` (Wayland) bzw. `xdotool` (X11).
+
+## Daten und Datenschutz
+
+- Die Spracherkennung läuft **ausschließlich lokal**. Audio und Text verlassen
+  das Gerät nie.
+- Einziger Netzzugriff: der einmalige Download eines Modells von Hugging Face,
+  danach mit Prüfsumme bzw. Größe kontrolliert.
+- Verlauf, Aufnahmen und Einstellungen liegen nur auf deinem Rechner und werden
+  auf Wunsch automatisch aufgeräumt.
+- Das Protokoll enthält Zeiten und Fehler, nie diktierten Text.
+
+## Entwicklung
+
+Eine Rust/egui-App für alle drei Systeme, aufgebaut nach derselben Vorlage wie
+[mcp-quiver](https://github.com/patimweb-labs/mcp-quiver): Datenmodell als einzige
+Wahrheit, Design-Tokens statt Farben im Code, Oberflächentests mit Vorschaubildern.
+Struktur, Regeln und Befehle: [AGENTS.md](AGENTS.md).
+
+```bash
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+Scripts/bundle-macos.sh          # build/DictaFlow.app
+```
+
+## Lizenz und Dank
+
+DictaFlow steht unter der MIT-Lizenz. Danke an: Fermion Research (Phonon), NVIDIA
+(Parakeet, Canary), OpenAI (Whisper), Alibaba Qwen, Cohere, das
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)-Projekt, Inter Tight (OFL) und
+Lucide (ISC). Die Modellgewichte haben eigene Lizenzen — siehe die jeweilige
+Modellseite und [NOTICE](NOTICE).

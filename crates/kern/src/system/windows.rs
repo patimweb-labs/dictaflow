@@ -1,0 +1,987 @@
+//! Windows: Einfügen über `SendInput` (Tippen in Unicode-Stücken, Strg+V zum
+//! Einfügen), die globale Taste über die Low-Level-Hooks `WH_KEYBOARD_LL` und
+//! `WH_MOUSE_LL` in einem eigenen Thread mit Nachrichtenschleife. Anders als
+//! unter macOS wird die Push-to-Talk-Taste vom Hook verschluckt, damit eine
+//! Modifikatortaste (Alt, Strg, Win) nichts im Vordergrund auslöst.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use dictaflow_domain::einstellungen::{Einfuegen, Taste};
+use dictaflow_domain::ptt::Ereignis;
+
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
+use windows_sys::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
+    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    KEYEVENTF_UNICODE, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
+    VK_MBUTTON, VK_MENU, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+    VK_XBUTTON1, VK_XBUTTON2,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DispatchMessageW, EnumWindows, GetForegroundWindow, GetMessageW, GetWindow,
+    GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+    IsWindowVisible, PeekMessageW, PostThreadMessageW, SetForegroundWindow, SetWindowsHookExW,
+    TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, GW_OWNER, HC_ACTION, KBDLLHOOKSTRUCT,
+    LLKHF_UP, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_QUIT, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOOLWINDOW,
+};
+
+use super::Zustellung;
+use crate::protokoll;
+
+// MARK: Einfügen
+
+/// Prozesse, die ein künstliches Strg+V nicht annehmen: Terminals reichen das
+/// Einfügen an die Shell weiter. Dort wird Zeichen für Zeichen getippt.
+const TIPPEN_BEVORZUGT: &[&str] = &[
+    "windowsterminal.exe",
+    "windowsterminalpreview.exe",
+    "conhost.exe",
+    "openconsole.exe",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "wezterm.exe",
+    "wezterm-gui.exe",
+    "alacritty.exe",
+    "kitty.exe",
+    "mintty.exe",
+    "tabby.exe",
+    "hyper.exe",
+    "terminus.exe",
+];
+
+fn prozessname(hwnd: HWND) -> Option<String> {
+    // SAFETY: `hwnd` ist ein Fenstergriff aus EnumWindows/GetForegroundWindow.
+    unsafe {
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        if pid == 0 {
+            return None;
+        }
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let mut puffer = [0u16; 260];
+        let mut laenge = puffer.len() as u32;
+        let ok =
+            QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, puffer.as_mut_ptr(), &mut laenge);
+        CloseHandle(h);
+        if ok == 0 || laenge == 0 {
+            return None;
+        }
+        let name = String::from_utf16_lossy(&puffer[..laenge as usize]);
+        let basis = name
+            .rsplit(['\\', '/'])
+            .next()
+            .unwrap_or(&name)
+            .to_lowercase();
+        Some(basis)
+    }
+}
+
+fn vordergrund_app() -> Option<String> {
+    // SAFETY: reine Abfrage.
+    unsafe { prozessname(GetForegroundWindow()) }
+}
+
+pub fn zustellen(
+    text: &str,
+    art: Einfuegen,
+    enter: bool,
+    ziel: Option<&str>,
+    zurueck: bool,
+) -> Zustellung {
+    let vorher = vordergrund_app();
+    if let Some(id) = ziel {
+        if !nach_vorn(id) {
+            return Zustellung::Fehler(
+                "Die Ziel-App ließ sich nicht nach vorn holen — läuft sie noch?".into(),
+            );
+        }
+    }
+    let ergebnis = zustellen_hier(text, art, enter);
+    if zurueck && ziel.is_some() {
+        if let Some(v) = vorher.as_deref() {
+            if Some(v) != ziel {
+                std::thread::sleep(Duration::from_millis(150));
+                let _ = nach_vorn(v);
+            }
+        }
+    }
+    ergebnis
+}
+
+fn zustellen_hier(text: &str, art: Einfuegen, enter: bool) -> Zustellung {
+    let app = vordergrund_app();
+    let tippen = match art {
+        Einfuegen::Tippen => true,
+        Einfuegen::Einfuegen => false,
+        Einfuegen::Automatisch => app
+            .as_deref()
+            .is_some_and(|b| TIPPEN_BEVORZUGT.contains(&b)),
+    };
+    protokoll!(
+        "einfuegen: {} in {}",
+        if tippen { "tippen" } else { "einfügen" },
+        app.as_deref().unwrap_or("?")
+    );
+    let ergebnis = if tippen {
+        tippe(text);
+        Zustellung::Getippt
+    } else {
+        einfuegen(text)
+    };
+    if enter && matches!(ergebnis, Zustellung::Getippt | Zustellung::Eingefuegt) {
+        std::thread::sleep(Duration::from_millis(if tippen { 60 } else { 180 }));
+        taste_senden(vk_taste(VK_RETURN, false));
+        taste_senden(vk_taste(VK_RETURN, true));
+    }
+    ergebnis
+}
+
+/// Ein Tastendruck als `SendInput` (Virtual-Key-Code). Blockiert nicht.
+fn taste_senden(i: INPUT) {
+    // SAFETY: gültige, vollständige Struktur.
+    unsafe {
+        SendInput(1, &i, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+fn vk_taste(vk: u16, oben: bool) -> INPUT {
+    // SAFETY: Nullung ergibt eine gültige Struktur; die Felder werden gesetzt.
+    let mut i: INPUT = unsafe { std::mem::zeroed() };
+    i.r#type = INPUT_KEYBOARD;
+    i.Anonymous.ki = KEYBDINPUT {
+        wVk: vk,
+        wScan: 0,
+        dwFlags: if oben { KEYEVENTF_KEYUP } else { 0 },
+        time: 0,
+        dwExtraInfo: 0,
+    };
+    i
+}
+
+fn unicode_taste(zeichen: u16, oben: bool) -> INPUT {
+    // SAFETY: wie `vk_taste`.
+    let mut i: INPUT = unsafe { std::mem::zeroed() };
+    i.r#type = INPUT_KEYBOARD;
+    i.Anonymous.ki = KEYBDINPUT {
+        wVk: 0,
+        wScan: zeichen,
+        dwFlags: if oben {
+            KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+        } else {
+            KEYEVENTF_UNICODE
+        },
+        time: 0,
+        dwExtraInfo: 0,
+    };
+    i
+}
+
+/// Zeichen als Unicode-Ereignisse, in kleinen Stücken: Terminals verlieren
+/// sonst lange Folgen oder bringen sie durcheinander.
+fn tippe(text: &str) {
+    let zeichen: Vec<char> = text.chars().collect();
+    for stueck in zeichen.chunks(6) {
+        let mut eingaben = Vec::with_capacity(stueck.len() * 2);
+        for &c in stueck {
+            eingaben.push(unicode_taste(c as u16, false));
+            eingaben.push(unicode_taste(c as u16, true));
+        }
+        // SAFETY: gültige, vollständige Strukturen.
+        unsafe {
+            SendInput(
+                eingaben.len() as u32,
+                eingaben.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
+        std::thread::sleep(Duration::from_millis(9));
+    }
+}
+
+fn ablage_lesen() -> Option<String> {
+    arboard::Clipboard::new().ok()?.get_text().ok()
+}
+
+/// Über die Zwischenablage und Strg+V; der alte Inhalt kommt danach zurück —
+/// aber nur, wenn niemand inzwischen etwas Neues kopiert hat.
+fn einfuegen(text: &str) -> Zustellung {
+    let alt = ablage_lesen();
+    if !super::kopieren(text) {
+        return Zustellung::Fehler("Die Zwischenablage ließ sich nicht beschreiben.".into());
+    }
+    std::thread::sleep(Duration::from_millis(40));
+    for i in [
+        vk_taste(VK_CONTROL, false),
+        vk_taste(b'V' as u16, false),
+        vk_taste(b'V' as u16, true),
+        vk_taste(VK_CONTROL, true),
+    ] {
+        taste_senden(i);
+        std::thread::sleep(Duration::from_millis(12));
+    }
+    if let Some(alt) = alt {
+        std::thread::sleep(Duration::from_millis(600));
+        if ablage_lesen().as_deref() == Some(text) {
+            let _ = super::kopieren(&alt);
+        }
+    }
+    Zustellung::Eingefuegt
+}
+
+// MARK: Ziel-App
+
+struct FensterEintrag {
+    titel: String,
+    prozess: String,
+    hwnd: HWND,
+}
+
+unsafe fn ist_hauptfenster(hwnd: HWND) -> bool {
+    // SAFETY: alle Aufrufe sind reine Abfragen.
+    unsafe {
+        IsWindowVisible(hwnd) != 0
+            && GetWindow(hwnd, GW_OWNER).is_null()
+            && (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW) == 0
+    }
+}
+
+unsafe fn fenstertitel(hwnd: HWND) -> String {
+    // SAFETY: `hwnd` ist ein Fenstergriff.
+    unsafe {
+        let laenge = GetWindowTextLengthW(hwnd);
+        if laenge <= 0 {
+            return String::new();
+        }
+        let mut puffer = vec![0u16; laenge as usize + 1];
+        GetWindowTextW(hwnd, puffer.as_mut_ptr(), laenge + 1);
+        String::from_utf16_lossy(&puffer[..laenge as usize])
+    }
+}
+
+unsafe extern "system" fn aufzaehlen_proc(hwnd: HWND, lparam: LPARAM) -> i32 {
+    let liste = unsafe { &mut *(lparam as *mut Vec<FensterEintrag>) };
+    // SAFETY: `ist_hauptfenster` prüft nur; die Abfragen sind sicher.
+    if unsafe { ist_hauptfenster(hwnd) } {
+        let titel = unsafe { fenstertitel(hwnd) };
+        if !titel.is_empty() {
+            if let Some(prozess) = prozessname(hwnd) {
+                liste.push(FensterEintrag {
+                    titel,
+                    prozess,
+                    hwnd,
+                });
+            }
+        }
+    }
+    1
+}
+
+fn fenster_aufzaehlen() -> Vec<FensterEintrag> {
+    let mut liste: Vec<FensterEintrag> = Vec::new();
+    // SAFETY: der Zeiger zeigt auf `liste`, die den Aufruf überlebt.
+    unsafe {
+        EnumWindows(Some(aufzaehlen_proc), &mut liste as *mut _ as LPARAM);
+    }
+    liste
+}
+
+pub fn laufende_apps() -> Vec<(String, String)> {
+    let mut aus: Vec<(String, String)> = fenster_aufzaehlen()
+        .into_iter()
+        .filter(|e| e.prozess != "dictaflow.exe")
+        .map(|e| (e.titel, e.prozess))
+        .collect();
+    aus.sort_by_key(|x| x.0.to_lowercase());
+    aus.dedup_by(|a, b| a.1 == b.1);
+    aus
+}
+
+fn fenster_von_prozess(prozess: &str) -> Option<HWND> {
+    fenster_aufzaehlen()
+        .into_iter()
+        .find(|e| e.prozess == prozess)
+        .map(|e| e.hwnd)
+}
+
+fn alt_druecken() {
+    taste_senden(vk_taste(VK_MENU, false));
+    std::thread::sleep(Duration::from_millis(10));
+    taste_senden(vk_taste(VK_MENU, true));
+}
+
+/// Holt das Fenster eines Prozesses nach vorn; der übliche
+/// `AttachThreadInput`-Trick mit einem kurzen Alt-Druck, weil Windows sonst
+/// `SetForegroundWindow` aus dem Hintergrund ignoriert.
+fn nach_vorn_hwnd(hwnd: HWND) {
+    // SAFETY: alle Aufrufe sind die dokumentierten Win32-Aufrufe.
+    unsafe {
+        let vorn = GetForegroundWindow();
+        let ziel_tid = GetWindowThreadProcessId(hwnd, std::ptr::null_mut());
+        let meine_tid = GetCurrentThreadId();
+        let vorn_tid = if vorn.is_null() {
+            0
+        } else {
+            GetWindowThreadProcessId(vorn, std::ptr::null_mut())
+        };
+        if vorn_tid != 0 && vorn_tid != meine_tid {
+            AttachThreadInput(meine_tid, vorn_tid, 1);
+        }
+        alt_druecken();
+        SetForegroundWindow(hwnd);
+        if ziel_tid != meine_tid {
+            AttachThreadInput(meine_tid, ziel_tid, 1);
+            SetForegroundWindow(hwnd);
+            AttachThreadInput(meine_tid, ziel_tid, 0);
+        }
+        if vorn_tid != 0 && vorn_tid != meine_tid {
+            AttachThreadInput(meine_tid, vorn_tid, 0);
+        }
+    }
+}
+
+fn nach_vorn(prozess: &str) -> bool {
+    let Some(hwnd) = fenster_von_prozess(prozess) else {
+        return false;
+    };
+    // SAFETY: reine Abfrage.
+    if unsafe { GetForegroundWindow() } == hwnd {
+        return true;
+    }
+    nach_vorn_hwnd(hwnd);
+    let ende = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < ende {
+        std::thread::sleep(Duration::from_millis(40));
+        // SAFETY: reine Abfrage.
+        if unsafe { GetForegroundWindow() } == hwnd {
+            std::thread::sleep(Duration::from_millis(120));
+            return true;
+        }
+    }
+    false
+}
+
+// MARK: Globale Taste
+
+const MOD_SHIFT: u32 = 1;
+const MOD_CTRL: u32 = 2;
+const MOD_ALT: u32 = 4;
+const MOD_WIN: u32 = 8;
+
+/// Die Windows-Abbildung der vier empfohlenen Modifikatortasten. `Fn` gibt es
+/// unter Windows nicht; dafür die rechte Windows-Taste, damit die vier
+/// Voreinstellungen vier verschiedene Tasten bleiben.
+fn vk_der_taste(t: Taste) -> Option<i32> {
+    Some(match t {
+        Taste::WahlRechts => VK_RMENU as i32,
+        Taste::WahlLinks => VK_LMENU as i32,
+        Taste::BefehlRechts => VK_RCONTROL as i32,
+        Taste::Fn => VK_RWIN as i32,
+        Taste::Tastatur(c) => c as i32,
+        Taste::Maus(_) => return None,
+    })
+}
+
+fn maus_vk(knopf: u16) -> Option<i32> {
+    Some(match knopf {
+        2 => VK_MBUTTON as i32,
+        3 => VK_XBUTTON1 as i32,
+        4 => VK_XBUTTON2 as i32,
+        _ => return None,
+    })
+}
+
+fn ist_modifikator_vk(vk: i32) -> bool {
+    matches!(
+        vk as u16,
+        VK_SHIFT
+            | VK_LSHIFT
+            | VK_RSHIFT
+            | VK_CONTROL
+            | VK_LCONTROL
+            | VK_RCONTROL
+            | VK_MENU
+            | VK_LMENU
+            | VK_RMENU
+            | VK_LWIN
+            | VK_RWIN
+    )
+}
+
+fn vk_bit(vk: i32) -> u32 {
+    match vk as u16 {
+        VK_LSHIFT | VK_RSHIFT | VK_SHIFT => MOD_SHIFT,
+        VK_LCONTROL | VK_RCONTROL | VK_CONTROL => MOD_CTRL,
+        VK_LMENU | VK_RMENU | VK_MENU => MOD_ALT,
+        VK_LWIN | VK_RWIN => MOD_WIN,
+        _ => 0,
+    }
+}
+
+fn ist_unten(vk: i32) -> bool {
+    // SAFETY: reine Abfrage.
+    unsafe { GetAsyncKeyState(vk) as u32 & 0x8000 != 0 }
+}
+
+fn modifikatoren_unten() -> u32 {
+    let mut m = 0;
+    if ist_unten(VK_LSHIFT as i32) || ist_unten(VK_RSHIFT as i32) {
+        m |= MOD_SHIFT;
+    }
+    if ist_unten(VK_LCONTROL as i32) || ist_unten(VK_RCONTROL as i32) {
+        m |= MOD_CTRL;
+    }
+    if ist_unten(VK_LMENU as i32) || ist_unten(VK_RMENU as i32) {
+        m |= MOD_ALT;
+    }
+    if ist_unten(VK_LWIN as i32) || ist_unten(VK_RWIN as i32) {
+        m |= MOD_WIN;
+    }
+    m
+}
+
+/// Andere Modifikatoren als `vk` sind gerade unten.
+fn andere_modifikatoren(vk: i32) -> bool {
+    (modifikatoren_unten() & !vk_bit(vk)) != 0
+}
+
+fn taste_unten(t: Taste) -> bool {
+    match t {
+        Taste::Maus(b) => maus_vk(b).is_some_and(ist_unten),
+        t => vk_der_taste(t).is_some_and(ist_unten),
+    }
+}
+
+struct Kontext {
+    taste: Taste,
+    ziel: Sender<Ereignis>,
+    wecken: Arc<dyn Fn() + Send + Sync>,
+    start: Instant,
+    unten: AtomicBool,
+}
+
+static TASTEN_KONTEXT: Mutex<Option<Arc<Kontext>>> = Mutex::new(None);
+
+fn sende(ctx: &Kontext, e: Ereignis) {
+    if ctx.ziel.send(e).is_ok() {
+        (ctx.wecken)();
+    }
+}
+
+/// Eine frische, leere `MSG`-Struktur; `POINT` hat kein `Default`.
+fn leere_msg() -> MSG {
+    // SAFETY: alles null — `GetMessageW`/`PeekMessageW` füllen die Struktur.
+    unsafe { std::mem::zeroed() }
+}
+
+/// Eine laufende Nachrichtenschleife, die sich beim Loslassen sauber beendet.
+struct Faden {
+    stop: Arc<AtomicBool>,
+    bereit: Arc<AtomicBool>,
+    tid: Arc<AtomicU32>,
+    faden: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Faden {
+    fn starten(koerper: impl FnOnce(Arc<AtomicBool>) + Send + 'static) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let bereit = Arc::new(AtomicBool::new(false));
+        let tid = Arc::new(AtomicU32::new(0));
+        let s = stop.clone();
+        let b = bereit.clone();
+        let t = tid.clone();
+        let faden = std::thread::Builder::new()
+            .name("dictaflow-win-haken".into())
+            .spawn(move || {
+                // Erst die Nachrichtenwarteschlange anlegen, dann „bereit“
+                // melden: so findet `PostThreadMessageW` in `Drop` immer eine.
+                let mut msg = leere_msg();
+                // SAFETY: nur zum Anlegen der Warteschlange.
+                unsafe { PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, 0) };
+                t.store(unsafe { GetCurrentThreadId() }, Ordering::SeqCst);
+                b.store(true, Ordering::SeqCst);
+                koerper(s);
+            })
+            .ok();
+        Self {
+            stop,
+            bereit,
+            tid,
+            faden,
+        }
+    }
+}
+
+impl Drop for Faden {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(f) = self.faden.take() {
+            // Kurz auf „bereit“ warten, dann die Schleife mit WM_QUIT wecken.
+            for _ in 0..100 {
+                if self.bereit.load(Ordering::SeqCst) {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            let tid = self.tid.load(Ordering::SeqCst);
+            if tid != 0 {
+                // SAFETY: der Faden hat seine Warteschlange angelegt.
+                unsafe { PostThreadMessageW(tid, WM_QUIT, 0, 0) };
+            }
+            let _ = f.join();
+        }
+    }
+}
+
+/// Verarbeitet ein Tastaturereignis aus dem Hook; `true` heißt: verschlucken.
+fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32) -> bool {
+    let ms = ctx.start.elapsed().as_millis() as u64;
+    let gehalten = ctx.unten.load(Ordering::SeqCst);
+    match ctx.taste {
+        Taste::Maus(_) => {
+            if unten && gehalten {
+                sende(
+                    ctx,
+                    Ereignis::Tastendruck {
+                        escape: vk == VK_ESCAPE as i32,
+                    },
+                );
+            }
+            false
+        }
+        t => {
+            let eigene_vk = vk_der_taste(t);
+            if Some(vk) != eigene_vk {
+                if unten && gehalten {
+                    let ptt_mod = eigene_vk.is_some_and(ist_modifikator_vk);
+                    if ptt_mod && ist_modifikator_vk(vk) {
+                        sende(ctx, Ereignis::Modifikator);
+                    } else {
+                        sende(
+                            ctx,
+                            Ereignis::Tastendruck {
+                                escape: vk == VK_ESCAPE as i32,
+                            },
+                        );
+                    }
+                }
+                return false;
+            }
+            // Die eigene Taste: verschlucken, damit Alt/Strg/Win nichts auslösen.
+            if ist_modifikator_vk(vk) {
+                let andere = unten && andere_modifikatoren(vk);
+                ctx.unten.store(unten, Ordering::SeqCst);
+                sende(ctx, Ereignis::Taste { unten, andere, ms });
+            } else if unten {
+                if !gehalten {
+                    ctx.unten.store(true, Ordering::SeqCst);
+                    sende(
+                        ctx,
+                        Ereignis::Taste {
+                            unten: true,
+                            andere: modifikatoren_unten() != 0,
+                            ms,
+                        },
+                    );
+                }
+            } else {
+                ctx.unten.store(false, Ordering::SeqCst);
+                sende(
+                    ctx,
+                    Ereignis::Taste {
+                        unten: false,
+                        andere: false,
+                        ms,
+                    },
+                );
+            }
+            true
+        }
+    }
+}
+
+unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code as u32 == HC_ACTION {
+        // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
+        let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        let unten = (info.flags & LLKHF_UP) == 0;
+        let vk = info.vkCode as i32;
+        let geschluckt = {
+            let Ok(guard) = TASTEN_KONTEXT.lock() else {
+                return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
+            };
+            match guard.as_ref() {
+                Some(ctx) => behandle_tastatur(ctx, unten, vk),
+                None => false,
+            }
+        };
+        if geschluckt {
+            return 1;
+        }
+    }
+    // SAFETY: das Ereignis wird unverändert weitergereicht.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+unsafe extern "system" fn maus_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code as u32 == HC_ACTION {
+        // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
+        let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+        let Ok(guard) = TASTEN_KONTEXT.lock() else {
+            return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+        };
+        let Some(ctx) = guard.as_ref() else {
+            return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+        };
+        let Taste::Maus(knopf) = ctx.taste else {
+            return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+        };
+        let (unten, ist_unsere) = match wparam as u32 {
+            WM_MBUTTONDOWN => (true, knopf == 2),
+            WM_MBUTTONUP => (false, knopf == 2),
+            WM_XBUTTONDOWN => {
+                let neben = (info.mouseData >> 16) as u16;
+                (
+                    true,
+                    (neben == 1 && knopf == 3) || (neben == 2 && knopf == 4),
+                )
+            }
+            WM_XBUTTONUP => {
+                let neben = (info.mouseData >> 16) as u16;
+                (
+                    false,
+                    (neben == 1 && knopf == 3) || (neben == 2 && knopf == 4),
+                )
+            }
+            _ => return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) },
+        };
+        if ist_unsere {
+            let ms = ctx.start.elapsed().as_millis() as u64;
+            ctx.unten.store(unten, Ordering::SeqCst);
+            sende(
+                ctx,
+                Ereignis::Taste {
+                    unten,
+                    andere: unten && modifikatoren_unten() != 0,
+                    ms,
+                },
+            );
+            return 1;
+        }
+    }
+    // SAFETY: wie oben.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+pub struct Tasten {
+    taste: Taste,
+    // Nur für das Aufräumen beim Loslassen (Drop von `Faden`).
+    _faden: Faden,
+}
+
+impl Tasten {
+    pub fn starten(
+        taste: Taste,
+        ziel: Sender<Ereignis>,
+        wecken: Arc<dyn Fn() + Send + Sync>,
+    ) -> Option<Self> {
+        let ctx = Arc::new(Kontext {
+            taste,
+            ziel,
+            wecken,
+            start: Instant::now(),
+            unten: AtomicBool::new(false),
+        });
+        *TASTEN_KONTEXT.lock().ok()? = Some(ctx.clone());
+        let faden = Faden::starten(move |stop| {
+            // SAFETY: Low-Level-Hooks hängen nicht an einem Modul; 0 ist gültig.
+            let tastatur = unsafe {
+                SetWindowsHookExW(WH_KEYBOARD_LL, Some(tastatur_proc), std::ptr::null_mut(), 0)
+            };
+            let maus =
+                unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(maus_proc), std::ptr::null_mut(), 0) };
+            let mut msg = leere_msg();
+            loop {
+                // SAFETY: `GetMessageW` holt das nächste Ereignis; 0 = WM_QUIT.
+                let r = unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) };
+                if r == 0 || r == -1 {
+                    break;
+                }
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                // SAFETY: `msg` stammt aus `GetMessageW`.
+                unsafe {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            if !tastatur.is_null() {
+                // SAFETY: der Griff stammt aus `SetWindowsHookExW`.
+                unsafe { UnhookWindowsHookEx(tastatur) };
+            }
+            if !maus.is_null() {
+                // SAFETY: wie oben.
+                unsafe { UnhookWindowsHookEx(maus) };
+            }
+            if let Ok(mut g) = TASTEN_KONTEXT.lock() {
+                *g = None;
+            }
+        });
+        protokoll!("ptt: Hooks für {:?} aktiv", taste);
+        Some(Self {
+            taste,
+            _faden: faden,
+        })
+    }
+
+    pub fn unten(&self) -> Option<bool> {
+        Some(taste_unten(self.taste))
+    }
+}
+
+// MARK: Taste aufnehmen
+
+struct LauscherKontext {
+    ziel: Sender<Option<Taste>>,
+    wecken: Arc<dyn Fn() + Send + Sync>,
+    fertig: AtomicBool,
+}
+
+static LAUSCHER_KONTEXT: Mutex<Option<Arc<LauscherKontext>>> = Mutex::new(None);
+
+fn taste_aus_vk(vk: i32) -> Taste {
+    match vk as u16 {
+        VK_RMENU => Taste::WahlRechts,
+        VK_LMENU => Taste::WahlLinks,
+        VK_RCONTROL => Taste::BefehlRechts,
+        VK_RWIN => Taste::Fn,
+        _ => Taste::Tastatur(vk as u16),
+    }
+}
+
+unsafe extern "system" fn lauscher_tastatur_proc(
+    code: i32,
+    _wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if code as u32 == HC_ACTION {
+        // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
+        let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
+        let oben = (info.flags & LLKHF_UP) != 0;
+        if !oben {
+            let Ok(guard) = LAUSCHER_KONTEXT.lock() else {
+                return unsafe { CallNextHookEx(std::ptr::null_mut(), code, _wparam, lparam) };
+            };
+            if let Some(ctx) = guard.as_ref() {
+                let vk = info.vkCode as i32;
+                let gefunden = if vk == VK_ESCAPE as i32 {
+                    None
+                } else {
+                    Some(taste_aus_vk(vk))
+                };
+                ctx.fertig.store(true, Ordering::SeqCst);
+                if ctx.ziel.send(gefunden).is_ok() {
+                    (ctx.wecken)();
+                }
+            }
+        }
+    }
+    // SAFETY: nichts wird verschluckt, nur beobachtet.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, _wparam, lparam) }
+}
+
+unsafe extern "system" fn lauscher_maus_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code as u32 == HC_ACTION {
+        // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
+        let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
+        let knopf = match wparam as u32 {
+            WM_MBUTTONDOWN => Some(2u16),
+            WM_XBUTTONDOWN => {
+                let neben = (info.mouseData >> 16) as u16;
+                Some(if neben == 1 { 3 } else { 4 })
+            }
+            _ => None,
+        };
+        if let Some(knopf) = knopf {
+            let Ok(guard) = LAUSCHER_KONTEXT.lock() else {
+                return unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) };
+            };
+            if let Some(ctx) = guard.as_ref() {
+                ctx.fertig.store(true, Ordering::SeqCst);
+                if ctx.ziel.send(Some(Taste::Maus(knopf))).is_ok() {
+                    (ctx.wecken)();
+                }
+            }
+        }
+    }
+    // SAFETY: nichts wird verschluckt.
+    unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+pub struct Lauscher {
+    // Nur für das Aufräumen beim Loslassen (Drop von `Faden`).
+    _faden: Faden,
+}
+
+impl Lauscher {
+    pub fn starten(
+        ziel: Sender<Option<Taste>>,
+        wecken: Arc<dyn Fn() + Send + Sync>,
+    ) -> Option<Self> {
+        let ctx = Arc::new(LauscherKontext {
+            ziel,
+            wecken,
+            fertig: AtomicBool::new(false),
+        });
+        *LAUSCHER_KONTEXT.lock().ok()? = Some(ctx.clone());
+        let faden = Faden::starten(move |stop| {
+            // SAFETY: Low-Level-Hooks hängen nicht an einem Modul; 0 ist gültig.
+            let tastatur = unsafe {
+                SetWindowsHookExW(
+                    WH_KEYBOARD_LL,
+                    Some(lauscher_tastatur_proc),
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            let maus = unsafe {
+                SetWindowsHookExW(
+                    WH_MOUSE_LL,
+                    Some(lauscher_maus_proc),
+                    std::ptr::null_mut(),
+                    0,
+                )
+            };
+            let mut msg = leere_msg();
+            loop {
+                let fertig = ctx.fertig.load(Ordering::SeqCst);
+                if fertig || stop.load(Ordering::SeqCst) {
+                    break;
+                }
+                // SAFETY: `GetMessageW` blockiert bis zum nächsten Ereignis.
+                let r = unsafe { GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) };
+                if r == 0 || r == -1 {
+                    break;
+                }
+                // SAFETY: `msg` stammt aus `GetMessageW`.
+                unsafe {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            if !tastatur.is_null() {
+                // SAFETY: der Griff stammt aus `SetWindowsHookExW`.
+                unsafe { UnhookWindowsHookEx(tastatur) };
+            }
+            if !maus.is_null() {
+                // SAFETY: wie oben.
+                unsafe { UnhookWindowsHookEx(maus) };
+            }
+            if let Ok(mut g) = LAUSCHER_KONTEXT.lock() {
+                *g = None;
+            }
+        });
+        Some(Self { _faden: faden })
+    }
+}
+
+// MARK: Systemisches
+
+pub fn freigabe() -> bool {
+    // Windows braucht keine Bedienungshilfen-Freigabe.
+    true
+}
+
+pub fn freigabe_anfragen() {}
+
+pub fn mikrofon_einstellungen() {
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", "ms-settings:privacy-microphone"])
+        .spawn();
+}
+
+/// Rückgabewert von `GetTimeZoneInformation` für Sommerzeit (windows-sys
+/// kennt nur `TIME_ZONE_ID_INVALID`).
+const TZ_SOMMER: u32 = 2;
+
+/// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).
+pub fn ortsversatz() -> i64 {
+    // SAFETY: `info` wird von `GetTimeZoneInformation` gefüllt.
+    let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    let art = unsafe { GetTimeZoneInformation(&mut info) };
+    if art == 0xFFFF_FFFF {
+        return 0;
+    }
+    let zusatz = if art == TZ_SOMMER {
+        info.DaylightBias
+    } else {
+        info.StandardBias
+    };
+    // `Bias` ist die Differenz in Minuten von Ortszeit zu UTC (UTC = Ort + Bias),
+    // der Versatz von UTC zur Ortszeit ist also −(Bias + Zusatz).
+    -i64::from(info.Bias + zusatz) * 60
+}
+
+pub fn ton(start: bool) {
+    let name = if start {
+        "SystemNotification"
+    } else {
+        "SystemAsterisk"
+    };
+    let breit: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: `breit` ist nullterminiert; Systemklang über Alias.
+    unsafe {
+        PlaySoundW(
+            breit.as_ptr(),
+            std::ptr::null_mut(),
+            SND_ALIAS | SND_ASYNC | SND_NODEFAULT,
+        );
+    }
+}
+
+fn autostart_schluessel() -> Result<winreg::RegKey, String> {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .create_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Run")
+        .map(|(k, _)| k)
+        .map_err(|f| f.to_string())
+}
+
+pub fn beim_anmelden() -> bool {
+    autostart_schluessel()
+        .and_then(|k| {
+            k.get_value::<String, _>("DictaFlow")
+                .map_err(|f| f.to_string())
+        })
+        .is_ok()
+}
+
+pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
+    let k = autostart_schluessel()?;
+    if an {
+        let ich = std::env::current_exe().map_err(|f| f.to_string())?;
+        k.set_value("DictaFlow", &ich.to_string_lossy().into_owned())
+            .map_err(|f| f.to_string())
+    } else {
+        k.delete_value("DictaFlow").map_err(|f| f.to_string())
+    }
+}
+
+/// Windows kennt kein Dock-Symbol, das wir steuern; das Fenster lebt über das
+/// Tray-Symbol weiter.
+pub fn im_dock(_zeigen: bool) {}
+
+pub fn fensterknoepfe(_fenster: &dyn raw_window_handle::HasWindowHandle, _kopf: f64, _einzug: f64) {
+}

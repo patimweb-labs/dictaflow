@@ -1,0 +1,112 @@
+name: Linux packages
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version für den Dateinamen"
+        default: "0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      # egui_kittest rendert mit wgpu; ohne GPU im Runner auf den Software-
+      # Renderer (llvmpipe) über EGL surfaceless ausweichen.
+      WGPU_BACKEND: gl
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      EGL_PLATFORM: surfaceless
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # Dieselben Abhängigkeiten wie packaging/linux/Dockerfile — native libs
+      # für eframe (glow, x11, wayland), cpal (ALSA), arboard, rfd (xdg-portal).
+      - name: Build-Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config ca-certificates \
+            libasound2-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxext-dev libxfixes-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            libdbus-1-dev
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format prüfen
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+  packages:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build-Abhängigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config ca-certificates \
+            libasound2-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxext-dev libxfixes-dev \
+            libgl1-mesa-dev libegl1-mesa-dev \
+            libdbus-1-dev file
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Version
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Bauen
+        run: cargo build --release -p dictaflow-fenster
+
+      - name: AppImage bauen
+        run: ./packaging/linux/make-appimage.sh
+
+      - name: .deb bauen
+        run: ./packaging/linux/make-deb.sh
+
+      # Flatpak entfällt bewusst: die Rust-App wird mit sherpa-onnx statisch
+      # gelinkt, AppImage und .deb decken die Distribution ab; ein Flatpak
+      # bräuchte ein eigenes Manifest plus GNOME-SDK-Laufzeit und lohnt den
+      # Aufwand für dieses Projekt nicht.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DictaFlow-Linux
+          path: |
+            build/DictaFlow-*-x86_64.AppImage
+            build/DictaFlow-*-x86_64.deb
+
+      - name: An Release anhängen
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            build/DictaFlow-*-x86_64.AppImage
+            build/DictaFlow-*-x86_64.deb

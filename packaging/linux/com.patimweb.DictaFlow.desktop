@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=DictaFlow
+GenericName=Diktat
+Comment=Lokales Diktat — Text in jede Anwendung
+Exec=dictaflow
+Icon=com.patimweb.DictaFlow
+Terminal=false
+Categories=Utility;Office;
+Keywords=dictation;speech;transcription;diktat;
+StartupWMClass=com.patimweb.DictaFlow

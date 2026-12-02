@@ -1,101 +1,160 @@
-# DictaFlow
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/marke/logo-dark.svg">
+    <img alt="DictaFlow" src="docs/marke/logo-light.svg" width="560">
+  </picture>
+</p>
 
-Lokales Diktat für macOS. Aufnahme vom Mikrofon, Text als Ergebnis — das Modell läuft
-als Core-ML-Paket auf der Neural Engine. Kein Python, kein Server, keine Cloud: nach
-dem einmaligen Modelldownload spricht die App mit niemandem mehr.
+<p align="center">
+  <b>Hold a key, speak, let go — and the text is in any app.</b><br>
+  One voice input for every program. Fully local, no account, no cloud.
+</p>
 
-Push-to-Talk: Taste halten, sprechen, loslassen — der Text landet in der App, die den
-Fokus hat. Während des Sprechens wächst das Transkript mit.
+<p align="center">
+  <a href="https://github.com/patimweb-labs/dictaflow/releases/latest"><b>Download</b></a> ·
+  macOS · Windows · Linux ·
+  <a href="README.de.md">Deutsch</a>
+</p>
 
-## Modelle
+<p align="center">
+  <img src="docs/bilder/dictaflow-dark.png" alt="DictaFlow: finished dictation, text in the window, history on the left" width="860">
+</p>
 
-Drei Pakete stehen im Katalog, alle im selben Bundle-Format (`*.mlpackage` +
-`decoder.bin` + `manifest.json` + `SHA256SUMS`), also lädt die Engine jedes davon ohne
-Sonderfall:
+**Contents** ·
+[Why DictaFlow](#why-dictaflow) ·
+[What it does](#what-it-does) ·
+[Screenshots](#screenshots) ·
+[Models](#models) ·
+[Compared](#compared) ·
+[Installation](#installation) ·
+[Data and privacy](#data-and-privacy) ·
+[Development](#development)
 
-| Modell | Sprachen | Größe | Anmerkung |
+## Why DictaFlow
+
+Every program has its own dictation feature — or none at all. Teams, Outlook,
+Slack, the browser, the terminal, the IDE: a different button everywhere, a
+different quality, often an upload to some cloud. **DictaFlow replaces all of
+that with a single voice input** that works the same everywhere: hold a key,
+speak, let go — the text lands exactly where your cursor is.
+
+The real gain is something else: **you think out loud instead of typing.** When
+you write, you get stuck on phrasing, fix things mid-sentence and lose the
+thread. Speaking is faster than any keyboard and closer to the thought — you say
+what you mean, the way you mean it, and have it as text right away: an email, a
+chat reply, a ticket, a note, a prompt for an AI, a command in the terminal.
+
+And all of it **on your machine**. Recognition runs locally — on a Mac even on
+the Neural Engine. No word leaves the device; there is no account, no
+subscription and no word limit.
+
+## What it does
+
+- **Dictate into any app.** Push-to-talk with a key of your choice — a modifier
+  such as right ⌘/⌥, any other key, or a mouse button (side buttons). The key is
+  intercepted, so the app in front never sees it and keeps its focus.
+- **Fixed target app.** Pick an app (e.g. Teams or the terminal) — every
+  dictation goes there, even if something else is in front. Focus returns
+  afterwards.
+- **Type or paste.** Automatically the right thing: terminals get characters one
+  by one, everything else via the clipboard — whose previous content is put back.
+  Optionally presses Enter at the end, handy for commands and prompts.
+- **Live transcript.** Watch the text appear while you speak; on release the
+  whole take is recognized once more, cleanly.
+- **Small overlay** at the bottom of the screen while you dictate into another
+  app — it never takes focus.
+- **History** of all dictations to copy, edit and save, with automatic cleanup
+  (e.g. after 2 days) so nothing piles up.
+- **Transcribe files:** drop an audio file into the window.
+- **Runs in the background** with an icon in the menu bar / system tray,
+  optionally from login. Sound on start and stop.
+- **25+ languages**, most models detect the language themselves.
+- **Light, dark, mono** — looks the same on all three systems.
+
+## Screenshots
+
+| Live while dictating | Push-to-talk with a fixed target app |
+| --- | --- |
+| ![Recording, live transcript](docs/bilder/live.png) | ![Push-to-talk settings](docs/bilder/push-to-talk.png) |
+| **Choosing a model** | **Settings** |
+| ![Model picker with accuracy and speed](docs/bilder/modelle.png) | ![Settings: models](docs/bilder/einstellungen.png) |
+| **Light** | **First start** |
+| ![DictaFlow light](docs/bilder/dictaflow-light.png) | ![Download a model once](docs/bilder/start.png) |
+
+The app is German-first; screenshots show the German interface.
+
+## Models
+
+A model is downloaded only when you choose it. After that DictaFlow needs no
+internet.
+
+| Model | Languages | Size | Strength |
 | --- | --- | --- | --- |
-| Phonon-2.5 | 25, erkennt die Sprache selbst | 346 MB | Standard, ≈ 6,7 % WER Deutsch |
-| Phonon-2.5 English | Englisch | 345 MB | auf Englisch etwas genauer |
-| Phonon-2 | Englisch | 345 MB | Vorgänger, auf 6 von 7 Sets schwächer |
+| **Phonon-2.5** (macOS only, Neural Engine) | 25, auto-detected | 346 MB | very fast and accurate — default on Mac |
+| **Parakeet v3** | 25 European, auto-detected | 671 MB | default on Windows and Linux |
+| **Canary 180M Flash** | German, English, Spanish, French | 207 MB | very fast and small |
+| **Whisper Large v3 Turbo** | 99 | 1.0 GB | accurate, a bit slower |
+| **Whisper Small** | 99 | 375 MB | solid, medium speed |
+| **Qwen3-ASR 0.6B** | 30, auto-detected | 985 MB | modern, robust in noise |
+| **Cohere Transcribe** | 14 | 2.9 GB | very accurate, large and slower |
 
-Wechseln, laden und löschen geht in der App: Modell-Pille in der Kopfzeile, oder die
-Liste im Startbildschirm. `dictaflow-cli --install <id>` lädt ein Modell ohne UI.
+The accuracy and speed bars in the app are a rough ranking based on published
+benchmarks (Open ASR Leaderboard, model cards).
 
-Quelle: [FermionResearch](https://huggingface.co/FermionResearch) (Weights CC-BY-4.0,
-abgeleitet von NVIDIA `parakeet-tdt-0.6b-v3`). Prüfsummen werden nach dem Download
-gegen `SHA256SUMS` verifiziert; stimmt etwas nicht, wird die Datei verworfen.
+## Compared
 
-## Bauen und starten
+| | DictaFlow | OS dictation | Cloud dictation / meeting tools | Per-app dictation buttons |
+| --- | --- | --- | --- | --- |
+| works in every app | ✓ | partly | – | only in that app |
+| audio stays on the device | ✓ | depends on OS | – | usually not |
+| no account, no subscription | ✓ | ✓ | – | varies |
+| push-to-talk with your own key/mouse button | ✓ | – | – | – |
+| fixed target app | ✓ | – | – | – |
+| choose your model | ✓ | – | – | – |
+| same on macOS, Windows, Linux | ✓ | – | ✓ | – |
+
+## Installation
+
+All packages: **[Releases](https://github.com/patimweb-labs/dictaflow/releases/latest)**.
+
+- **macOS** (Apple Silicon): open `DictaFlow-…-macOS-arm64.dmg`, drag DictaFlow
+  to Applications. The app is not notarized — on first start **right-click ›
+  Open**. For push-to-talk macOS asks for Accessibility, for the microphone for
+  microphone access.
+- **Windows** (x64): run `DictaFlow-…-Windows-x64-Setup.exe`. The installer is
+  not signed — on the SmartScreen notice choose **More info › Run anyway**.
+- **Linux** (x86_64): `DictaFlow-…-x86_64.AppImage` (make executable, run) or the
+  `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-talk via the
+  desktop's global shortcut (KDE Plasma ≥ 6.2, GNOME ≥ 48) or your own shortcut
+  bound to `dictaflow --toggle`. To insert into other apps: `ydotool` (Wayland)
+  or `xdotool` (X11).
+
+## Data and privacy
+
+- Speech recognition runs **only locally**. Audio and text never leave the
+  device.
+- The only network access: the one-time model download from Hugging Face,
+  verified by checksum or size afterwards.
+- History, recordings and settings stay on your machine and are cleaned up
+  automatically if you want.
+- The log holds times and errors, never dictated text.
+
+## Development
+
+One Rust/egui app for all three systems, built on the same template as
+[mcp-quiver](https://github.com/patimweb-labs/mcp-quiver): the data model as the
+single source of truth, design tokens instead of colours in code, UI tests with
+rendered previews. Structure, rules and commands: [AGENTS.md](AGENTS.md).
 
 ```bash
-./Scripts/make-app.sh release     # baut build/DictaFlow.app
-open build/DictaFlow.app          # nicht das Binary direkt starten (siehe unten)
-./Scripts/make-dmg.sh 0.1.0       # baut build/DictaFlow-0.1.0.dmg
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+Scripts/bundle-macos.sh          # build/DictaFlow.app
 ```
 
-Kein Xcode nötig — SwiftPM plus Command Line Tools genügen. `make-app.sh` legt das
-Core-ML-Runtime-Framework und die SwiftPM-Ressourcen (Schriften, Marke) ins Bundle und
-signiert es.
+## License and thanks
 
-## Aufbau
-
-| Target | Inhalt |
-| --- | --- |
-| `DictaFlowKit` | Modellkatalog und -download, Aufnahme, Core-ML-Engine, CoreAudio-Geräte, Push-to-Talk, Log |
-| `DictaFlowUI` | Theme, Komponenten, `AppModel`, Fenster, Diktat-HUD, Popover |
-| `DictaFlowApp` | App-Einstieg, Fenster, Capture-/Aktivierungs-Hilfen für die Entwicklung |
-| `dictaflow-cli` | Transkription einer Datei, Modellinstallation, Live-Schleife zum Messen |
-| `dictaflow-snapshot` | rendert alle Oberflächenzustände als PNG nach `build/snapshots` |
-
-## Push-to-Talk
-
-- Auslöser wählbar: rechtes ⌥ (Standard), linkes ⌥, Fn oder rechtes ⌘. Esc verwirft.
-- Ziel: das aktive Fenster oder eine fest gebundene App. Eine gebundene App wird über
-  `open -b <bundle-id>` nach vorn geholt — `NSRunningApplication.activate` und
-  `kAXFrontmost` werden aus dem eigenen Prozess heraus ignoriert (gemessen: erst nach
-  Prozessende wirksam). Kommt das Ziel nicht nach vorn, wird **nicht** eingefügt.
-- „Fokus" gibt den Fokus nach dem Einfügen an die vorherige App zurück.
-- Ausgabe: Tippen (Unicode-Tastaturereignisse, für Terminals wie Herdr) oder Einfügen
-  über die Zwischenablage, oder automatisch nach Bundle-ID.
-
-## Berechtigungen
-
-Zwei Freigaben, beide an die Bundle-ID `de.weppelmann.phonondiktat` gebunden:
-
-1. **Mikrofon** — beim ersten Aufnehmen.
-2. **Bedienungshilfen** — für globale Tastenerkennung und das Einfügen.
-
-`Scripts/make-signing-identity.sh` legt eine stabile, selbstsignierte Identität an
-(„DictaFlow Dev"). Ohne sie ist jeder Rebuild ad-hoc signiert, und macOS vergisst die
-Bedienungshilfen-Freigabe bei jedem Build, weil TCC an den cdhash bindet.
-
-Die Bundle-ID ist aus historischen Gründen `de.weppelmann.phonondiktat` geblieben:
-sie hängt an den erteilten Berechtigungen und am Modellordner. Der sichtbare Name ist
-DictaFlow.
-
-Die App muss über `open`/Finder gestartet werden. Ein direkt gestartetes Binary erbt
-die Berechtigungen des Terminals, nicht die eigenen.
-
-## Release
-
-`.github/workflows/macos-dmg.yml` baut auf einem Tag `v*` das DMG und hängt es an das
-GitHub-Release. Im CI liegt kein Zertifikat, dort wird ad-hoc signiert — beim ersten
-Start Rechtsklick → Öffnen.
-
-## Fallstricke, die schon Zeit gekostet haben
-
-- `hiddenTitleBar` lässt 32 pt Fensterleiste über dem Inhalt stehen; ohne
-  `.ignoresSafeArea(.container, edges: .top)` sitzt die eigene Kopfzeile zu tief.
-- NSEvent-Monitore dürfen nicht in einer SwiftUI-Button-Action entfernt werden
-  (Absturz) — über `DispatchQueue.main.async` verschieben.
-- `NSPasteboardItem.copy()` wirft bei unbekannten Typen `doesNotRecognizeSelector`;
-  stattdessen die Rohdaten je Typ sichern und wieder einsetzen.
-- `security import` braucht `/usr/bin/openssl` (LibreSSL) und `-f pkcs12`, sonst
-  „MAC verification failed".
-- Entwicklungs-Instanzen (`--capture`, `--activate-test`) dürfen den Verlauf nicht
-  schreiben — sie laufen als zweite App-Instanz und überschreiben sonst die echte
-  `history.json`.
-- Das Logo sitzt bei 76 pt, weil die Fensterbuttons bei x=9/32/55 enden (14 pt breit,
-  Kante bei 69). Höher geht nur, wenn die Buttons wandern oder die Leiste höher wird
-  (`DF_STACKED=1`, `DF_OWN_BUTTONS=1` zum Vergleichen).
+DictaFlow is MIT-licensed. Thanks to Fermion Research (Phonon), NVIDIA (Parakeet,
+Canary), OpenAI (Whisper), Alibaba Qwen, Cohere, the
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project, Inter Tight (OFL)
+and Lucide (ISC). Model weights have their own licenses — see each model page and
+[NOTICE](NOTICE).

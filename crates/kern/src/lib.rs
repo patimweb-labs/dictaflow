@@ -1,0 +1,13 @@
+//! Alles, was DictaFlow mit Geräten und Dateien tut. Das Fenster ruft diese
+//! Funktionen auf, kennt aber keine Einzelheiten der Plattform: wo sich macOS
+//! und Linux unterscheiden, steht das hier (und nur hier) hinter `cfg`.
+
+pub mod aufnahme;
+pub mod aufraeumen;
+pub mod dateien;
+pub mod einzeln;
+pub mod laden;
+pub mod pfade;
+pub mod protokoll;
+pub mod speicher;
+pub mod system;
