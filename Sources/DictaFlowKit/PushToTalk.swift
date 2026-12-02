@@ -31,6 +31,29 @@ public enum TriggerKey: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The modifier this key sets — used to tell a lone press from a shortcut.
+    var flag: NSEvent.ModifierFlags {
+        switch self {
+        case .rightOption, .leftOption: return .option
+        case .rightCommand: return .command
+        case .fn: return .function
+        }
+    }
+
+    /// Whether the modifier is down right now, according to the window server. Used
+    /// to recover from a release we never saw (sleep, secure input, a fast app switch).
+    /// Deliberately the generic flag, not the left/right device bit: third-party
+    /// keyboards and remappers do not always set the device bits, and a false "up"
+    /// here would end every take after a second.
+    public var isPhysicallyDown: Bool {
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        switch self {
+        case .rightOption, .leftOption: return flags.contains(.maskAlternate)
+        case .rightCommand: return flags.contains(.maskCommand)
+        case .fn: return flags.contains(.maskSecondaryFn)
+        }
+    }
+
     /// `nil` when the event is not about this key, otherwise the new pressed state.
     func pressed(_ event: NSEvent) -> Bool? {
         guard event.type == .flagsChanged, event.keyCode == keyCode else { return nil }
@@ -43,10 +66,17 @@ public enum TriggerKey: String, CaseIterable, Identifiable, Sendable {
 }
 
 public final class PushToTalk {
+    public enum CancelReason: Sendable {
+        /// Esc while holding: the user wants the take gone.
+        case escape
+        /// Another key while holding: the trigger was part of a shortcut (⌥L for @
+        /// on a German keyboard), not a dictation. Dropped without a word.
+        case chord
+    }
+
     public var onPress: (() -> Void)?
     public var onRelease: (() -> Void)?
-    /// Escape while the key is held: drop the take instead of typing it.
-    public var onCancel: (() -> Void)?
+    public var onCancel: ((CancelReason) -> Void)?
 
     private var globalMonitor: Any?
     private var localMonitor: Any?
@@ -99,21 +129,49 @@ public final class PushToTalk {
     }
 
     private func handle(_ event: NSEvent) {
-        if event.type == .keyDown, event.keyCode == 53 {
+        if event.type == .keyDown {
             lock.lock()
             let held = down
             down = false
             lock.unlock()
-            if held { onCancel?() }
+            guard held else { return }
+            onCancel?(event.keyCode == 53 ? .escape : .chord)
             return
         }
-        guard let pressed = key.pressed(event) else { return }
+        guard let pressed = key.pressed(event) else {
+            // Another modifier joined while the trigger is held: a shortcut, not a take.
+            if event.type == .flagsChanged {
+                let others = event.modifierFlags
+                    .intersection([.command, .control, .shift, .option, .function])
+                    .subtracting(key.flag)
+                lock.lock()
+                let held = down
+                if held, !others.isEmpty { down = false }
+                lock.unlock()
+                if held, !others.isEmpty { onCancel?(.chord) }
+            }
+            return
+        }
+        if pressed {
+            // Trigger pressed while other modifiers are already down: a shortcut.
+            let others = event.modifierFlags
+                .intersection([.command, .control, .shift, .function, .option])
+                .subtracting(key.flag)
+            if !others.isEmpty { return }
+        }
         lock.lock()
         let changed = pressed != down
         down = pressed
         lock.unlock()
         guard changed else { return }
         if pressed { onPress?() } else { onRelease?() }
+    }
+
+    /// Forgets the held state — after the watchdog found the key already up.
+    public func reset() {
+        lock.lock()
+        down = false
+        lock.unlock()
     }
 
     // MARK: - Typing into the frontmost app
@@ -139,10 +197,13 @@ public final class PushToTalk {
 
         pasteboard.clearContents()
         pasteboard.setString(trimmed, forType: .string)
+        let ours = pasteboard.changeCount
         pressCommandV()
 
         guard !saved.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            // The user copied something in the meantime: theirs wins over the old one.
+            guard pasteboard.changeCount == ours else { return }
             pasteboard.clearContents()
             let restored = saved.map { contents -> NSPasteboardItem in
                 let item = NSPasteboardItem()

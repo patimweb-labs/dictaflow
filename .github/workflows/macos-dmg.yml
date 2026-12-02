@@ -21,6 +21,9 @@ jobs:
       - name: Toolchain
         run: swift --version
 
+      - name: Unit tests
+        run: swift test
+
       - name: Build
         run: swift build -c release --product DictaFlow
 

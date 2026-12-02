@@ -1,0 +1,38 @@
+app-id: com.patimweb.DictaFlow
+runtime: org.gnome.Platform
+runtime-version: "47"
+sdk: org.gnome.Sdk
+command: dictaflow-gtk
+
+finish-args:
+  # Wayland where possible, X11 for the tools that still need it.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  # Microphone (cpal talks to ALSA/PipeWire directly).
+  - --socket=pulseaudio
+  - --device=all
+  # The model is downloaded on first start, into the app's own data directory.
+  - --share=network
+  - --filesystem=xdg-data/dictaflow:create
+  # The xdg-desktop-portal GlobalShortcuts interface, for push-to-talk.
+  - --talk-name=org.freedesktop.portal.Desktop
+
+modules:
+  - name: dictaflow
+    buildsystem: simple
+    build-commands:
+      # The binaries are compiled by `cargo build --release` before
+      # flatpak-builder runs (see .github/workflows/linux-packages.yml); the
+      # Rust crates cannot be built inside the GNOME SDK because it ships no
+      # Rust toolchain. The speech engine is linked statically, so nothing
+      # else needs to be bundled.
+      - install -Dm755 linux/target/release/dictaflow-gtk /app/bin/dictaflow-gtk
+      - install -Dm755 linux/target/release/dictaflow /app/bin/dictaflow
+      - install -Dm644 linux/packaging/com.patimweb.DictaFlow.desktop /app/share/applications/com.patimweb.DictaFlow.desktop
+      - install -Dm644 linux/packaging/com.patimweb.DictaFlow.metainfo.xml /app/share/metainfo/com.patimweb.DictaFlow.metainfo.xml
+      # Flatpak refuses icons above 512 px.
+      - install -Dm644 design/brand/appicon-512.png /app/share/icons/hicolor/512x512/apps/com.patimweb.DictaFlow.png
+    sources:
+      - type: dir
+        path: ../..

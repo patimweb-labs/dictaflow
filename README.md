@@ -19,8 +19,10 @@ Sonderfall:
 | Phonon-2.5 English | Englisch | 345 MB | auf Englisch etwas genauer |
 | Phonon-2 | Englisch | 345 MB | Vorgänger, auf 6 von 7 Sets schwächer |
 
-Wechseln, laden und löschen geht in der App: Modell-Pille in der Kopfzeile, oder die
-Liste im Startbildschirm. `dictaflow-cli --install <id>` lädt ein Modell ohne UI.
+Wechseln und laden geht über die Modellkarte unten links oder die Modell-Pille oben
+rechts; löschen und den Download verwalten unter Einstellungen › Modelle (⌘,). Ein
+laufender Download lässt sich abbrechen und setzt beim nächsten Mal bei der ersten
+fehlenden Datei wieder ein. `dictaflow-cli --install <id>` lädt ein Modell ohne UI.
 
 Quelle: [FermionResearch](https://huggingface.co/FermionResearch) (Weights CC-BY-4.0,
 abgeleitet von NVIDIA `parakeet-tdt-0.6b-v3`). Prüfsummen werden nach dem Download
@@ -34,6 +36,8 @@ open build/DictaFlow.app          # nicht das Binary direkt starten (siehe unten
 ./Scripts/make-dmg.sh 0.1.0       # baut build/DictaFlow-0.1.0.dmg
 ```
 
+`./Scripts/test.sh` führt die Unit-Tests aus (Puffer, Pegel, Katalog, WAV).
+
 Kein Xcode nötig — SwiftPM plus Command Line Tools genügen. `make-app.sh` legt das
 Core-ML-Runtime-Framework und die SwiftPM-Ressourcen (Schriften, Marke) ins Bundle und
 signiert es.
@@ -43,7 +47,7 @@ signiert es.
 | Target | Inhalt |
 | --- | --- |
 | `DictaFlowKit` | Modellkatalog und -download, Aufnahme, Core-ML-Engine, CoreAudio-Geräte, Push-to-Talk, Log |
-| `DictaFlowUI` | Theme, Komponenten, `AppModel`, Fenster, Diktat-HUD, Popover |
+| `DictaFlowUI` | Theme, Komponenten, `AppModel`, Fenster, Einstellungen, Diktat-HUD |
 | `DictaFlowApp` | App-Einstieg, Fenster, Capture-/Aktivierungs-Hilfen für die Entwicklung |
 | `dictaflow-cli` | Transkription einer Datei, Modellinstallation, Live-Schleife zum Messen |
 | `dictaflow-snapshot` | rendert alle Oberflächenzustände als PNG nach `build/snapshots` |
@@ -51,6 +55,11 @@ signiert es.
 ## Push-to-Talk
 
 - Auslöser wählbar: rechtes ⌥ (Standard), linkes ⌥, Fn oder rechtes ⌘. Esc verwirft.
+- Kein Fehlalarm bei Tastenkürzeln: Kommt während des Haltens eine andere Taste oder ein
+  weiterer Modifier dazu (⌥L für @ auf deutscher Tastatur), wird die Aufnahme still
+  verworfen. Kürzer als 0,3 s gehalten zählt ebenfalls nicht.
+- Geht das Loslassen verloren (Ruhezustand, sichere Eingabefelder), merkt ein Wächter
+  nach spätestens einer Sekunde, dass die Taste physisch oben ist, und schließt ab.
 - Ziel: das aktive Fenster oder eine fest gebundene App. Eine gebundene App wird über
   `open -b <bundle-id>` nach vorn geholt — `NSRunningApplication.activate` und
   `kAXFrontmost` werden aus dem eigenen Prozess heraus ignoriert (gemessen: erst nach
@@ -83,6 +92,20 @@ die Berechtigungen des Terminals, nicht die eigenen.
 GitHub-Release. Im CI liegt kein Zertifikat, dort wird ad-hoc signiert — beim ersten
 Start Rechtsklick → Öffnen.
 
+## Robustheit
+
+- Fehler erscheinen als Banner im Fenster, jeweils mit der Aktion, die sie behebt
+  (Mikrofon-Freigabe öffnen, Modell neu laden, Download wiederholen).
+- Die Aufnahme sammelt Samples thread-sicher; späte Puffer einer beendeten Aufnahme
+  landen nicht in der nächsten. Mikrofon abgezogen → die Aufnahme bis dahin wird
+  transkribiert. Obergrenze 20 Minuten.
+- Downloads prüfen freien Speicher vorab, Dateigrößen und SHA-256 danach; erst dann wird
+  das Modell als geprüft markiert. Ältere Installationen werden einmalig nachgeprüft.
+- Der Verlauf wird atomar geschrieben; eine unlesbare `history.json` wird beiseitegelegt
+  statt überschrieben. Aufnahmen: die letzten 50 bleiben, abschaltbar.
+- Die Zwischenablage wird nach dem Einfügen nur zurückgesetzt, wenn du in der
+  Zwischenzeit nichts Neues kopiert hast.
+
 ## Fallstricke, die schon Zeit gekostet haben
 
 - `hiddenTitleBar` lässt 32 pt Fensterleiste über dem Inhalt stehen; ohne
@@ -96,6 +119,12 @@ Start Rechtsklick → Öffnen.
 - Entwicklungs-Instanzen (`--capture`, `--activate-test`) dürfen den Verlauf nicht
   schreiben — sie laufen als zweite App-Instanz und überschreiben sonst die echte
   `history.json`.
-- Das Logo sitzt bei 76 pt, weil die Fensterbuttons bei x=9/32/55 enden (14 pt breit,
-  Kante bei 69). Höher geht nur, wenn die Buttons wandern oder die Leiste höher wird
-  (`DF_STACKED=1`, `DF_OWN_BUTTONS=1` zum Vergleichen).
+- Die Fensterbuttons sitzen bei `hiddenTitleBar` auf der Mittellinie einer 32-pt-Leiste
+  (x = 9, Mitte 16 pt von oben) — die 48-pt-Kopfzeile hat ihre Mitte bei 24 pt, das Logo
+  „hing“ deshalb daneben. `WindowChrome` setzt die Buttons auf x = 20 und die Mittellinie
+  der Kopfzeile und wiederholt das nach Resize, Vollbild und Fokuswechsel, weil AppKit
+  sie dann neu legt. `--capture` mit `DF_DEBUG_LIGHTS=1` zeichnet ihre echten Rahmen ein.
+- Das SwiftUI-Einstellungsfenster öffnet sich nur über `openSettings`; der alte
+  Selektor `showSettingsWindow:` tut auf aktuellem macOS nichts mehr.
+- `swift test` findet swift-testing mit reinen Command Line Tools nicht —
+  `Scripts/test.sh` setzt die Pfade.

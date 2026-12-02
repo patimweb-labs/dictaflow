@@ -20,11 +20,11 @@ func render(_ state: AppModel.PreviewState, _ name: String, scheme: ColorScheme)
         .environmentObject(model)
         .environment(\.colorScheme, scheme)
         .environment(\.snapshotMode, true)
-        .frame(width: 1080, height: 680)
+        .frame(width: 1080, height: 700)
 
     let renderer = ImageRenderer(content: view)
     renderer.scale = 2
-    renderer.proposedSize = ProposedViewSize(width: 1080, height: 680)
+    renderer.proposedSize = ProposedViewSize(width: 1080, height: 700)
     guard let image = renderer.cgImage else {
         print("render failed: \(name)")
         return
@@ -40,13 +40,13 @@ func render(_ state: AppModel.PreviewState, _ name: String, scheme: ColorScheme)
 }
 
 @MainActor
-func renderSettings(_ name: String, scheme: ColorScheme) {
-    let model = AppModel(preview: .ready)
-    let view = PushToTalkSettings()
+func renderPart<V: View>(_ content: V, _ name: String, scheme: ColorScheme, state: AppModel.PreviewState = .ready) {
+    let model = AppModel(preview: state)
+    let view = content
         .environmentObject(model)
         .environment(\.colorScheme, scheme)
         .environment(\.snapshotMode, true)
-        .background(scheme == .dark ? Color(nsColor: .windowBackgroundColor) : Color(nsColor: .controlBackgroundColor))
+        .background(scheme == .dark ? Color(hex: 0x14161D) : Color.white)
     let renderer = ImageRenderer(content: view)
     renderer.scale = 2
     guard let image = renderer.cgImage else { return }
@@ -54,6 +54,14 @@ func renderSettings(_ name: String, scheme: ColorScheme) {
     guard let data = rep.representation(using: .png, properties: [:]) else { return }
     try? data.write(to: output.appendingPathComponent("\(name).png"))
     print(output.appendingPathComponent("\(name).png").path)
+}
+
+extension Color {
+    init(hex value: UInt32) {
+        self.init(.sRGB, red: Double((value >> 16) & 0xFF) / 255,
+                  green: Double((value >> 8) & 0xFF) / 255,
+                  blue: Double(value & 0xFF) / 255, opacity: 1)
+    }
 }
 
 MainActor.assumeIsolated {
@@ -67,6 +75,7 @@ MainActor.assumeIsolated {
     render(.preparing, "07-preparing", scheme: .light)
     render(.done, "08-done-dark", scheme: .dark)
     render(.nomodel, "09-nomodel-dark", scheme: .dark)
-    renderSettings("10-ptt-settings", scheme: .light)
-    renderSettings("11-ptt-settings-dark", scheme: .dark)
+    render(.failed, "12-failed", scheme: .light)
+    renderPart(ModelPicker {}, "13-model-picker", scheme: .light)
+    renderPart(ModelPicker {}, "14-model-picker-dark", scheme: .dark, state: .downloading)
 }

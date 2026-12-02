@@ -1,0 +1,15 @@
+# Fedora build check: same sources, Fedora's GTK/libadwaita and Rust toolchain.
+#   docker build -t dictaflow-fedora -f linux/Dockerfile.fedora linux
+#   docker run --rm -v "$PWD/linux":/src dictaflow-fedora
+ARG BASE=registry.fedoraproject.org/fedora:latest
+FROM ${BASE}
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        cargo rust clippy rustfmt gcc gcc-c++ pkgconf-pkg-config \
+        gtk4-devel libadwaita-devel glib2-devel alsa-lib-devel \
+        libxkbcommon-devel wayland-devel \
+    && dnf clean all
+
+WORKDIR /src
+ENV CARGO_TARGET_DIR=/src/target-fedora
+CMD ["sh", "-c", "cargo build --release && cargo clippy --release --all-targets -- -D warnings && cargo test --release"]

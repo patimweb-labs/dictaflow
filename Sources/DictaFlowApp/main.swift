@@ -58,11 +58,22 @@ enum WindowCapture {
             return
         }
 
-        guard let index = args.firstIndex(of: "--capture"), args.count > index + 1 else { return }
+        let settingsCapture = args.firstIndex(of: "--capture-settings")
+        guard let index = args.firstIndex(of: "--capture") ?? settingsCapture,
+              args.count > index + 1 else { return }
         let path = args[index + 1]
+        if settingsCapture != nil {
+            if let tabIndex = args.firstIndex(of: "--tab"), args.count > tabIndex + 1 {
+                UserDefaults.standard.set(args[tabIndex + 1], forKey: "settingsTab")
+            }
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            guard let window = NSApp.windows.first(where: { $0.isVisible }),
-                  let view = window.contentView else {
+            let candidates = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) }
+            let chosen = settingsCapture != nil
+                ? candidates.first { $0.identifier?.rawValue.contains("Settings") == true || $0.title != "DictaFlow" }
+                : candidates.first { $0.title == "DictaFlow" } ?? candidates.first
+            guard let window = chosen,
+                  let view = window.contentView?.superview ?? window.contentView else {
                 FileHandle.standardError.write(Data("capture: no window\n".utf8))
                 NSApp.terminate(nil)
                 return
@@ -124,7 +135,10 @@ struct DictaFlowAppApp: App {
     }
 
     var body: some Scene {
-        WindowGroup("DictaFlow") {
+        // One main window: "New Window" is removed below, because a second one would
+        // share the model and fight over the recorder. Closing it keeps push-to-talk
+        // running; the Dock icon reopens it (WindowGroup does that reliably).
+        WindowGroup("DictaFlow", id: "main") {
             ContentView()
                 .environmentObject(model)
                 .ignoresSafeArea(.container, edges: .top)
@@ -132,19 +146,45 @@ struct DictaFlowAppApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 1080, height: 680)
+        .defaultSize(width: 1080, height: 700)
         .commands {
-            CommandGroup(after: .newItem) {
-                Button(model.screen == .recording ? "Aufnahme stoppen" : "Aufnahme starten") {
+            CommandGroup(replacing: .newItem) {
+                Button(model.screen == .recording ? "Aufnahme beenden" : "Aufnahme starten") {
                     Task { await model.toggleRecording() }
                 }
                 .keyboardShortcut("r", modifiers: [.command])
-                .disabled(model.engineState != .ready)
+                .disabled(model.engineState != .ready || model.isTranscribing || model.pttHeld)
 
+                Button("Audiodatei transkribieren …") { openAudioFile() }
+                    .keyboardShortcut("o", modifiers: [.command])
+                    .disabled(model.engineState != .ready || model.isBusy)
+            }
+            CommandGroup(after: .pasteboard) {
+                Divider()
                 Button("Transkript kopieren") { model.copyTranscript() }
                     .keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(model.transcript.isEmpty)
+                Button("Transkript sichern …") { model.saveTranscript() }
+                    .keyboardShortcut("s", modifiers: [.command])
+                    .disabled(model.transcript.isEmpty)
+            }
+            CommandGroup(replacing: .help) {
+                Button("Protokoll öffnen") { model.openLog() }
             }
         }
+
+        Settings {
+            SettingsView()
+                .environmentObject(model)
+        }
+    }
+
+    @MainActor
+    private func openAudioFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await model.transcribeFile(url) }
     }
 }

@@ -11,7 +11,8 @@ func installModel(id: String) async {
     }
     print("installing \(spec.title) -> \(ModelPaths.bundle(for: spec).path)")
     let store = ModelStore()
-    var lastLine = ""
+    final class LastLine: @unchecked Sendable { var value = "" }
+    let last = LastLine()
     do {
         _ = try await store.install(spec) { status in
             let line: String
@@ -23,7 +24,7 @@ func installModel(id: String) async {
             case .absent: line = "absent"
             case .failed(let message): line = "failed: \(message)"
             }
-            if line != lastLine { print(line); lastLine = line }
+            if line != last.value { print(line); last.value = line }
         }
         print("done: \(ModelPaths.bundle(for: spec).path)")
     } catch {
@@ -69,8 +70,8 @@ do {
         FileHandle.standardError.write(Data("[live] \(url.lastPathComponent), \(String(format: "%.1f", Double(total) / 16000)) s Audio\n".utf8))
         var collected: [Float] = []
         var index = 0
-        var committed = ""
-        var segmentStart = 0
+        let committed = ""
+        let segmentStart = 0
         while index < total {
             let n = min(8_000, total - index)   // the app's 0.5 s tick
             collected.append(contentsOf: try source.read(index..<(index + n)))

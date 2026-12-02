@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/cli", "crates/gtk"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/patimweb-labs/dictaflow"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hound = "3.5"
+cpal = "0.15"
+ureq = "2"
+libc = "0.2"
+# In-process speech recognition. `static` (the default feature) downloads the
+# prebuilt static libraries for the target and links them, so no C++ toolchain
+# or sherpa-onnx binary is needed by the user.
+sherpa-onnx = "2.0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+symphonia = { version = "0.5", features = ["mp3", "flac", "vorbis", "wav", "pcm", "isomp4", "aac", "ogg"] }
+glib = "0.20"
+gio = "0.20"
+gtk = { package = "gtk4", version = "0.9", features = ["v4_6"] }
+libadwaita = "0.7"
+ashpd = { version = "0.10", default-features = false, features = ["tokio"] }
+tokio = { version = "1", features = ["rt"] }
+futures-util = "0.3"

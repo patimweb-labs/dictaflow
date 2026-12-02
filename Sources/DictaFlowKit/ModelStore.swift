@@ -6,17 +6,24 @@ public enum ModelStoreError: LocalizedError {
     case checksumMismatch(String)
     case missingFiles([String])
     case network(String)
+    case diskFull(needed: Int64, free: Int64)
+    case cancelled
 
     public var errorDescription: String? {
         switch self {
         case .downloadFailed(let file, let code):
-            return "Download von \(file) fehlgeschlagen (HTTP \(code))."
+            return "Download von \(file) fehlgeschlagen (HTTP \(code)). Später noch einmal versuchen."
         case .checksumMismatch(let file):
-            return "Prüfsumme von \(file) stimmt nicht — Datei gelöscht, bitte erneut laden."
+            return "Prüfsumme von \(file) stimmt nicht — Datei verworfen. Bitte erneut laden."
         case .missingFiles(let files):
             return "Modell unvollständig: \(files.joined(separator: ", "))"
         case .network(let message):
-            return "Netzwerkfehler: \(message)"
+            return "Keine Verbindung zum Download-Server: \(message)"
+        case .diskFull(let needed, let free):
+            let formatter = ByteCountFormatter()
+            return "Zu wenig Speicherplatz: \(formatter.string(fromByteCount: needed)) nötig, \(formatter.string(fromByteCount: free)) frei."
+        case .cancelled:
+            return "Download abgebrochen."
         }
     }
 }
@@ -49,6 +56,11 @@ public enum ModelPaths {
         }
     }
 
+    /// Where a bundle lives, without creating anything — for checks.
+    public static func location(for spec: ModelSpec) -> URL {
+        support.appendingPathComponent("Models/\(spec.folder)", isDirectory: true)
+    }
+
     public static func bundle(for spec: ModelSpec) -> URL {
         let dir = support.appendingPathComponent("Models/\(spec.folder)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -76,22 +88,51 @@ public enum ModelStatus: Equatable {
 /// against the published SHA256SUMS and keeps it in Application Support. After that
 /// the app never touches the network again.
 public actor ModelStore {
-    private var running: Task<URL, Error>?
+    private var running: [String: Task<URL, Error>] = [:]
     private let downloader = FileDownloader()
 
     public init() {}
 
+    /// Written after every file passed its checksum. A bundle without it was either
+    /// interrupted between download and verification, or comes from an older build.
+    static let marker = ".verified"
+
     public nonisolated func isInstalled(_ spec: ModelSpec) -> Bool {
-        let root = ModelPaths.bundle(for: spec)
+        let root = ModelPaths.location(for: spec)
         return spec.requiredFiles.allSatisfy {
             FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path)
         }
     }
 
-    /// Deletes a downloaded bundle. The 346 MB per model are worth reclaiming.
-    public func remove(_ spec: ModelSpec) {
+    public nonisolated func isVerified(_ spec: ModelSpec) -> Bool {
+        FileManager.default.fileExists(
+            atPath: ModelPaths.location(for: spec).appendingPathComponent(Self.marker).path
+        )
+    }
+
+    /// Checks an installed bundle that has no marker yet (older build, or the app quit
+    /// during verification). Hashing 330 MB takes about a second.
+    public func verifyInstalled(_ spec: ModelSpec) throws {
+        guard isInstalled(spec), !isVerified(spec) else { return }
         let root = ModelPaths.bundle(for: spec)
-        try? FileManager.default.removeItem(at: root)
+        try verify(spec, root: root)
+        writeMarker(root)
+        AppLog.write("model verified after the fact: \(spec.id)")
+    }
+
+    public func isDownloading(_ spec: ModelSpec) -> Bool { running[spec.id] != nil }
+
+    /// Deletes a downloaded bundle. The 346 MB per model are worth reclaiming.
+    public func remove(_ spec: ModelSpec) throws {
+        running[spec.id]?.cancel()
+        let root = ModelPaths.location(for: spec)
+        if FileManager.default.fileExists(atPath: root.path) {
+            try FileManager.default.removeItem(at: root)
+        }
+    }
+
+    public func cancel(_ spec: ModelSpec) {
+        running[spec.id]?.cancel()
     }
 
     public func install(
@@ -99,20 +140,26 @@ public actor ModelStore {
         progress: @escaping @Sendable (ModelStatus) -> Void
     ) async throws -> URL {
         let root = ModelPaths.bundle(for: spec)
-        if isInstalled(spec) {
+        if isInstalled(spec), isVerified(spec) {
             progress(.ready)
             return root
         }
-        if let running {
-            return try await running.value
+        if let task = running[spec.id] {
+            return try await task.value
         }
         let task = Task<URL, Error> {
             try await self.download(spec, into: root, progress: progress)
             return root
         }
-        running = task
-        defer { running = nil }
-        return try await task.value
+        running[spec.id] = task
+        defer { running[spec.id] = nil }
+        do {
+            return try await task.value
+        } catch is CancellationError {
+            throw ModelStoreError.cancelled
+        } catch let error as URLError where error.code == .cancelled {
+            throw ModelStoreError.cancelled
+        }
     }
 
     private func download(
@@ -122,12 +169,26 @@ public actor ModelStore {
     ) async throws {
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try? fm.removeItem(at: root.appendingPathComponent(Self.marker))
 
         let total = spec.files.reduce(Int64(0)) { $0 + (spec.sizes[$1] ?? 0) }
         var completed: Int64 = 0
         progress(.downloading(0))
 
+        // Only what is still missing counts, plus room for the ANE compile cache.
+        let missing = spec.files.reduce(Int64(0)) { sum, file in
+            let url = root.appendingPathComponent(file)
+            let have = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+            let want = spec.sizes[file] ?? 0
+            return sum + (have == want ? 0 : want)
+        }
+        let needed = missing + 200_000_000
+        if let free = Self.freeSpace(at: root), free < needed {
+            throw ModelStoreError.diskFull(needed: needed, free: free)
+        }
+
         for file in spec.files {
+            try Task.checkCancellation()
             let destination = root.appendingPathComponent(file)
             try fm.createDirectory(
                 at: destination.deletingLastPathComponent(),
@@ -153,8 +214,17 @@ public actor ModelStore {
                 }
             } catch let error as ModelStoreError {
                 throw error
+            } catch is CancellationError {
+                throw ModelStoreError.cancelled
             } catch {
                 throw ModelStoreError.network(error.localizedDescription)
+            }
+            // A truncated body still ends with HTTP 200 now and then.
+            if expected > 0,
+               let size = try? destination.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+               Int64(size) != expected {
+                try? fm.removeItem(at: destination)
+                throw ModelStoreError.network("\(file) unvollständig übertragen")
             }
             completed += expected
             if total > 0 { progress(.downloading(min(1, Double(completed) / Double(total)))) }
@@ -162,12 +232,29 @@ public actor ModelStore {
 
         progress(.verifying)
         try verify(spec, root: root)
+        writeMarker(root)
         progress(.ready)
+    }
+
+    private nonisolated func writeMarker(_ root: URL) {
+        try? Data().write(to: root.appendingPathComponent(Self.marker))
+    }
+
+    static func freeSpace(at url: URL) -> Int64? {
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        return values?.volumeAvailableCapacityForImportantUsage
     }
 
     private func verify(_ spec: ModelSpec, root: URL) throws {
         let sumsURL = root.appendingPathComponent("SHA256SUMS")
-        guard let text = try? String(contentsOf: sumsURL, encoding: .utf8) else { return }
+        guard let text = try? String(contentsOf: sumsURL, encoding: .utf8) else {
+            AppLog.write("verify: no SHA256SUMS for \(spec.id), checking presence only")
+            let missing = spec.requiredFiles.filter {
+                !FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path)
+            }
+            if !missing.isEmpty { throw ModelStoreError.missingFiles(missing) }
+            return
+        }
         var expected: [String: String] = [:]
         for line in text.split(separator: "\n") {
             let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
@@ -239,16 +326,20 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sen
         to destination: URL,
         onProgress: @escaping (Int64, Int64) -> Void
     ) async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            let task = session.downloadTask(with: url)
-            lock.lock()
-            handlers[task.taskIdentifier] = Handler(
-                destination: destination,
-                onProgress: onProgress,
-                continuation: continuation
-            )
-            lock.unlock()
-            task.resume()
+        let task = session.downloadTask(with: url)
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                lock.lock()
+                handlers[task.taskIdentifier] = Handler(
+                    destination: destination,
+                    onProgress: onProgress,
+                    continuation: continuation
+                )
+                lock.unlock()
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
         }
     }
 
@@ -300,6 +391,10 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sen
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let handler = take(task.taskIdentifier) else { return }
         if let error {
+            if (error as? URLError)?.code == .cancelled {
+                handler.continuation.resume(throwing: CancellationError())
+                return
+            }
             handler.continuation.resume(throwing: ModelStoreError.network(error.localizedDescription))
         } else {
             handler.continuation.resume()

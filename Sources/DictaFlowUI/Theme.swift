@@ -52,7 +52,7 @@ public enum T {
 
     // Metrics
     public static let windowRadius: CGFloat = 14
-    public static let titlebarHeight: CGFloat = 52
+    public static let titlebarHeight: CGFloat = 48
     public static let sidebarWidth: CGFloat = 264
     public static let paperRadius: CGFloat = 14
 }

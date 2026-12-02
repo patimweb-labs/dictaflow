@@ -36,6 +36,10 @@ let package = Package(
             name: "dictaflow-cli",
             dependencies: ["DictaFlowKit"]
         ),
+        .testTarget(
+            name: "DictaFlowKitTests",
+            dependencies: ["DictaFlowKit"]
+        ),
     ],
     swiftLanguageModes: [.v5]
 )

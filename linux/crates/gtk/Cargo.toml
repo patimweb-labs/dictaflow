@@ -1,0 +1,21 @@
+[package]
+name = "dictaflow-gtk"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "dictaflow-gtk"
+path = "src/main.rs"
+
+[dependencies]
+dictaflow-core = { path = "../core" }
+anyhow.workspace = true
+gtk.workspace = true
+libadwaita.workspace = true
+glib.workspace = true
+gio.workspace = true
+ashpd.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
