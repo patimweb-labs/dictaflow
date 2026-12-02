@@ -188,20 +188,18 @@ fn warte_auf_modifikatoren() {
 fn tippe(text: &str) {
     warte_auf_modifikatoren();
     let Some(q) = quelle() else { return };
-    let stuecke: Vec<String> = text.graphemes(true).map(str::to_string).collect();
-    for paar in stuecke.chunks(2) {
-        let s = paar.concat();
-        if s.is_empty() {
-            continue;
-        }
+    // Ein Zeichen (Graphem) je Tastendruck: Electron-Apps wie Teams übernehmen
+    // aus einem Ereignis mit mehreren Zeichen oft nur das erste. Gepostet wird
+    // auf Sitzungsebene, mit Pausen, damit die App jedes Zeichen verarbeitet.
+    for zeichen in text.graphemes(true) {
         for unten in [true, false] {
             if let Ok(e) = CGEvent::new_keyboard_event(q.clone(), 0, unten) {
                 // Leere Flags je Ereignis: geerbte Modifikatoren sind aus.
                 e.set_flags(CGEventFlags::empty());
-                e.set_string(&s);
-                e.post(CGEventTapLocation::HID);
+                e.set_string(zeichen);
+                e.post(CGEventTapLocation::Session);
             }
-            std::thread::sleep(Duration::from_millis(7));
+            std::thread::sleep(Duration::from_millis(if unten { 4 } else { 9 }));
         }
     }
 }
