@@ -34,7 +34,10 @@ jobs:
       - name: Version
         shell: bash
         run: |
-          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${{ github.event.inputs.version }}"
+          # Tag v1.2.3 → 1.2.3; sonst (Pull Request, Hand) die Version aus Cargo.toml.
+          if [ -z "$VERSION" ] && [ "${{ github.ref_type }}" = "tag" ]; then VERSION="${{ github.ref_name }}"; fi
+          if [ -z "$VERSION" ]; then VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"; fi
           VERSION="${VERSION#v}"
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
