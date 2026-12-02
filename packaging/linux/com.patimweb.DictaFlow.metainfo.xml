@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.patimweb.DictaFlow</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.patimweb">
+    <name>Patrick Weppelmann</name>
+  </developer>
+  <name>DictaFlow</name>
+  <summary>Local dictation — text into any app</summary>
+
+  <description>
+    <p>
+      Hold a key, speak, let go — and the text is in any app. DictaFlow is a
+      single voice input for every program: fully local, no account, no cloud.
+    </p>
+    <p>
+      Recognition runs on your machine — no word leaves the device. Dictate
+      into any app with push-to-talk, pick a fixed target app, type or paste,
+      keep a history of all dictations, and transcribe audio files. More than
+      25 languages, and most models detect the language themselves.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">com.patimweb.DictaFlow.desktop</launchable>
+
+  <url type="homepage">https://github.com/patimweb-labs/dictaflow</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/patimweb-labs/dictaflow/main/docs/bilder/dictaflow-dark.png</image>
+      <caption>Finished dictation, text in the window, history on the left</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/patimweb-labs/dictaflow/main/docs/bilder/live.png</image>
+      <caption>Live transcript while dictating</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/patimweb-labs/dictaflow/main/docs/bilder/einstellungen.png</image>
+      <caption>Settings</caption>
+    </screenshot>
+  </screenshots>
+
+  <categories>
+    <category>Utility</category>
+  </categories>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="0.2.1" date="2026-12-02">
+      <description>
+        <p>First Flatpak release: local dictation on the Freedesktop runtime.</p>
+      </description>
+    </release>
+  </releases>
+</component>
