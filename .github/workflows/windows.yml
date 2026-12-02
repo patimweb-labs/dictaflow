@@ -56,11 +56,12 @@ jobs:
           python Scripts/make-ico.py
 
       - name: Inno Setup installieren
-        uses: Miniong/actions-inno-setup@v1
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
 
       - name: Installer bauen
-        shell: bash
-        run: iscc /DAppVersion="$VERSION" packaging/windows/dictaflow.iss
+        shell: pwsh
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging/windows/dictaflow.iss'
 
       - uses: actions/upload-artifact@v4
         with:
