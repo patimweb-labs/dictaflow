@@ -124,11 +124,12 @@ Alle Pakete: **[Releases](https://github.com/patimweb-labs/dictaflow/releases/la
 - **Windows** (x64): `DictaFlow-…-Windows-x64-Setup.exe` ausführen. Der Installer
   ist nicht signiert — bei der SmartScreen-Meldung **Weitere Informationen ›
   Trotzdem ausführen**.
-- **Linux** (x86_64): `DictaFlow-…-x86_64.AppImage` (ausführbar machen, starten)
-  oder `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-Talk über
-  die globale Taste des Desktops (KDE Plasma ≥ 6.2, GNOME ≥ 48) oder ein eigenes
-  Tastenkürzel auf `dictaflow --toggle`. Zum Einfügen in andere Apps:
-  `ydotool` (Wayland) bzw. `xdotool` (X11).
+- **Linux** (x86_64): **Flatpak** — `flatpak install --user DictaFlow-…-x86_64.flatpak`.
+  Alternativ `DictaFlow-…-x86_64.AppImage` (ausführbar machen, starten) oder
+  `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-Talk über die
+  globale Taste des Desktops (KDE Plasma ≥ 6.2, GNOME ≥ 48) oder ein eigenes
+  Tastenkürzel auf `dictaflow --toggle`. Zum Einfügen in andere Apps braucht der
+  Host `ydotool` (Wayland) bzw. `xdotool` (X11).
 
 ## Daten und Datenschutz
 

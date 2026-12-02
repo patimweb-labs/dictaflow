@@ -33,7 +33,48 @@ fn sitzung() -> Sitzung {
     }
 }
 
+/// Läuft die App in einem Flatpak? `FLATPAK_ID` setzt Flatpak, und die
+/// Datei `/.flatpak-info` existiert nur im Sandbox.
+fn im_flatpak() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists()
+}
+
+/// Rein entscheidend: die Programmzeile, mit der ein Host-Werkzeug aufgerufen
+/// wird. Im Flatpak läuft es nicht im Sandbox, also kommt `flatpak-spawn --host`
+/// davor. Ohne Flatpak wird das Werkzeug direkt aufgerufen.
+fn aufruf(name: &str, flatpak: bool) -> Vec<String> {
+    if flatpak {
+        vec![
+            "flatpak-spawn".to_string(),
+            "--host".to_string(),
+            name.to_string(),
+        ]
+    } else {
+        vec![name.to_string()]
+    }
+}
+
+/// Baut den Befehl für ein Host-Werkzeug (im Flatpak über `flatpak-spawn --host`).
+fn befehl(name: &str) -> Command {
+    let zeile = aufruf(name, im_flatpak());
+    let mut c = Command::new(&zeile[0]);
+    c.args(&zeile[1..]);
+    c
+}
+
 fn finden(name: &str) -> Option<PathBuf> {
+    if im_flatpak() {
+        // Im Sandbox liegt das Werkzeug auf dem Host; `command -v` dort fragen.
+        let ok = Command::new("flatpak-spawn")
+            .args(["--host", "sh", "-c", &format!("command -v {name}")])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        return ok.then(|| PathBuf::from(name));
+    }
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|d| d.join(name))
         .find(|p| p.is_file())
@@ -41,19 +82,16 @@ fn finden(name: &str) -> Option<PathBuf> {
 
 /// Das Werkzeug, das tippen kann. wtype geht nur unter wlroots/KDE, nicht unter
 /// GNOME; ydotool überall (braucht seinen Dienst `ydotoold`).
-fn tipper() -> Option<(&'static str, PathBuf)> {
+fn tipper() -> Option<&'static str> {
     match sitzung() {
         Sitzung::Wayland => {
             let gnome = std::env::var("XDG_CURRENT_DESKTOP")
                 .map(|d| d.to_lowercase().contains("gnome"))
                 .unwrap_or(false);
-            let wtype = (!gnome)
-                .then(|| finden("wtype"))
-                .flatten()
-                .map(|p| ("wtype", p));
-            wtype.or_else(|| finden("ydotool").map(|p| ("ydotool", p)))
+            let wtype = (!gnome && finden("wtype").is_some()).then_some("wtype");
+            wtype.or_else(|| finden("ydotool").is_some().then_some("ydotool"))
         }
-        Sitzung::X11 => finden("xdotool").map(|p| ("xdotool", p)),
+        Sitzung::X11 => finden("xdotool").is_some().then_some("xdotool"),
         Sitzung::Unbekannt => None,
     }
 }
@@ -73,8 +111,8 @@ const TERMINALS: &[&str] = &[
 
 /// Fensterklasse des aktiven Fensters, soweit das System sie verrät (X11).
 fn aktives_fenster() -> Option<String> {
-    let p = finden("xdotool")?;
-    let aus = Command::new(p)
+    finden("xdotool")?;
+    let aus = befehl("xdotool")
         .args(["getactivewindow", "getwindowclassname"])
         .output()
         .ok()?;
@@ -97,7 +135,7 @@ pub fn zustellen(
             aktives_fenster().is_some_and(|k| TERMINALS.iter().any(|t| k.contains(t)))
         }
     };
-    let Some((name, pfad)) = tipper() else {
+    let Some(name) = tipper() else {
         return if super::kopieren(text) {
             Zustellung::Zwischenablage
         } else {
@@ -105,16 +143,16 @@ pub fn zustellen(
         };
     };
     let ergebnis = if tippen {
-        match tippe(name, &pfad, text) {
+        match tippe(name, text) {
             Ok(()) => Zustellung::Getippt,
             Err(f) => Zustellung::Fehler(f),
         }
     } else {
-        einfuegen(name, &pfad, text)
+        einfuegen(name, text)
     };
     if enter && matches!(ergebnis, Zustellung::Getippt | Zustellung::Eingefuegt) {
         std::thread::sleep(Duration::from_millis(120));
-        let mut c = Command::new(&pfad);
+        let mut c = befehl(name);
         match name {
             "wtype" => c.args(["-k", "Return"]),
             "ydotool" => c.args(["key", "28:1", "28:0"]),
@@ -125,8 +163,8 @@ pub fn zustellen(
     ergebnis
 }
 
-fn tippe(name: &str, pfad: &PathBuf, text: &str) -> Result<(), String> {
-    let mut c = Command::new(pfad);
+fn tippe(name: &str, text: &str) -> Result<(), String> {
+    let mut c = befehl(name);
     match name {
         "wtype" => c.args(["--delay", "8", "--"]).arg(text),
         "ydotool" => c.arg("type").arg("--").arg(text),
@@ -145,13 +183,13 @@ fn ablage_lesen() -> Option<String> {
     arboard::Clipboard::new().ok()?.get_text().ok()
 }
 
-fn einfuegen(name: &str, pfad: &PathBuf, text: &str) -> Zustellung {
+fn einfuegen(name: &str, text: &str) -> Zustellung {
     let alt = ablage_lesen();
     if !super::kopieren(text) {
         return Zustellung::Fehler("Die Zwischenablage ließ sich nicht beschreiben.".into());
     }
     std::thread::sleep(Duration::from_millis(40));
-    let mut c = Command::new(pfad);
+    let mut c = befehl(name);
     match name {
         "wtype" => c.args(["-M", "ctrl", "-k", "v", "-m", "ctrl"]),
         "ydotool" => c.args(["key", "29:1", "47:1", "47:0", "29:0"]),
@@ -178,8 +216,8 @@ pub fn freigabe_anfragen() {}
 
 pub fn mikrofon_einstellungen() {
     for p in ["gnome-control-center", "systemsettings", "pavucontrol"] {
-        if let Some(pfad) = finden(p) {
-            let mut c = Command::new(pfad);
+        if finden(p).is_some() {
+            let mut c = befehl(p);
             if p == "gnome-control-center" {
                 c.arg("sound");
             }
@@ -293,14 +331,23 @@ pub fn ton(start: bool) {
         "complete.oga"
     };
     let pfad = format!("/usr/share/sounds/freedesktop/stereo/{datei}");
-    if let Some(p) = finden("paplay").or_else(|| finden("pw-play")) {
-        let _ = Command::new(p)
-            .arg(pfad)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-    }
+    let Some(name) = ["paplay", "pw-play"]
+        .into_iter()
+        .find(|n| finden(n).is_some())
+    else {
+        return;
+    };
+    let _ = befehl(name)
+        .arg(pfad)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+}
+
+/// Öffnet eine Datei oder einen Ordner mit dem Standardprogramm des Hosts.
+pub fn oeffnen(pfad: &std::path::Path) {
+    let _ = befehl("xdg-open").arg(pfad).spawn();
 }
 
 fn autostart() -> PathBuf {
@@ -312,28 +359,111 @@ fn autostart() -> PathBuf {
     basis.join("autostart/dictaflow.desktop")
 }
 
+/// Merker für den Autostart-Wunsch im Sandbox. Das Portal schreibt den Autostart
+/// auf den Host; der Sandbox bleibt das Ergebnis verborgen, also merkt sich die
+/// App den gewählten Zustand selbst.
+fn autostart_markierung() -> PathBuf {
+    let basis = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+        });
+    basis.join("dictaflow/autostart")
+}
+
 pub fn beim_anmelden() -> bool {
-    autostart().exists()
+    if im_flatpak() {
+        autostart_markierung().exists()
+    } else {
+        autostart().exists()
+    }
 }
 
 pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
-    let pfad = autostart();
+    if !im_flatpak() {
+        let pfad = autostart();
+        if !an {
+            return match std::fs::remove_file(&pfad) {
+                Err(f) if f.kind() != std::io::ErrorKind::NotFound => Err(f.to_string()),
+                _ => Ok(()),
+            };
+        }
+        let ich = std::env::current_exe().map_err(|f| f.to_string())?;
+        if let Some(eltern) = pfad.parent() {
+            std::fs::create_dir_all(eltern).map_err(|f| f.to_string())?;
+        }
+        let inhalt = format!(
+            "[Desktop Entry]\nType=Application\nName=DictaFlow\nExec={}\nIcon=com.patimweb.DictaFlow\nX-GNOME-Autostart-enabled=true\n",
+            ich.display()
+        );
+        return std::fs::write(&pfad, inhalt).map_err(|f| f.to_string());
+    }
+
+    // Im Flatpak übernimmt das Portal den Autostart; `~/.config/autostart` im
+    // Sandbox würde nichts bewirken.
+    let markierung = autostart_markierung();
     if !an {
-        return match std::fs::remove_file(&pfad) {
+        return match std::fs::remove_file(&markierung) {
             Err(f) if f.kind() != std::io::ErrorKind::NotFound => Err(f.to_string()),
             _ => Ok(()),
         };
     }
-    let ich = std::env::current_exe().map_err(|f| f.to_string())?;
-    if let Some(eltern) = pfad.parent() {
+    if let Some(eltern) = markierung.parent() {
         std::fs::create_dir_all(eltern).map_err(|f| f.to_string())?;
     }
-    let inhalt = format!(
-        "[Desktop Entry]\nType=Application\nName=DictaFlow\nExec={}\nIcon=com.patimweb.DictaFlow\nX-GNOME-Autostart-enabled=true\n",
-        ich.display()
-    );
-    std::fs::write(&pfad, inhalt).map_err(|f| f.to_string())
+    std::fs::write(&markierung, b"").map_err(|f| f.to_string())?;
+    std::thread::Builder::new()
+        .name("autostart-portal".into())
+        .spawn(autostart_portal)
+        .map_err(|f| f.to_string())?;
+    Ok(())
+}
+
+/// Fragt das Background-Portal, DictaFlow bei der Anmeldung zu starten. Der
+/// Aufruf blockiert, bis das Portal geantwortet hat; er läuft auf eigenem Thread.
+fn autostart_portal() {
+    use ashpd::desktop::background::Background;
+    let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    let ergebnis = rt.block_on(async {
+        Background::request()
+            .reason("DictaFlow bei der Anmeldung starten")
+            .auto_start(true)
+            .send()
+            .await?
+            .response()?;
+        Ok::<(), ashpd::Error>(())
+    });
+    if let Err(f) = ergebnis {
+        protokoll!("autostart: Portal nicht erreichbar ({f})");
+    }
 }
 
 /// Linux kennt kein Dock-Symbol, das wir steuern.
 pub fn im_dock(_zeigen: bool) {}
+
+#[cfg(test)]
+mod tests {
+    use super::aufruf;
+
+    #[test]
+    fn aufruf_nativ_ruft_das_werkzeug_direkt() {
+        assert_eq!(aufruf("ydotool", false), vec!["ydotool".to_string()]);
+    }
+
+    #[test]
+    fn aufruf_im_flatpak_nimmt_flatpak_spawn() {
+        assert_eq!(
+            aufruf("ydotool", true),
+            vec![
+                "flatpak-spawn".to_string(),
+                "--host".to_string(),
+                "ydotool".to_string()
+            ]
+        );
+    }
+}

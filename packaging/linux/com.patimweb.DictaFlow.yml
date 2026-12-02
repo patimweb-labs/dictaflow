@@ -1,0 +1,60 @@
+# DictaFlow als Flatpak. Das Manifest baut nichts im Sandbox, sondern verpackt
+# das vorher gebaute Release-Binary (target/release/dictaflow) — die CI baut es,
+# bevor flatpak-builder läuft. sherpa-onnx ist statisch eingelinkt, es braucht
+# also nur das Binary, die Desktop-Datei, die Icons und die AppStream-Datei.
+
+app-id: com.patimweb.DictaFlow
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+command: dictaflow
+
+finish-args:
+  # Fenster über Wayland, sonst X11; DBus für Infobereich und Portal.
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  # Mikrofon: cpal öffnet ALSA direkt; ohne Gerätezugriff findet es in der Sandbox nichts.
+  - --device=all
+  - --socket=pulseaudio
+  # Der einmalige Modell-Download von Hugging Face.
+  - --share=network
+  # Infobereich (Tray) und Einfügen über Host-Werkzeuge.
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.Flatpak
+  # ydotool nutzt seinen Socket unter /run (xdg-run); nur lesend nötig.
+  - --filesystem=xdg-run/ydotool:ro
+
+modules:
+  - name: dictaflow
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 dictaflow /app/bin/dictaflow
+      - install -Dm644 com.patimweb.DictaFlow.desktop /app/share/applications/com.patimweb.DictaFlow.desktop
+      - install -Dm644 com.patimweb.DictaFlow.metainfo.xml /app/share/metainfo/com.patimweb.DictaFlow.metainfo.xml
+      - >-
+        for g in 16 32 48 64 128 256 512; do
+          install -Dm644 "dictaflow-$g.png"
+            "/app/share/icons/hicolor/${g}x${g}/apps/com.patimweb.DictaFlow.png";
+        done
+    sources:
+      - type: file
+        path: ../../target/release/dictaflow
+      - type: file
+        path: com.patimweb.DictaFlow.desktop
+      - type: file
+        path: com.patimweb.DictaFlow.metainfo.xml
+      - type: file
+        path: ../icons/dictaflow-16.png
+      - type: file
+        path: ../icons/dictaflow-32.png
+      - type: file
+        path: ../icons/dictaflow-48.png
+      - type: file
+        path: ../icons/dictaflow-64.png
+      - type: file
+        path: ../icons/dictaflow-128.png
+      - type: file
+        path: ../icons/dictaflow-256.png
+      - type: file
+        path: ../icons/dictaflow-512.png

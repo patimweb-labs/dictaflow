@@ -123,11 +123,12 @@ All packages: **[Releases](https://github.com/patimweb-labs/dictaflow/releases/l
   microphone access.
 - **Windows** (x64): run `DictaFlow-…-Windows-x64-Setup.exe`. The installer is
   not signed — on the SmartScreen notice choose **More info › Run anyway**.
-- **Linux** (x86_64): `DictaFlow-…-x86_64.AppImage` (make executable, run) or the
+- **Linux** (x86_64): **Flatpak** — `flatpak install --user DictaFlow-…-x86_64.flatpak`.
+  Alternatively `DictaFlow-…-x86_64.AppImage` (make executable, run) or the
   `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-talk via the
   desktop's global shortcut (KDE Plasma ≥ 6.2, GNOME ≥ 48) or your own shortcut
-  bound to `dictaflow --toggle`. To insert into other apps: `ydotool` (Wayland)
-  or `xdotool` (X11).
+  bound to `dictaflow --toggle`. To insert into other apps, the host needs
+  `ydotool` (Wayland) or `xdotool` (X11).
 
 ## Data and privacy
 

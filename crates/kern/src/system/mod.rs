@@ -113,14 +113,14 @@ pub fn oeffnen(pfad: &std::path::Path) {
             .arg(pfad)
             .spawn();
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
     {
-        let programm = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        let _ = std::process::Command::new(programm).arg(pfad).spawn();
+        let _ = std::process::Command::new("open").arg(pfad).spawn();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Im Flatpak läuft `xdg-open` über `flatpak-spawn --host`.
+        plattform::oeffnen(pfad);
     }
 }
 
