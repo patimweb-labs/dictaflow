@@ -19,9 +19,25 @@ fn zuhause() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/"))
 }
 
+/// Portabler Modus: Liegt neben dem Programm eine Datei `portable.txt`, bleibt
+/// alles (Einstellungen, Verlauf, Modelle, Protokoll) im Ordner `Daten` daneben —
+/// z. B. für einen USB-Stick oder ohne Installation. Gedacht für Windows, wirkt
+/// aber überall gleich.
+pub fn portabel() -> Option<PathBuf> {
+    let ordner = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    portabel_in(&ordner)
+}
+
+fn portabel_in(ordner: &std::path::Path) -> Option<PathBuf> {
+    ordner.join("portable.txt").is_file().then(|| ordner.join("Daten"))
+}
+
 /// Daten: Modelle, Verlauf, Aufnahmen. `DICTAFLOW_DATEN` überschreibt (Tests).
 pub fn daten() -> PathBuf {
     if let Some(p) = umgebung("DICTAFLOW_DATEN") {
+        return p;
+    }
+    if let Some(p) = portabel() {
         return p;
     }
     if cfg!(target_os = "macos") {
@@ -55,6 +71,9 @@ pub fn aufnahmen() -> PathBuf {
 
 /// Einstellungen. Die Swift-Fassung nutzte UserDefaults; hier eine JSON-Datei.
 pub fn einstellungen() -> PathBuf {
+    if portabel().is_some() {
+        return daten().join("settings.json");
+    }
     if cfg!(target_os = "linux") {
         umgebung("XDG_CONFIG_HOME")
             .unwrap_or_else(|| zuhause().join(".config"))
@@ -66,7 +85,7 @@ pub fn einstellungen() -> PathBuf {
 }
 
 pub fn protokoll() -> PathBuf {
-    if let Some(p) = umgebung("DICTAFLOW_DATEN") {
+    if let Some(p) = umgebung("DICTAFLOW_DATEN").or_else(portabel) {
         return p.join("DictaFlow.log");
     }
     if cfg!(target_os = "macos") {
@@ -79,5 +98,20 @@ pub fn protokoll() -> PathBuf {
         umgebung("XDG_STATE_HOME")
             .unwrap_or_else(|| zuhause().join(".local/state"))
             .join("dictaflow/DictaFlow.log")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn portabel_nur_mit_markierungsdatei() {
+        let d = std::env::temp_dir().join(format!("dictaflow-portabel-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        assert_eq!(portabel_in(&d), None);
+        std::fs::write(d.join("portable.txt"), "").unwrap();
+        assert_eq!(portabel_in(&d), Some(d.join("Daten")));
+        let _ = std::fs::remove_dir_all(d);
     }
 }
