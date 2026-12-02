@@ -127,6 +127,8 @@ Alle Pakete: **[Releases](https://github.com/patimweb-labs/dictaflow/releases/la
   `DictaFlow-…-Windows-x64-portable.zip` entpacken und `DictaFlow.exe` starten —
   Einstellungen, Verlauf und Modelle bleiben im Ordner `Daten` daneben (z. B. auf
   einem USB-Stick). Gesteuert über die beiliegende `portable.txt`.
+  **MSI** (`DictaFlow-…-Windows-x64.msi`, je Benutzer, still mit `/qn`) für die
+  Softwareverteilung, z. B. Intune.
 - **Linux** (x86_64): **Flatpak** — `flatpak install --user DictaFlow-…-x86_64.flatpak`.
   Alternativ `DictaFlow-…-x86_64.AppImage` (ausführbar machen, starten) oder
   `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-Talk über die

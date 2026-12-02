@@ -76,12 +76,39 @@ jobs:
           Copy-Item LICENSE, NOTICE $ordner
           Compress-Archive -Path $ordner -DestinationPath "target/windows-installer/DictaFlow-$env:VERSION-Windows-x64-portable.zip" -Force
 
+      # MSI je Benutzer (WiX 5) — für Intune als Branchen-App (MSI).
+      - name: MSI bauen
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          if (-not (Get-Command wix -ErrorAction SilentlyContinue)) { throw 'WiX ist nicht verfügbar.' }
+          New-Item -ItemType Directory -Force -Path target/windows-installer | Out-Null
+          $msi = "target/windows-installer/DictaFlow-$env:VERSION-Windows-x64.msi"
+          wix build -arch x64 -d "Version=$env:VERSION" -d "Quelle=$(Resolve-Path target\x86_64-pc-windows-msvc\release)" -d "Wurzel=$PWD" -d "Symbol=$PWD\packaging\icons\dictaflow.ico" -o $msi packaging\windows\dictaflow.wxs
+          if ($LASTEXITCODE -ne 0) { throw 'wix build fehlgeschlagen.' }
+
+      - name: "MSI-Probe (still installieren, deinstallieren)"
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msi = Get-ChildItem target/windows-installer/*.msi | Select-Object -First 1
+          $p = Start-Process msiexec -ArgumentList '/i', "`"$($msi.FullName)`"", '/qn' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /i endet mit $($p.ExitCode)" }
+          $ziel = Join-Path $env:LOCALAPPDATA 'Programs\DictaFlow\DictaFlow.exe'
+          if (-not (Test-Path $ziel)) { throw "$ziel fehlt nach der Installation." }
+          $p = Start-Process msiexec -ArgumentList '/x', "`"$($msi.FullName)`"", '/qn' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /x endet mit $($p.ExitCode)" }
+          if (Test-Path $ziel) { throw 'DictaFlow.exe ist nach der Deinstallation noch da.' }
+
       - uses: actions/upload-artifact@v4
         with:
           name: DictaFlow-Windows-Installer
           path: |
             target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
             target/windows-installer/DictaFlow-*-Windows-x64-portable.zip
+            target/windows-installer/DictaFlow-*-Windows-x64.msi
 
       - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
@@ -90,3 +117,4 @@ jobs:
           files: |
             target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
             target/windows-installer/DictaFlow-*-Windows-x64-portable.zip
+            target/windows-installer/DictaFlow-*-Windows-x64.msi
