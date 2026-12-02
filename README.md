@@ -1,130 +1,181 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/marke/logo-dark.svg">
+    <img alt="DictaFlow" src="docs/marke/logo-light.svg" width="560">
+  </picture>
+</p>
+
 # DictaFlow
 
-Lokales Diktat für macOS. Aufnahme vom Mikrofon, Text als Ergebnis — das Modell läuft
-als Core-ML-Paket auf der Neural Engine. Kein Python, kein Server, keine Cloud: nach
-dem einmaligen Modelldownload spricht die App mit niemandem mehr.
+**Deutsch:** [README.de.md](README.de.md)
 
-Push-to-Talk: Taste halten, sprechen, loslassen — der Text landet in der App, die den
-Fokus hat. Während des Sprechens wächst das Transkript mit.
+**Hold a key, speak, release — the recognized text lands in whatever app has
+focus.** DictaFlow runs recognition entirely on your machine: no server, no
+account, no word limit.
 
-## Modelle
+- [What it is](#what-it-is)
+- [What it can do](#what-it-can-do)
+- [Models](#models)
+- [In comparison](#in-comparison)
+- [Installation](#installation)
+- [Privacy](#privacy)
+- [Building from source](#building-from-source)
+- [License and thanks](#license-and-thanks)
 
-Drei Pakete stehen im Katalog, alle im selben Bundle-Format (`*.mlpackage` +
-`decoder.bin` + `manifest.json` + `SHA256SUMS`), also lädt die Engine jedes davon ohne
-Sonderfall:
+| Light | Dark |
+| --- | --- |
+| ![DictaFlow, light theme](docs/bilder/dictaflow-light.png) | ![DictaFlow, dark theme](docs/bilder/dictaflow-dark.png) |
 
-| Modell | Sprachen | Größe | Anmerkung |
-| --- | --- | --- | --- |
-| Phonon-2.5 | 25, erkennt die Sprache selbst | 346 MB | Standard, ≈ 6,7 % WER Deutsch |
-| Phonon-2.5 English | Englisch | 345 MB | auf Englisch etwas genauer |
-| Phonon-2 | Englisch | 345 MB | Vorgänger, auf 6 von 7 Sets schwächer |
+## What it is
 
-Wechseln und laden geht über die Modellkarte unten links oder die Modell-Pille oben
-rechts; löschen und den Download verwalten unter Einstellungen › Modelle (⌘,). Ein
-laufender Download lässt sich abbrechen und setzt beim nächsten Mal bei der ersten
-fehlenden Datei wieder ein. `dictaflow-cli --install <id>` lädt ein Modell ohne UI.
+DictaFlow is local dictation for macOS, Windows and Linux. Hold a trigger,
+speak, release — the recognized text is inserted into the app that currently
+has focus. Speech recognition runs on the device: your voice never leaves the
+machine, and there is nothing to sign up for.
 
-Quelle: [FermionResearch](https://huggingface.co/FermionResearch) (Weights CC-BY-4.0,
-abgeleitet von NVIDIA `parakeet-tdt-0.6b-v3`). Prüfsummen werden nach dem Download
-gegen `SHA256SUMS` verifiziert; stimmt etwas nicht, wird die Datei verworfen.
+One codebase, one look, one behaviour. The interface is identical on all three
+platforms: a Rust app built with egui.
 
-## Bauen und starten
+## What it can do
+
+- **Push-to-talk everywhere.** Hold a key — right ⌥ (Option) by default on
+  macOS — or a mouse button, speak, release. Esc discards. It works in any app
+  that accepts text: terminal, browser, editor, chat.
+- **Fixed target app.** Without a binding the text goes to the focused window;
+  with one it always goes to the same app, no matter what is in front.
+- **Live transcript.** The text grows while you speak; after about 1.5 s of
+  silence the segment is committed. No waiting until the end of a sentence.
+- **History that cleans up after itself.** Every dictation lands in the history
+  with a timestamp and duration. Old recordings and entries are removed
+  automatically after a configurable number of days.
+- **Menu bar / tray.** DictaFlow keeps running with the window closed: a
+  menu-bar item on macOS, a tray icon on Linux and Windows, toggles dictation,
+  shows the window, or quits. While you dictate into another app, a small
+  overlay shows that DictaFlow is listening.
+
+## Models
+
+All models are downloaded on first use (or when you switch) and verified
+against `SHA256SUMS` where the publisher provides them. Downloads are
+resumable.
+
+| Model | Where | Languages | Size | Accuracy · speed |
+| --- | --- | --- | --- | --- |
+| Phonon-2.5 *(default on macOS)* | macOS only — Neural Engine | 25, auto-detected | ~346 MB | very accurate · very fast |
+| Parakeet v3 *(default on Windows/Linux)* | CPU (ONNX), all platforms | 25, auto-detected | ~671 MB | accurate · fast |
+| Canary 180M Flash | CPU (ONNX) | 4 (de, en, es, fr) | ~207 MB | solid · fastest |
+| Whisper Large v3 Turbo | CPU (ONNX) | 99 | ~1.0 GB | accurate · slower |
+| Whisper Small | CPU (ONNX) | 99 | ~375 MB | modest · medium |
+| Qwen3-ASR 0.6B | CPU (ONNX) | 30, auto-detected | ~990 MB | accurate · slower |
+| Cohere Transcribe | CPU (ONNX) | 14 | ~2.9 GB | most accurate · slowest |
+
+Sizes are the downloaded model files. The accuracy and speed column is a rough
+order, not a benchmark — for orientation Phonon-2.5 measures ≈ 6.7 % WER on
+German FLEURS. On macOS the default runs on the Neural Engine; everything else
+runs on the CPU. Model weights come from
+[Fermion Research](https://huggingface.co/FermionResearch) (CC-BY-4.0, derived
+from NVIDIA `parakeet-tdt-0.6b-v3`) and the `sherpa-onnx` model collection on
+Hugging Face.
+
+## In comparison
+
+- **vs. macOS Dictation.** Apple's built-in dictation needs the operating
+  system's approval, sends audio off-device unless explicitly switched, and its
+  editing model is Apple's. DictaFlow keeps audio on the machine, works the same
+  on Windows and Linux, and inserts text the way you choose (paste or typed).
+- **vs. cloud services.** Whisper-as-a-service and company ASR APIs need an
+  account, an API key, and a network round trip for every word. DictaFlow has
+  no account and no API key; the only network access is a one-time model
+  download.
+- **vs. other Whisper apps.** Most local transcription apps transcribe a
+  recording you made somewhere else. DictaFlow is push-to-talk first: hold,
+  speak, and the text lands live in the focused app — no file, no round trip.
+
+## Installation
+
+Download the latest build from
+[GitHub Releases](https://github.com/patimweb-labs/dictaflow/releases/latest).
+
+### macOS
+
+1. Open `DictaFlow-<version>-macOS-arm64.dmg` and drag the app to
+   *Applications*.
+2. **First start:** right-click the app → *Open*. The DMG is ad-hoc signed (no
+   certificate in CI), so Gatekeeper asks once.
+3. **Permissions:** allow *Microphone* and *Accessibility* (System Settings →
+   Privacy & Security). Without Accessibility the app cannot hear the
+   push-to-talk key.
+
+### Windows
+
+1. Run `DictaFlow-<version>-Windows-x64-Setup.exe`.
+2. If SmartScreen warns, click *More info* → *Run anyway* (the installer is not
+   code-signed).
+3. Allow microphone access when asked.
+
+### Linux
+
+Download either the AppImage or the `.deb`:
 
 ```bash
-./Scripts/make-app.sh release     # baut build/DictaFlow.app
-open build/DictaFlow.app          # nicht das Binary direkt starten (siehe unten)
-./Scripts/make-dmg.sh 0.1.0       # baut build/DictaFlow-0.1.0.dmg
+# AppImage
+chmod +x DictaFlow-<version>-x86_64.AppImage
+./DictaFlow-<version>-x86_64.AppImage
+
+# .deb
+sudo dpkg -i DictaFlow-<version>-x86_64.deb
 ```
 
-`./Scripts/test.sh` führt die Unit-Tests aus (Puffer, Pegel, Katalog, WAV).
+**Push-to-talk on Linux:** there is no universal global hotkey API. Where the
+desktop offers one (KDE, GNOME 48+), DictaFlow registers it; otherwise bind a
+shortcut yourself. The app exposes `dictaflow --toggle`: point a desktop
+shortcut or a custom keybinding at it, and tapping it starts or stops dictation.
+On GNOME you can assign the trigger under *Keyboard → Shortcuts*.
 
-Kein Xcode nötig — SwiftPM plus Command Line Tools genügen. `make-app.sh` legt das
-Core-ML-Runtime-Framework und die SwiftPM-Ressourcen (Schriften, Marke) ins Bundle und
-signiert es.
+## Privacy
 
-## Aufbau
+- The **only** network access is the model download on first use (or when you
+  switch models), from Hugging Face. After that the app talks to nobody.
+- Audio, transcripts and history stay on the device:
+  - macOS: `~/Library/Application Support/PhononDiktat/`
+  - Windows: `%APPDATA%\DictaFlow`
+  - Linux: `~/.local/share/dictaflow` (or `$XDG_DATA_HOME/dictaflow`)
+- No account, no API key, no telemetry.
 
-| Target | Inhalt |
-| --- | --- |
-| `DictaFlowKit` | Modellkatalog und -download, Aufnahme, Core-ML-Engine, CoreAudio-Geräte, Push-to-Talk, Log |
-| `DictaFlowUI` | Theme, Komponenten, `AppModel`, Fenster, Einstellungen, Diktat-HUD |
-| `DictaFlowApp` | App-Einstieg, Fenster, Capture-/Aktivierungs-Hilfen für die Entwicklung |
-| `dictaflow-cli` | Transkription einer Datei, Modellinstallation, Live-Schleife zum Messen |
-| `dictaflow-snapshot` | rendert alle Oberflächenzustände als PNG nach `build/snapshots` |
+## Building from source
 
-## Push-to-Talk
+Requires a recent Rust toolchain (stable) and, on macOS, the Command Line Tools
+or Xcode (for the Swift bridge around PhononCoreML). The commands and the
+project layout are documented in [AGENTS.md](AGENTS.md).
 
-- Auslöser wählbar: rechtes ⌥ (Standard), linkes ⌥, Fn oder rechtes ⌘. Esc verwirft.
-- Kein Fehlalarm bei Tastenkürzeln: Kommt während des Haltens eine andere Taste oder ein
-  weiterer Modifier dazu (⌥L für @ auf deutscher Tastatur), wird die Aufnahme still
-  verworfen. Kürzer als 0,3 s gehalten zählt ebenfalls nicht.
-- Geht das Loslassen verloren (Ruhezustand, sichere Eingabefelder), merkt ein Wächter
-  nach spätestens einer Sekunde, dass die Taste physisch oben ist, und schließt ab.
-- Ziel: das aktive Fenster oder eine fest gebundene App. Eine gebundene App wird über
-  `open -b <bundle-id>` nach vorn geholt — `NSRunningApplication.activate` und
-  `kAXFrontmost` werden aus dem eigenen Prozess heraus ignoriert (gemessen: erst nach
-  Prozessende wirksam). Kommt das Ziel nicht nach vorn, wird **nicht** eingefügt.
-- „Fokus" gibt den Fokus nach dem Einfügen an die vorherige App zurück.
-- Ausgabe: Tippen (Unicode-Tastaturereignisse, für Terminals wie Herdr) oder Einfügen
-  über die Zwischenablage, oder automatisch nach Bundle-ID.
+```bash
+# check everything (before committing)
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 
-## Berechtigungen
+# preview images of all states into target/vorschau/
+cargo test -p dictaflow-fenster --test vorschau
 
-Zwei Freigaben, beide an die Bundle-ID `de.weppelmann.phonondiktat` gebunden:
+# macOS app bundle (build/DictaFlow.app)
+Scripts/bundle-macos.sh
+```
 
-1. **Mikrofon** — beim ersten Aufnehmen.
-2. **Bedienungshilfen** — für globale Tastenerkennung und das Einfügen.
+The release workflows (`.github/workflows/`) build the DMG, the AppImage, the
+`.deb` and the Windows installer on every tag `v*` and attach them to the
+GitHub release.
 
-`Scripts/make-signing-identity.sh` legt eine stabile, selbstsignierte Identität an
-(„DictaFlow Dev"). Ohne sie ist jeder Rebuild ad-hoc signiert, und macOS vergisst die
-Bedienungshilfen-Freigabe bei jedem Build, weil TCC an den cdhash bindet.
+## License and thanks
 
-Die Bundle-ID ist aus historischen Gründen `de.weppelmann.phonondiktat` geblieben:
-sie hängt an den erteilten Berechtigungen und am Modellordner. Der sichtbare Name ist
-DictaFlow.
+Source code MIT. Model weights CC-BY-4.0 (Fermion Research, derived from NVIDIA
+`parakeet-tdt-0.6b-v3`), inference runtime Apache-2.0. Fonts under SIL OFL.
 
-Die App muss über `open`/Finder gestartet werden. Ein direkt gestartetes Binary erbt
-die Berechtigungen des Terminals, nicht die eigenen.
+Built on top of:
 
-## Release
+- [Phonon](https://huggingface.co/FermionResearch) and the `sherpa-onnx` model
+  collection — the speech models
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) — the ONNX runtime
+- [Inter Tight](https://rsms.me/inter/) — the interface font
+- [Lucide](https://lucide.dev/) — the icons
 
-`.github/workflows/macos-dmg.yml` baut auf einem Tag `v*` das DMG und hängt es an das
-GitHub-Release. Im CI liegt kein Zertifikat, dort wird ad-hoc signiert — beim ersten
-Start Rechtsklick → Öffnen.
-
-## Robustheit
-
-- Fehler erscheinen als Banner im Fenster, jeweils mit der Aktion, die sie behebt
-  (Mikrofon-Freigabe öffnen, Modell neu laden, Download wiederholen).
-- Die Aufnahme sammelt Samples thread-sicher; späte Puffer einer beendeten Aufnahme
-  landen nicht in der nächsten. Mikrofon abgezogen → die Aufnahme bis dahin wird
-  transkribiert. Obergrenze 20 Minuten.
-- Downloads prüfen freien Speicher vorab, Dateigrößen und SHA-256 danach; erst dann wird
-  das Modell als geprüft markiert. Ältere Installationen werden einmalig nachgeprüft.
-- Der Verlauf wird atomar geschrieben; eine unlesbare `history.json` wird beiseitegelegt
-  statt überschrieben. Aufnahmen: die letzten 50 bleiben, abschaltbar.
-- Die Zwischenablage wird nach dem Einfügen nur zurückgesetzt, wenn du in der
-  Zwischenzeit nichts Neues kopiert hast.
-
-## Fallstricke, die schon Zeit gekostet haben
-
-- `hiddenTitleBar` lässt 32 pt Fensterleiste über dem Inhalt stehen; ohne
-  `.ignoresSafeArea(.container, edges: .top)` sitzt die eigene Kopfzeile zu tief.
-- NSEvent-Monitore dürfen nicht in einer SwiftUI-Button-Action entfernt werden
-  (Absturz) — über `DispatchQueue.main.async` verschieben.
-- `NSPasteboardItem.copy()` wirft bei unbekannten Typen `doesNotRecognizeSelector`;
-  stattdessen die Rohdaten je Typ sichern und wieder einsetzen.
-- `security import` braucht `/usr/bin/openssl` (LibreSSL) und `-f pkcs12`, sonst
-  „MAC verification failed".
-- Entwicklungs-Instanzen (`--capture`, `--activate-test`) dürfen den Verlauf nicht
-  schreiben — sie laufen als zweite App-Instanz und überschreiben sonst die echte
-  `history.json`.
-- Die Fensterbuttons sitzen bei `hiddenTitleBar` auf der Mittellinie einer 32-pt-Leiste
-  (x = 9, Mitte 16 pt von oben) — die 48-pt-Kopfzeile hat ihre Mitte bei 24 pt, das Logo
-  „hing“ deshalb daneben. `WindowChrome` setzt die Buttons auf x = 20 und die Mittellinie
-  der Kopfzeile und wiederholt das nach Resize, Vollbild und Fokuswechsel, weil AppKit
-  sie dann neu legt. `--capture` mit `DF_DEBUG_LIGHTS=1` zeichnet ihre echten Rahmen ein.
-- Das SwiftUI-Einstellungsfenster öffnet sich nur über `openSettings`; der alte
-  Selektor `showSettingsWindow:` tut auf aktuellem macOS nichts mehr.
-- `swift test` findet swift-testing mit reinen Command Line Tools nicht —
-  `Scripts/test.sh` setzt die Pfade.
+Details in `NOTICE` and `LICENSE` in the repo.

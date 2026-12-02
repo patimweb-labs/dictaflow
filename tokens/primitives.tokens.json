@@ -1,0 +1,227 @@
+{
+  "color": {
+    "$type": "color",
+    "warm": {
+      "0": {
+        "$value": "#FFFFFF"
+      },
+      "25": {
+        "$value": "#FBFAF7"
+      },
+      "50": {
+        "$value": "#F6F3EE"
+      },
+      "75": {
+        "$value": "#F3F1EC"
+      },
+      "100": {
+        "$value": "#F1EEE8"
+      }
+    },
+    "nacht": {
+      "1000": {
+        "$value": "#07080B"
+      },
+      "950": {
+        "$value": "#0B0C10"
+      },
+      "900": {
+        "$value": "#0E1015"
+      },
+      "850": {
+        "$value": "#14161D"
+      },
+      "800": {
+        "$value": "#181B23"
+      }
+    },
+    "tinte": {
+      "900": {
+        "$value": "#16151B"
+      },
+      "700": {
+        "$value": "#5E5B66"
+      },
+      "500": {
+        "$value": "#94909C"
+      },
+      "dunkel-100": {
+        "$value": "#F1EFF6"
+      },
+      "dunkel-300": {
+        "$value": "#A3A0AE"
+      },
+      "dunkel-500": {
+        "$value": "#6B6876"
+      }
+    },
+    "glut": {
+      "500": {
+        "$value": "#FF5B2E"
+      },
+      "400": {
+        "$value": "#FF8A3D"
+      },
+      "700": {
+        "$value": "#E03A12"
+      }
+    },
+    "signal": {
+      "hell": {
+        "$value": "#14B87A"
+      },
+      "dunkel": {
+        "$value": "#3DDC97"
+      }
+    },
+    "bernstein": {
+      "500": {
+        "$value": "#E8A21A"
+      }
+    },
+    "grau": {
+      "0": {
+        "$value": "#FFFFFF"
+      },
+      "50": {
+        "$value": "#F4F4F4"
+      },
+      "100": {
+        "$value": "#EDEDED"
+      },
+      "200": {
+        "$value": "#E2E2E2"
+      },
+      "500": {
+        "$value": "#8A8A8A"
+      },
+      "600": {
+        "$value": "#666666"
+      },
+      "700": {
+        "$value": "#4A4A4A"
+      },
+      "900": {
+        "$value": "#161616"
+      },
+      "950": {
+        "$value": "#0C0C0C"
+      }
+    }
+  },
+  "size": {
+    "kopf": {
+      "$value": "48px"
+    },
+    "seitenleiste": {
+      "$value": "264px"
+    },
+    "aufnahmeknopf": {
+      "$value": "96px"
+    },
+    "ampel-abstand": {
+      "$value": "20px"
+    },
+    "rand": {
+      "$value": "1px"
+    },
+    "chip": {
+      "$value": "30px"
+    },
+    "knopf": {
+      "$value": "34px"
+    },
+    "pille": {
+      "$value": "28px"
+    },
+    "welle-balken": {
+      "$value": "4px"
+    },
+    "welle-luecke": {
+      "$value": "4px"
+    },
+    "welle-hoehe": {
+      "$value": "36px"
+    }
+  },
+  "space": {
+    "0": {
+      "$value": "0px"
+    },
+    "1": {
+      "$value": "4px"
+    },
+    "2": {
+      "$value": "8px"
+    },
+    "3": {
+      "$value": "12px"
+    },
+    "4": {
+      "$value": "16px"
+    },
+    "5": {
+      "$value": "20px"
+    },
+    "6": {
+      "$value": "24px"
+    },
+    "7": {
+      "$value": "28px"
+    },
+    "8": {
+      "$value": "36px"
+    },
+    "9": {
+      "$value": "48px"
+    }
+  },
+  "radius": {
+    "klein": {
+      "$value": "6px"
+    },
+    "knopf": {
+      "$value": "10px"
+    },
+    "karte": {
+      "$value": "12px"
+    },
+    "papier": {
+      "$value": "14px"
+    },
+    "pille": {
+      "$value": "999px"
+    }
+  },
+  "font": {
+    "size": {
+      "xs": {
+        "$value": "11px"
+      },
+      "sm": {
+        "$value": "12px"
+      },
+      "md": {
+        "$value": "13px"
+      },
+      "lg": {
+        "$value": "14px"
+      },
+      "xl": {
+        "$value": "15px"
+      },
+      "titel": {
+        "$value": "17px"
+      },
+      "text": {
+        "$value": "22px"
+      },
+      "uhr": {
+        "$value": "40px"
+      },
+      "held": {
+        "$value": "34px"
+      }
+    }
+  }
+}

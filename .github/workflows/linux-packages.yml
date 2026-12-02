@@ -3,8 +3,11 @@ name: Linux packages
 on:
   push:
     tags: ["v*"]
-    branches: ["main"]
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version für den Dateinamen"
+        default: "0.2.0"
 
 permissions:
   contents: write
@@ -12,6 +15,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-24.04
+    env:
+      # egui_kittest rendert mit wgpu; ohne GPU im Runner auf den Software-
+      # Renderer (llvmpipe) über EGL surfaceless ausweichen.
+      WGPU_BACKEND: gl
+      LIBGL_ALWAYS_SOFTWARE: "1"
+      EGL_PLATFORM: surfaceless
     steps:
       - uses: actions/checkout@v4
 
@@ -19,109 +28,85 @@ jobs:
         with:
           components: clippy, rustfmt
 
-      - name: Build dependencies
+      # Dieselben Abhängigkeiten wie packaging/linux/Dockerfile — native libs
+      # für eframe (glow, x11, wayland), cpal (ALSA), arboard, rfd (xdg-portal).
+      - name: Build-Abhängigkeiten
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config ca-certificates \
-            libgtk-4-dev libadwaita-1-dev libglib2.0-dev \
-            libasound2-dev libxkbcommon-dev libwayland-dev
+            libasound2-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxext-dev libxfixes-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgl1-mesa-dri \
+            libdbus-1-dev
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: linux
+
+      - name: Format prüfen
+        run: cargo fmt --all --check
 
       - name: Clippy
-        working-directory: linux
-        run: cargo clippy --release --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Tests
-        working-directory: linux
-        run: cargo test --release
+        run: cargo test --workspace
 
-  appimage:
+  packages:
+    needs: test
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Build dependencies
+      - name: Build-Abhängigkeiten
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config ca-certificates \
-            libgtk-4-dev libadwaita-1-dev libglib2.0-dev \
-            libasound2-dev libxkbcommon-dev libwayland-dev file
+            libasound2-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev \
+            libwayland-dev \
+            libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
+            libxext-dev libxfixes-dev \
+            libgl1-mesa-dev libegl1-mesa-dev \
+            libdbus-1-dev file
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: linux
 
-      - name: Build
-        working-directory: linux
-        run: cargo build --release
-
-      - name: Package AppImage
+      - name: Version
         run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION:-0.1.0}" ./linux/packaging/make-appimage.sh
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
+      - name: Bauen
+        run: cargo build --release -p dictaflow-fenster
+
+      - name: AppImage bauen
+        run: ./packaging/linux/make-appimage.sh
+
+      - name: .deb bauen
+        run: ./packaging/linux/make-deb.sh
+
+      # Flatpak entfällt bewusst: die Rust-App wird mit sherpa-onnx statisch
+      # gelinkt, AppImage und .deb decken die Distribution ab; ein Flatpak
+      # bräuchte ein eigenes Manifest plus GNOME-SDK-Laufzeit und lohnt den
+      # Aufwand für dieses Projekt nicht.
       - uses: actions/upload-artifact@v4
         with:
-          name: DictaFlow-AppImage
-          path: build/DictaFlow-*-x86_64.AppImage
+          name: DictaFlow-Linux
+          path: |
+            build/DictaFlow-*-x86_64.AppImage
+            build/DictaFlow-*-x86_64.deb
 
-      - name: Attach to release
+      - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/DictaFlow-*-x86_64.AppImage
-
-  flatpak:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Flatpak runtime and builder
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder
-          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y flathub org.gnome.Platform//47 org.gnome.Sdk//47
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config \
-            ca-certificates libgtk-4-dev libadwaita-1-dev libglib2.0-dev \
-            libasound2-dev libxkbcommon-dev libwayland-dev
-
-      - uses: dtolnay/rust-toolchain@stable
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: linux
-
-      # The manifest builds from the sources in this repo, so the Rust crates
-      # have to be compiled before flatpak-builder packs the result (the GNOME
-      # SDK ships no Rust toolchain).
-      - name: Build binaries
-        working-directory: linux
-        run: cargo build --release
-
-      - name: Build Flatpak
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          VERSION="${VERSION:-0.1.0}"
-          flatpak-builder --user --force-clean --repo=build/flatpak-repo \
-            build/flatpak-build linux/packaging/com.patimweb.DictaFlow.yml
-          flatpak build-bundle build/flatpak-repo \
-            "build/DictaFlow-$VERSION-x86_64.flatpak" com.patimweb.DictaFlow
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: DictaFlow-Flatpak
-          path: build/DictaFlow-*-x86_64.flatpak
-
-      - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: build/DictaFlow-*-x86_64.flatpak
+          files: |
+            build/DictaFlow-*-x86_64.AppImage
+            build/DictaFlow-*-x86_64.deb

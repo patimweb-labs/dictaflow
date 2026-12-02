@@ -1,0 +1,72 @@
+name: Windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version für den Dateinamen"
+        default: "0.2.0"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust-Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Windows-Ziel
+        run: rustup target add x86_64-pc-windows-msvc
+
+      - name: Version
+        shell: bash
+        run: |
+          VERSION="${{ github.event.inputs.version || github.ref_name }}"
+          VERSION="${VERSION#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Format prüfen
+        run: cargo fmt --all --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace
+
+      - name: Bauen (Release)
+        run: cargo build --release --target x86_64-pc-windows-msvc -p dictaflow-fenster
+
+      - name: Icon erzeugen
+        run: |
+          python -m pip install --quiet pillow
+          python Scripts/make-ico.py
+
+      - name: Inno Setup installieren
+        uses: Miniong/actions-inno-setup@v1
+
+      - name: Installer bauen
+        shell: bash
+        run: iscc /DAppVersion="$VERSION" packaging/windows/dictaflow.iss
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DictaFlow-Windows-Installer
+          path: target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
+
+      - name: An Release anhängen
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe

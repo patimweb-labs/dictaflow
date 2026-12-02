@@ -4,7 +4,9 @@ build/
 *.xcworkspace
 .DS_Store
 TestKit/*.wav
-linux/target/
-linux/build/
 dist/
 build.log
+/target/
+/target-*/
+graph-out/
+crates/erkennung/phonon-bruecke/.build/

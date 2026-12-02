@@ -1,0 +1,151 @@
+//! Beispielzustände für Vorschaubilder und Oberflächentests — dieselben
+//! Szenen wie `dictaflow-snapshot` der Swift-Fassung.
+
+use dictaflow_domain::einstellungen::Einstellungen;
+use dictaflow_domain::katalog::{self, Motor};
+use dictaflow_domain::verlauf::{Eintrag, Verlauf, APPLE_EPOCHE};
+
+use crate::modell::{Modell, MotorStatus, Offen, Plattform, Statistik, BALKEN};
+
+pub const BRIEF: &str = "Liebe Frau Albrecht,\n\nvielen Dank für Ihre schnelle Rückmeldung. Wie besprochen schicke ich Ihnen die überarbeitete Fassung bis Freitag. Die offenen Punkte zur Gliederung klären wir am besten in einem kurzen Telefonat Anfang nächster Woche.\n\nHerzliche Grüße";
+
+fn verlauf(jetzt: f64) -> Verlauf {
+    let e = |text: &str, s: f64, vor: f64| Eintrag {
+        id: format!("{text:.8}"),
+        text: text.into(),
+        seconds: s,
+        factor: 60.0,
+        date: jetzt - vor - APPLE_EPOCHE,
+        spark: vec![0.2, 0.5, 0.3, 0.8, 0.4, 0.6, 0.3, 0.7, 0.5, 0.2, 0.6, 0.4],
+    };
+    Verlauf {
+        eintraege: vec![
+            e("Notiz für das Teammeeting: Release auf Donnerstag verschieben, QA braucht noch zwei Tage für die Regressionstests.", 14.0, 120.0),
+            e("Einkaufsliste: Hafermilch, Espresso, Zitronen, Basilikum und Backpapier.", 6.0, 7300.0),
+            e("Idee für den Blogpost – warum lokale Spracherkennung auf dem Mac endlich gut genug ist.", 9.0, 7700.0),
+            e("Rückruf bei der Werkstatt wegen des Termins am Mittwoch.", 4.0, 90_000.0),
+        ],
+    }
+}
+
+fn welle(t: f64) -> Vec<f32> {
+    (0..BALKEN)
+        .map(|i| {
+            let x = i as f64 * 0.55 + t;
+            (0.55 + 0.35 * (x.sin() * (x * 0.37).cos())) as f32
+        })
+        .collect()
+}
+
+/// Alle Szenen mit Namen.
+pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, bool)> {
+    let jetzt = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let mut basis = Modell::neu(plattform, motor, Einstellungen::default(), verlauf(jetzt));
+    basis.installiert = katalog::alle(motor).iter().take(1).map(|k| k.id).collect();
+    basis.status = MotorStatus::Bereit;
+    basis.geraete = vec!["MacBook Pro Mikrofon".into()];
+    basis.standardgeraet = Some("MacBook Pro Mikrofon".into());
+    basis.aufnahmen_groesse = "12,4 MB".into();
+
+    let mut bereit = basis.clone();
+    bereit.pegel = vec![0.0; BALKEN].into();
+
+    let mut fertig = basis.clone();
+    fertig.transkript = BRIEF.into();
+    fertig.sekunden = 12.4;
+    fertig.pegel = welle(0.0).into();
+    fertig.statistik = Some(Statistik {
+        audio_s: 12.4,
+        dekodier_ms: 168.0,
+        faktor: 68.0,
+    });
+    fertig.hinweis = Some("In die Zwischenablage kopiert".into());
+    fertig.aktueller_eintrag = Some(basis.verlauf.eintraege[0].id.clone());
+
+    let mut aufnahme = basis.clone();
+    aufnahme.bildschirm_aufnahme = true;
+    aufnahme.live = true;
+    aufnahme.sekunden = 8.0;
+    aufnahme.pegel = welle(1.0).into();
+    aufnahme.transkript = "Liebe Frau Albrecht, vielen Dank für Ihre schnelle Rück".into();
+
+    let mut erkennt = basis.clone();
+    erkennt.erkennt = true;
+    erkennt.sekunden = 12.4;
+    erkennt.pegel = welle(0.0).into();
+
+    let mut kein = basis.clone();
+    kein.installiert.clear();
+    kein.status = MotorStatus::Fehlt;
+
+    let mut laden = kein.clone();
+    laden.status = MotorStatus::Download {
+        anteil: 0.42,
+        text: "145 von 346 MB · 38 MB/s".into(),
+    };
+    laden.laedt = Some(katalog::standard(motor).id);
+
+    let mut startet = basis.clone();
+    startet.status = MotorStatus::Startet {
+        stufe: "Übersetzt für die Neural Engine".into(),
+        seit_s: 23,
+    };
+
+    let mut fehler = basis.clone();
+    fehler.status = MotorStatus::StartFehler("CoreML: model compilation failed (-14)".into());
+
+    let mut wahl = fertig.clone();
+    wahl.hinweis = None;
+    wahl.offen = Offen::ModellKopf;
+
+    let mut problem = bereit.clone();
+    problem.problem = Some(crate::modell::Problem {
+        text: "Kein Mikrofonzugriff. Erlaube DictaFlow in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon.".into(),
+        aktion: Some(crate::modell::ProblemAktion::MikrofonEinstellungen),
+    });
+
+    let mut einst = fertig.clone();
+    einst.hinweis = None;
+    einst.offen = Offen::Einstellungen(crate::modell::Reiter::PushToTalk);
+    let mut einst_m = einst.clone();
+    einst_m.offen = Offen::Einstellungen(crate::modell::Reiter::Modelle);
+
+    let mut ptt = fertig.clone();
+    ptt.hinweis = None;
+    ptt.offen = Offen::PttSchnell;
+    ptt.einstellungen.ptt_an = true;
+    ptt.einstellungen.ptt_taste = dictaflow_domain::einstellungen::Taste::BefehlRechts;
+    ptt.einstellungen.ziel_app = Some("com.apple.Notes".into());
+    ptt.einstellungen.ziel_name = Some("Notizen".into());
+    ptt.laufende_apps = vec![
+        ("Notizen".into(), "com.apple.Notes".into()),
+        ("Terminal".into(), "com.apple.Terminal".into()),
+    ];
+
+    let mut leer = bereit.clone();
+    leer.verlauf = Verlauf::default();
+
+    vec![
+        ("01-bereit", bereit, false),
+        ("02-fertig", fertig.clone(), false),
+        ("03-aufnahme", aufnahme, false),
+        ("04-erkennt", erkennt, false),
+        ("05-kein-modell", kein.clone(), false),
+        ("06-laden", laden, false),
+        ("07-startet", startet, false),
+        ("08-fertig-dunkel", fertig, true),
+        ("09-kein-modell-dunkel", kein, true),
+        ("10-problem", problem, false),
+        ("12-startfehler", fehler, false),
+        ("13-modellwahl", wahl.clone(), false),
+        ("14-modellwahl-dunkel", wahl, true),
+        ("15-einstellungen-ptt", einst, false),
+        ("16-einstellungen-modelle", einst_m, true),
+        ("17-leer", leer, false),
+        ("18-ptt-dunkel", ptt.clone(), true),
+        ("19-ptt", ptt, false),
+    ]
+}

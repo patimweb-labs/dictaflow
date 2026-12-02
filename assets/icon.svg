@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" version="1.1">
+  <!-- DictaFlow — Marken-Zeichen im „Stempel“-Stil von mcp-quiver: Achteck-Kachel
+       (Chamfer 80/512, abgeschnittene Ecken, kein Radius), flache Flächen, darauf
+       das Motiv Mikrofon + Schallwellen + Textzeilen. Farben aus der quiver-Palette:
+       Kachel dunkles Navy mit feinem hellem Rand, Motiv silbern/hell, Schallwellen
+       Cyan→Blau, Textzeilen Violett, ein kleiner orangefarbener Akzent (Diamant). -->
+  <title>DictaFlow</title>
+
+  <defs>
+    <!-- Kachel: Navy-Verlauf, feiner heller Rand. -->
+    <linearGradient id="kachel" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0B1020"/>
+      <stop offset="1" stop-color="#151C36"/>
+    </linearGradient>
+    <!-- Silber für Kapsel und Gestell. -->
+    <linearGradient id="silber" x1="186" y1="126" x2="186" y2="302" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F1F5F9"/>
+      <stop offset="1" stop-color="#94A3B8"/>
+    </linearGradient>
+    <!-- Schallwellen: Cyan→Blau. -->
+    <linearGradient id="cyan-blau" x1="100" y1="0" x2="158" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#22D3EE"/>
+      <stop offset="1" stop-color="#3B82F6"/>
+    </linearGradient>
+    <!-- Akzent: Orange→Gelb. -->
+    <linearGradient id="orange-gelb" x1="256" y1="194" x2="256" y2="226" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F97316"/>
+      <stop offset="1" stop-color="#FBBF24"/>
+    </linearGradient>
+    <!-- Textzeilen: Violett. -->
+    <linearGradient id="violett" x1="344" y1="178" x2="344" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#8B5CF6"/>
+      <stop offset="1" stop-color="#A855F7"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Kachel: Achteck (Chamfer 80/512), deckend, feiner heller Rand. -->
+  <path d="M 96 16 H 416 L 496 96 V 416 L 416 496 H 96 L 16 416 V 96 Z"
+        fill="url(#kachel)" stroke="#5E6F9E" stroke-width="3"/>
+
+  <!-- Schallwellen links, Cyan→Blau. -->
+  <g fill="none" stroke="url(#cyan-blau)" stroke-linecap="round">
+    <path d="M 150 150 Q 104 210 150 270" stroke-width="12"/>
+    <path d="M 124 172 Q 84 210 124 248" stroke-width="10"/>
+  </g>
+
+  <!-- Textzeilen/Dokument rechts, Violett. -->
+  <g fill="none" stroke="url(#violett)" stroke-linecap="round">
+    <path d="M 344 178 V 242" stroke-width="8"/>
+    <path d="M 354 178 H 414" stroke-width="8"/>
+    <path d="M 354 210 H 414" stroke-width="8"/>
+    <path d="M 354 242 H 394" stroke-width="8"/>
+  </g>
+
+  <!-- Mikrofon: silbern-metallische Fläche mit dunkler Kontur, flacher Bügel und Fuß. -->
+  <g id="mikrofon">
+    <!-- Kapsel. -->
+    <rect x="186" y="126" width="140" height="164" rx="70"
+          fill="url(#silber)" stroke="#1E293B" stroke-width="5"/>
+    <!-- Gitterlinien. -->
+    <g stroke="#64748B" stroke-width="5" stroke-linecap="round">
+      <path d="M 202 182 H 310"/>
+      <path d="M 202 238 H 310"/>
+    </g>
+    <!-- Bügel (U-Halter). -->
+    <path d="M 176 150 V 300 A 80 80 0 0 0 336 300 V 150"
+          fill="none" stroke="#CBD5E1" stroke-width="14" stroke-linecap="round"/>
+    <!-- Fuß. -->
+    <path d="M 202 380 H 310" fill="none" stroke="#CBD5E1" stroke-width="16" stroke-linecap="round"/>
+  </g>
+
+  <!-- Aufnahme-Diamant (kleiner orangefarbener Akzent in der Mitte). -->
+  <polygon points="256,194 270,210 256,226 242,210" fill="url(#orange-gelb)"
+           stroke="#7C2D12" stroke-width="1.5"/>
+</svg>

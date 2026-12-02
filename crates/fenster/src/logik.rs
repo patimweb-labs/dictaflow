@@ -1,0 +1,1535 @@
+//! Führt Aktionen aus und spricht mit Geräten und Arbeitsthreads. Alles
+//! Langsame (Erkennen, Laden, Einfügen) läuft in Threads; die Ergebnisse
+//! kommen als `Nachricht` zurück und tragen die Nummer ihrer Aufnahme bzw.
+//! ihres Ladevorgangs — was veraltet ist, wird verworfen.
+
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use dictaflow_domain::katalog::{self, Modell as KModell};
+use dictaflow_domain::ptt::{Abbruch as PttAbbruch, Befehl, Ereignis, Ptt};
+use dictaflow_domain::text;
+use dictaflow_domain::verlauf::{Eintrag, APPLE_EPOCHE};
+use dictaflow_erkennung::{Erkenner, MOTOR};
+use dictaflow_kern::aufnahme::{Aufnahme, Unterbrechung, TARGET_RATE};
+use dictaflow_kern::laden::{self, Abbruch};
+use dictaflow_kern::system::{self, Tasten, Zustellung};
+use dictaflow_kern::{aufraeumen, pfade, protokoll, speicher};
+use dictaflow_oberflaeche::egui;
+use dictaflow_oberflaeche::thema::{self, Thema};
+
+use crate::aktion::{Aktion, FensterBefehl};
+use crate::modell::{Modell, MotorStatus, Offen, Plattform, Problem, ProblemAktion, Statistik};
+
+/// Unter so vielen Proben (0,3 s) ist eine Aufnahme ein Versehen.
+const MINDESTPROBEN: usize = 4_800;
+/// Live-Abschnitt: ab dieser Länge wird er festgeschrieben und ein neuer beginnt.
+const ABSCHNITT_S: usize = 18;
+const AUFNAHMEN_GRENZE: usize = 50;
+
+pub enum Nachricht {
+    Fortschritt {
+        id: &'static str,
+        anteil: f32,
+        text: String,
+    },
+    Geladen {
+        id: &'static str,
+        ergebnis: Result<(), String>,
+    },
+    Stufe {
+        lauf: u64,
+        text: String,
+    },
+    Gestartet {
+        lauf: u64,
+        ergebnis: Result<Erkenner, String>,
+    },
+    Erkannt {
+        take: u64,
+        ergebnis: Result<String, String>,
+        sekunden: f64,
+        ms: f64,
+        ptt: bool,
+        spark: Vec<f32>,
+    },
+    Live {
+        take: u64,
+        text: String,
+        ende: usize,
+    },
+    Zugestellt(Zustellung),
+    Datei(Result<(String, f64, f64), String>),
+}
+
+#[derive(Default)]
+struct Live {
+    start: usize,
+    fest: String,
+    frisch: String,
+    beschaeftigt: bool,
+    letzte: Option<Instant>,
+    stumm_geprueft: bool,
+}
+
+pub struct App {
+    pub m: Modell,
+    tx: Sender<Nachricht>,
+    rx: Receiver<Nachricht>,
+    erkenner: Option<Erkenner>,
+    lauf: u64,
+    abbruch: Option<Abbruch>,
+    aufnahme: Option<Aufnahme>,
+    take: u64,
+    ptt_take: bool,
+    live: Live,
+    spark: Vec<f32>,
+    ptt: Ptt,
+    tasten: Option<(Tasten, dictaflow_domain::einstellungen::Taste)>,
+    tasten_tx: Sender<Ereignis>,
+    tasten_rx: Receiver<Ereignis>,
+    befehle: Receiver<String>,
+    start: Instant,
+    hinweis_bis: Option<Instant>,
+    startet_seit: Option<Instant>,
+    letzte_pruefung: Instant,
+    letzter_waechter: Instant,
+    letzte_aufraeumung: Instant,
+    ctx: egui::Context,
+    thema: Thema,
+    bild_angefordert: bool,
+    datei_erledigt: bool,
+    welle_zuletzt: Option<Instant>,
+    welle_glatt: f32,
+    anzeige: Option<system::Anzeige>,
+    anzeige_versucht: bool,
+    lauscher: Option<(
+        system::Lauscher,
+        Receiver<Option<dictaflow_domain::einstellungen::Taste>>,
+    )>,
+    probe_schritt: usize,
+    leiste: Option<system::Leiste>,
+    beenden_angefordert: bool,
+    leiste_aufnahme: bool,
+}
+
+impl App {
+    pub fn neu(ctx: &egui::Context, plattform: Plattform) -> Self {
+        dictaflow_oberflaeche::einrichten(ctx);
+        let einstellungen = speicher::einstellungen_laden();
+        let verlauf = speicher::verlauf_laden();
+        let mut m = Modell::neu(plattform, MOTOR, einstellungen, verlauf);
+        let (tx, rx) = channel();
+        let (tasten_tx, tasten_rx) = channel();
+        let (befehl_tx, befehle) = channel();
+        let c = ctx.clone();
+        dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint()));
+        m.ptt_freigabe = system::freigabe();
+        let mut app = Self {
+            m,
+            tx,
+            rx,
+            erkenner: None,
+            lauf: 0,
+            abbruch: None,
+            aufnahme: None,
+            take: 0,
+            ptt_take: false,
+            live: Live::default(),
+            spark: Vec::new(),
+            ptt: Ptt::default(),
+            tasten: None,
+            tasten_tx,
+            tasten_rx,
+            befehle,
+            start: Instant::now(),
+            hinweis_bis: None,
+            startet_seit: None,
+            letzte_pruefung: Instant::now(),
+            letzter_waechter: Instant::now(),
+            letzte_aufraeumung: Instant::now(),
+            ctx: ctx.clone(),
+            thema: Thema::Hell,
+            bild_angefordert: false,
+            datei_erledigt: false,
+            welle_zuletzt: None,
+            welle_glatt: 0.0,
+            anzeige: None,
+            anzeige_versucht: false,
+            lauscher: None,
+            probe_schritt: 0,
+            leiste: None,
+            beenden_angefordert: false,
+            leiste_aufnahme: false,
+        };
+        app.leiste = system::Leiste::neu(app.wecker());
+        app.m.leiste = app.leiste.is_some();
+        app.m.beim_anmelden = system::beim_anmelden();
+        app.geraete_lesen();
+        app.installiert_lesen();
+        app.motor_starten();
+        app.tasten_pruefen();
+        protokoll!("start: {} {:?}", env!("CARGO_PKG_VERSION"), MOTOR);
+        app.aufraeumen();
+        app
+    }
+
+    fn wecker(&self) -> Arc<dyn Fn() + Send + Sync> {
+        let c = self.ctx.clone();
+        Arc::new(move || c.request_repaint())
+    }
+
+    // MARK: Einstellungen und Geräte
+
+    fn sichern(&self) {
+        speicher::einstellungen_sichern(&self.m.einstellungen);
+    }
+
+    fn geraete_lesen(&mut self) {
+        self.m.geraete = dictaflow_kern::aufnahme::geraete();
+        self.m.standardgeraet = dictaflow_kern::aufnahme::standardgeraet();
+    }
+
+    fn installiert_lesen(&mut self) {
+        self.m.installiert = katalog::alle(MOTOR)
+            .iter()
+            .filter(|k| laden::vollstaendig(k, &pfade::modell(k.ordner)))
+            .map(|k| k.id)
+            .collect();
+    }
+
+    fn hinweis(&mut self, text: &str) {
+        self.m.hinweis = Some(text.into());
+        self.hinweis_bis = Some(Instant::now() + Duration::from_millis(2200));
+    }
+
+    fn problem(&mut self, text: impl Into<String>, aktion: Option<ProblemAktion>) {
+        let text = text.into();
+        protokoll!("problem: {text}");
+        self.m.problem = Some(Problem { text, aktion });
+    }
+
+    // MARK: Modell
+
+    /// Startet das gewählte Modell, wenn es da ist (prüft eine ältere
+    /// Installation einmal nach). Ein neuer Lauf macht alte Ergebnisse ungültig.
+    fn motor_starten(&mut self) {
+        let k = self.m.modell();
+        self.erkenner = None;
+        if !self.m.ist_installiert(k) {
+            self.m.status = MotorStatus::Fehlt;
+            return;
+        }
+        self.lauf += 1;
+        let lauf = self.lauf;
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        let ordner = pfade::modell(k.ordner);
+        let sprache = self.m.einstellungen.sprache.clone();
+        self.m.status = MotorStatus::Startet {
+            stufe: String::new(),
+            seit_s: 0,
+        };
+        self.startet_seit = Some(Instant::now());
+        std::thread::Builder::new()
+            .name("modell-start".into())
+            .spawn(move || {
+                let melden = |text: &str| {
+                    let _ = tx.send(Nachricht::Stufe {
+                        lauf,
+                        text: text.into(),
+                    });
+                    wecken();
+                };
+                if !laden::geprueft(k, &ordner) {
+                    melden("Prüfsummen werden kontrolliert");
+                    if let Err(f) = laden::nachpruefen(k, &ordner) {
+                        let _ = tx.send(Nachricht::Gestartet {
+                            lauf,
+                            ergebnis: Err(f.to_string()),
+                        });
+                        wecken();
+                        return;
+                    }
+                }
+                let t = Instant::now();
+                let ergebnis = Erkenner::laden(k, &ordner, &sprache, &mut |stufe, wert| {
+                    let text = match wert {
+                        Some(w) => format!("{stufe} · {} %", (w * 100.0) as u32),
+                        None => stufe.to_string(),
+                    };
+                    melden(&text);
+                })
+                .map_err(|f| f.to_string());
+                protokoll!(
+                    "modell: {} gestartet in {:.1} s ({})",
+                    k.id,
+                    t.elapsed().as_secs_f32(),
+                    ergebnis.is_ok()
+                );
+                let _ = tx.send(Nachricht::Gestartet { lauf, ergebnis });
+                wecken();
+            })
+            .ok();
+    }
+
+    fn modell_waehlen(&mut self, id: &'static str) {
+        if !self.m.darf_wechseln() || self.m.einstellungen.modell == id {
+            if self.m.einstellungen.modell == id
+                && self.m.ist_installiert(self.m.modell())
+                && !self.m.bereit()
+            {
+                self.motor_starten();
+            }
+            return;
+        }
+        self.m.einstellungen.modell = id.into();
+        self.sichern();
+        self.motor_starten();
+    }
+
+    fn modell_laden(&mut self) {
+        let k: &'static KModell = self.m.modell();
+        if self.m.laedt.is_some() {
+            return;
+        }
+        let abbruch = Abbruch::default();
+        self.abbruch = Some(abbruch.clone());
+        self.m.laedt = Some(k.id);
+        self.m.status = MotorStatus::Download {
+            anteil: 0.0,
+            text: "Verbinde …".into(),
+        };
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        let ordner = pfade::modell(k.ordner);
+        std::thread::Builder::new()
+            .name("download".into())
+            .spawn(move || {
+                let start = Instant::now();
+                let mut zuletzt = Instant::now() - Duration::from_secs(1);
+                let ergebnis = laden::laden(k, &ordner, &abbruch, &mut |f| {
+                    if zuletzt.elapsed() < Duration::from_millis(120) && f.fertig < f.gesamt {
+                        return;
+                    }
+                    zuletzt = Instant::now();
+                    let rate = f.fertig as f64 / start.elapsed().as_secs_f64().max(0.1) / 1e6;
+                    let text = if f.datei == "Prüfsummen" {
+                        "Prüfsummen werden kontrolliert".to_string()
+                    } else {
+                        format!(
+                            "{} von {} MB · {:.0} MB/s",
+                            f.fertig / 1_000_000,
+                            f.gesamt / 1_000_000,
+                            rate
+                        )
+                    };
+                    let _ = tx.send(Nachricht::Fortschritt {
+                        id: k.id,
+                        anteil: f.anteil(),
+                        text,
+                    });
+                    wecken();
+                })
+                .map_err(|f| f.to_string());
+                let _ = tx.send(Nachricht::Geladen { id: k.id, ergebnis });
+                wecken();
+            })
+            .ok();
+    }
+
+    // MARK: Aufnahme
+
+    fn umschalten(&mut self, ptt: bool) {
+        if self.aufnahme.is_some() {
+            self.beenden();
+        } else {
+            self.starten(ptt);
+        }
+    }
+
+    fn starten(&mut self, ptt: bool) {
+        if !self.m.bereit() || self.m.erkennt || self.aufnahme.is_some() {
+            if !self.m.bereit() && !ptt {
+                self.hinweis("Das Modell ist noch nicht bereit.");
+            }
+            return;
+        }
+        match Aufnahme::starten(self.m.einstellungen.mikrofon.as_deref()) {
+            Ok(a) => {
+                self.take += 1;
+                self.aufnahme = Some(a);
+                self.ptt_take = ptt;
+                self.live = Live::default();
+                self.spark.clear();
+                self.welle_zuletzt = None;
+                self.welle_glatt = 0.0;
+                self.m.bildschirm_aufnahme = true;
+                self.m.ptt_gehalten = ptt;
+                self.m.live = true;
+                self.m.transkript.clear();
+                self.m.bearbeiten = false;
+                self.m.statistik = None;
+                self.m.aktueller_eintrag = None;
+                self.m.sekunden = 0.0;
+                self.m.problem = None;
+                self.m.offen = Offen::Nichts;
+                if self.m.einstellungen.ton {
+                    system::ton(true);
+                }
+            }
+            Err(f) => {
+                self.problem(f.to_string(), Some(ProblemAktion::MikrofonEinstellungen));
+                self.ptt.zuruecksetzen();
+            }
+        }
+    }
+
+    fn verwerfen(&mut self, still: bool) {
+        if let Some(a) = self.aufnahme.take() {
+            drop(a.beenden());
+        }
+        self.take += 1;
+        self.m.bildschirm_aufnahme = false;
+        self.m.ptt_gehalten = false;
+        self.m.live = false;
+        self.m.transkript.clear();
+        self.m.sekunden = 0.0;
+        if !still {
+            self.hinweis("Aufnahme verworfen");
+        }
+    }
+
+    fn beenden(&mut self) {
+        let Some(a) = self.aufnahme.take() else {
+            return;
+        };
+        let t = Instant::now();
+        let proben = a.beenden();
+        let ms = t.elapsed().as_millis();
+        if ms > 30 {
+            protokoll!("langsam: {ms} ms beim Beenden des Audiostroms");
+        }
+        let ptt = self.ptt_take;
+        self.m.bildschirm_aufnahme = false;
+        self.m.ptt_gehalten = false;
+        self.m.live = false;
+        if self.m.einstellungen.ton && proben.len() >= MINDESTPROBEN {
+            system::ton(false);
+        }
+        if proben.len() < MINDESTPROBEN {
+            self.take += 1;
+            self.m.transkript.clear();
+            if !ptt {
+                self.hinweis("Aufnahme zu kurz");
+            }
+            return;
+        }
+        let Some(e) = self.erkenner.clone() else {
+            return;
+        };
+        self.m.erkennt = true;
+        self.m.transkript.clear();
+        let take = self.take;
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        let sekunden = proben.len() as f64 / TARGET_RATE as f64;
+        let behalten = self.m.einstellungen.aufnahmen_behalten;
+        let spark = verdichten(&self.spark, 12);
+        std::thread::Builder::new()
+            .name("erkennen".into())
+            .spawn(move || {
+                let t = Instant::now();
+                let ergebnis = e.erkennen(&proben).map_err(|f| f.to_string());
+                let ms = t.elapsed().as_secs_f64() * 1000.0;
+                let _ = tx.send(Nachricht::Erkannt {
+                    take,
+                    ergebnis,
+                    sekunden,
+                    ms,
+                    ptt,
+                    spark,
+                });
+                wecken();
+                if behalten {
+                    aufnahme_sichern(&proben);
+                }
+            })
+            .ok();
+    }
+
+    /// Pegel, Uhr, Unterbrechungen und das Live-Transkript, jedes Bild.
+    fn aufnahme_takt(&mut self) {
+        let Some(a) = &self.aufnahme else { return };
+        if let Some(f) = a.fehler() {
+            self.verwerfen(true);
+            self.problem(f, Some(ProblemAktion::MikrofonEinstellungen));
+            return;
+        }
+        let Some(a) = &self.aufnahme else { return };
+        let pegel = a.pegel();
+        let sekunden = a.sekunden();
+        let unterbrechung = a.unterbrechung();
+        let anzahl = a.anzahl();
+        // Die Welle läuft im Takt des Audios, nicht der Bildrate: ein Balken je
+        // 43 ms (wie ein Audiopuffer der Swift-Fassung), sonst rast sie auf
+        // 120-Hz-Bildschirmen. Schnell hoch, langsam runter — wie ein Pegelmesser.
+        let schritt = Duration::from_millis(43);
+        let jetzt = Instant::now();
+        let faellig_seit = self.welle_zuletzt.get_or_insert(jetzt);
+        if jetzt.duration_since(*faellig_seit) >= schritt {
+            *faellig_seit += schritt;
+            if jetzt.duration_since(*faellig_seit) > schritt * 4 {
+                *faellig_seit = jetzt; // nach einer Pause nicht nachholen
+            }
+            let alt = self.welle_glatt;
+            self.welle_glatt = if pegel > alt {
+                alt + (pegel - alt) * 0.45
+            } else {
+                alt + (pegel - alt) * 0.16
+            };
+            self.m.pegel_schieben(self.welle_glatt);
+            self.spark.push(self.welle_glatt);
+        }
+        self.m.sekunden = sekunden;
+        // macOS liefert ohne Mikrofonfreigabe reine Nullen statt eines Fehlers.
+        // Einmal je Aufnahme prüfen: die ganze Aufnahme zu durchsuchen kostet.
+        let pruefen = sekunden > 1.5 && !self.live.stumm_geprueft;
+        if pruefen {
+            self.live.stumm_geprueft = true;
+        }
+        if pruefen && a.stumm() {
+            self.verwerfen(true);
+            let text = if self.m.plattform == Plattform::Mac {
+                "Vom Mikrofon kommt nichts an. Erlaube DictaFlow in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon."
+            } else {
+                "Vom Mikrofon kommt nichts an. Ist es stummgeschaltet oder ein anderes Eingabegerät gewählt?"
+            };
+            self.problem(text, Some(ProblemAktion::MikrofonEinstellungen));
+            return;
+        }
+        if let Some(u) = unterbrechung {
+            // Was bis hierhin gesagt wurde, wird übernommen.
+            self.beenden();
+            self.problem(
+                u.text(),
+                (u == Unterbrechung::GeraetWeg).then_some(ProblemAktion::MikrofonEinstellungen),
+            );
+            return;
+        }
+        let faellig = self
+            .live
+            .letzte
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+        if self.live.beschaeftigt || !faellig || anzahl < self.live.start + 8_000 {
+            return;
+        }
+        let Some(e) = self.erkenner.clone() else {
+            return;
+        };
+        let stueck = a.stueck(self.live.start);
+        let ende = self.live.start + stueck.len();
+        self.live.beschaeftigt = true;
+        self.live.letzte = Some(Instant::now());
+        let take = self.take;
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        std::thread::Builder::new()
+            .name("live".into())
+            .spawn(move || {
+                let t = Instant::now();
+                let text = e.erkennen(&stueck).unwrap_or_default();
+                protokoll!(
+                    "live: {:.1} s Audio in {} ms",
+                    stueck.len() as f64 / TARGET_RATE as f64,
+                    t.elapsed().as_millis()
+                );
+                let _ = tx.send(Nachricht::Live { take, text, ende });
+                wecken();
+            })
+            .ok();
+    }
+
+    // MARK: Nachrichten
+
+    fn nachricht(&mut self, n: Nachricht) {
+        match n {
+            Nachricht::Fortschritt { id, anteil, text } => {
+                if self.m.laedt == Some(id) && self.m.modell().id == id {
+                    self.m.status = MotorStatus::Download { anteil, text };
+                }
+            }
+            Nachricht::Geladen { id, ergebnis } => {
+                self.m.laedt = None;
+                self.abbruch = None;
+                self.installiert_lesen();
+                match ergebnis {
+                    Ok(()) if self.m.modell().id == id => self.motor_starten(),
+                    Ok(()) => {
+                        self.m.status = if self.m.bereit() {
+                            MotorStatus::Bereit
+                        } else {
+                            MotorStatus::Fehlt
+                        }
+                    }
+                    Err(f) if f.contains("abgebrochen") => {
+                        if self.m.modell().id == id {
+                            self.m.status = MotorStatus::Fehlt;
+                        }
+                    }
+                    Err(f) => {
+                        if self.m.modell().id == id {
+                            self.m.status = MotorStatus::LadenFehler(f);
+                        }
+                    }
+                }
+            }
+            Nachricht::Stufe { lauf, text } => {
+                if lauf == self.lauf {
+                    if let MotorStatus::Startet { stufe, .. } = &mut self.m.status {
+                        *stufe = text;
+                    }
+                }
+            }
+            Nachricht::Gestartet { lauf, ergebnis } => {
+                if lauf != self.lauf {
+                    return;
+                }
+                self.startet_seit = None;
+                match ergebnis {
+                    Ok(e) => {
+                        self.erkenner = Some(e);
+                        self.m.status = MotorStatus::Bereit;
+                    }
+                    Err(f) => self.m.status = MotorStatus::StartFehler(f),
+                }
+            }
+            Nachricht::Live { take, text, ende } => {
+                if take != self.take || self.aufnahme.is_none() {
+                    return;
+                }
+                self.live.beschaeftigt = false;
+                self.live.frisch = text;
+                let ganz = text::verbinden(&self.live.fest, &self.live.frisch);
+                if ende - self.live.start >= ABSCHNITT_S * TARGET_RATE as usize {
+                    self.live.fest = ganz.clone();
+                    self.live.frisch.clear();
+                    self.live.start = ende;
+                }
+                self.m.transkript = ganz;
+            }
+            Nachricht::Erkannt {
+                take,
+                ergebnis,
+                sekunden,
+                ms,
+                ptt,
+                spark,
+            } => {
+                protokoll!(
+                    "erkannt: {:.1} s Audio in {:.0} ms ({})",
+                    sekunden,
+                    ms,
+                    if take == self.take {
+                        "aktuell"
+                    } else {
+                        "veraltet"
+                    }
+                );
+                if take != self.take {
+                    return;
+                }
+                self.m.erkennt = false;
+                self.ptt_take = false;
+                match ergebnis {
+                    Ok(t) if t.trim().is_empty() => {
+                        if !ptt {
+                            self.hinweis("Nichts erkannt");
+                        }
+                    }
+                    Ok(t) => {
+                        let faktor = sekunden * 1000.0 / ms.max(1.0);
+                        self.m.statistik = Some(Statistik {
+                            audio_s: sekunden,
+                            dekodier_ms: ms,
+                            faktor,
+                        });
+                        self.m.transkript = t.clone();
+                        let jetzt = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs_f64())
+                            .unwrap_or(0.0);
+                        let id = speicher::neue_id();
+                        self.m.verlauf.hinzufuegen(Eintrag {
+                            id: id.clone(),
+                            text: t.clone(),
+                            seconds: sekunden,
+                            factor: faktor,
+                            date: jetzt - APPLE_EPOCHE,
+                            spark,
+                        });
+                        self.m.aktueller_eintrag = Some(id);
+                        speicher::verlauf_sichern(&self.m.verlauf);
+                        if ptt {
+                            self.zustellen(t);
+                        }
+                    }
+                    Err(f) => self.problem(f, None),
+                }
+            }
+            Nachricht::Zugestellt(z) => match z {
+                Zustellung::Eingefuegt | Zustellung::Getippt => {}
+                Zustellung::Zwischenablage => {
+                    self.hinweis("In der Zwischenablage — zum Einfügen Strg+V")
+                }
+                Zustellung::Fehler(f) => self.problem(f, Some(ProblemAktion::Bedienungshilfen)),
+            },
+            Nachricht::Datei(ergebnis) => {
+                self.m.erkennt = false;
+                match ergebnis {
+                    Ok((t, sekunden, ms)) if !t.is_empty() => {
+                        self.m.statistik = Some(Statistik {
+                            audio_s: sekunden,
+                            dekodier_ms: ms,
+                            faktor: sekunden * 1000.0 / ms.max(1.0),
+                        });
+                        self.m.transkript = t;
+                        self.m.sekunden = sekunden;
+                        self.m.aktueller_eintrag = None;
+                    }
+                    Ok(_) => self.hinweis("In der Datei wurde nichts erkannt"),
+                    Err(f) => self.problem(f, None),
+                }
+            }
+        }
+    }
+
+    fn zustellen(&mut self, text: String) {
+        let art = self.m.einstellungen.einfuegen;
+        let enter = self.m.einstellungen.enter_danach;
+        let ziel = self.m.einstellungen.ziel_app.clone();
+        let zurueck = self.m.einstellungen.fokus_zurueck;
+        if !system::freigabe() && self.m.plattform == Plattform::Mac {
+            system::kopieren(&text);
+            self.problem(
+                "macOS hat DictaFlow die Bedienungshilfen nicht erlaubt — der Text liegt in der Zwischenablage.",
+                Some(ProblemAktion::Bedienungshilfen),
+            );
+            return;
+        }
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        std::thread::Builder::new()
+            .name("einfuegen".into())
+            .spawn(move || {
+                let z = system::zustellen(&text, art, enter, ziel.as_deref(), zurueck);
+                let _ = tx.send(Nachricht::Zugestellt(z));
+                wecken();
+            })
+            .ok();
+    }
+
+    fn datei_transkribieren(&mut self, pfad: std::path::PathBuf) {
+        let Some(e) = self.erkenner.clone() else {
+            self.hinweis("Das Modell ist noch nicht bereit.");
+            return;
+        };
+        if self.m.beschaeftigt() {
+            return;
+        }
+        self.take += 1;
+        self.m.erkennt = true;
+        self.m.transkript.clear();
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        std::thread::Builder::new()
+            .name("datei".into())
+            .spawn(move || {
+                let ergebnis = dictaflow_kern::dateien::decode_audio_file(&pfad)
+                    .map_err(|f| format!("{f:#}"))
+                    .and_then(|d| {
+                        let t = Instant::now();
+                        let text = e.erkennen(&d.samples).map_err(|f| f.to_string())?;
+                        Ok((
+                            text,
+                            d.samples.len() as f64 / TARGET_RATE as f64,
+                            t.elapsed().as_secs_f64() * 1000.0,
+                        ))
+                    });
+                let _ = tx.send(Nachricht::Datei(ergebnis));
+                wecken();
+            })
+            .ok();
+    }
+
+    // MARK: Push-to-Talk
+
+    fn tasten_pruefen(&mut self) {
+        let e = &self.m.einstellungen;
+        let soll = e.ptt_an;
+        let taste = e.ptt_taste;
+        match (&self.tasten, soll) {
+            (Some((_, t)), true) if *t == taste => {}
+            (_, true) => {
+                self.tasten = None;
+                let wecken = self.wecker();
+                self.tasten =
+                    Tasten::starten(taste, self.tasten_tx.clone(), wecken).map(|t| (t, taste));
+            }
+            (Some(_), false) => {
+                self.tasten = None;
+                self.ptt.zuruecksetzen();
+            }
+            (None, false) => {}
+        }
+    }
+
+    fn ptt_befehl(&mut self, b: Befehl) {
+        match b {
+            Befehl::Starten => self.starten(true),
+            Befehl::Beenden => {
+                if self.ptt_take {
+                    self.beenden();
+                }
+            }
+            Befehl::Verwerfen(grund) => {
+                if self.ptt_take && self.aufnahme.is_some() {
+                    self.verwerfen(grund != PttAbbruch::Escape);
+                }
+            }
+        }
+    }
+
+    // MARK: Aufräumen
+
+    /// Entfernt alte WAVs und Verlaufseinträge nach den Einstellungen; nicht
+    /// während einer Aufnahme. Sichert den Verlauf, wenn er sich geändert hat.
+    fn aufraeumen(&mut self) {
+        if self.aufnahme.is_some() {
+            return;
+        }
+        let jetzt = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs_f64())
+            .unwrap_or(0.0);
+        let wavs = self
+            .m
+            .einstellungen
+            .aufnahmen_behalten_tage
+            .map(aufraeumen::alte_aufnahmen)
+            .unwrap_or(0);
+        let verlauf = self
+            .m
+            .einstellungen
+            .verlauf_behalten_tage
+            .map(|t| self.m.verlauf.veraltete_entfernen(jetzt, t))
+            .unwrap_or(0);
+        if verlauf > 0 {
+            if let Some(id) = self.m.aktueller_eintrag.as_deref() {
+                if self.m.verlauf.finden(id).is_none() {
+                    self.m.aktueller_eintrag = None;
+                }
+            }
+            speicher::verlauf_sichern(&self.m.verlauf);
+        }
+        if wavs > 0 || verlauf > 0 {
+            protokoll!("aufräumen: {wavs} Aufnahmen, {verlauf} Verlaufseinträge entfernt");
+        }
+    }
+
+    // MARK: Aktionen
+
+    fn aktion(&mut self, a: Aktion, ctx: &egui::Context) {
+        let t = Instant::now();
+        let name = format!("{a:?}");
+        self.aktion_ausfuehren(a, ctx);
+        let ms = t.elapsed().as_millis();
+        if ms > 30 {
+            protokoll!(
+                "langsam: {} ms in {}",
+                ms,
+                name.chars().take(60).collect::<String>()
+            );
+        }
+    }
+
+    fn aktion_ausfuehren(&mut self, a: Aktion, ctx: &egui::Context) {
+        match a {
+            Aktion::AufnahmeUmschalten => self.umschalten(false),
+            Aktion::AufnahmeVerwerfen => self.verwerfen(false),
+            Aktion::ModellWaehlen(id) => self.modell_waehlen(id),
+            Aktion::ModellLaden => self.modell_laden(),
+            Aktion::DownloadAbbrechen => {
+                if let Some(a) = &self.abbruch {
+                    a.abbrechen();
+                }
+            }
+            Aktion::ModellLoeschen(id) => {
+                if let Some(k) = katalog::finden(MOTOR, id) {
+                    if self.m.modell().id == id {
+                        return; // das aktive Modell wird nicht gelöscht
+                    }
+                    if let Err(f) = laden::entfernen(&pfade::modell(k.ordner)) {
+                        self.problem(f.to_string(), None);
+                    }
+                    self.installiert_lesen();
+                }
+            }
+            Aktion::MotorNeuStarten => self.motor_starten(),
+            Aktion::ModellNeuLaden => {
+                let k = self.m.modell();
+                let _ = laden::entfernen(&pfade::modell(k.ordner));
+                self.installiert_lesen();
+                self.m.status = MotorStatus::Fehlt;
+                self.modell_laden();
+            }
+            Aktion::Kopieren => {
+                if system::kopieren(&self.m.transkript) {
+                    self.hinweis("In die Zwischenablage kopiert");
+                }
+            }
+            Aktion::Sichern => {
+                if let Some(pfad) = rfd::FileDialog::new()
+                    .set_file_name("Transkript.txt")
+                    .save_file()
+                {
+                    match std::fs::write(&pfad, &self.m.transkript) {
+                        Ok(()) => self.hinweis("Gesichert"),
+                        Err(f) => self.problem(format!("Sichern fehlgeschlagen: {f}"), None),
+                    }
+                }
+            }
+            Aktion::BearbeitenUmschalten => {
+                self.m.bearbeiten = !self.m.bearbeiten;
+                if !self.m.bearbeiten {
+                    if let Some(id) = self.m.aktueller_eintrag.clone() {
+                        if self.m.verlauf.text_setzen(&id, &self.m.transkript) {
+                            speicher::verlauf_sichern(&self.m.verlauf);
+                        }
+                    }
+                }
+            }
+            Aktion::TranskriptGeaendert(t) => self.m.transkript = t,
+            Aktion::VerlaufWaehlen(id) => {
+                if let Some(e) = self.m.verlauf.finden(&id).cloned() {
+                    self.m.transkript = e.text;
+                    self.m.statistik = Some(Statistik {
+                        audio_s: e.seconds,
+                        dekodier_ms: 0.0,
+                        faktor: e.factor,
+                    });
+                    self.m.sekunden = e.seconds;
+                    self.m.aktueller_eintrag = Some(id);
+                    self.m.bearbeiten = false;
+                }
+            }
+            Aktion::VerlaufKopieren(id) => {
+                if let Some(e) = self.m.verlauf.finden(&id) {
+                    if system::kopieren(&e.text) {
+                        self.hinweis("In die Zwischenablage kopiert");
+                    }
+                }
+            }
+            Aktion::VerlaufLoeschen(id) => {
+                if self.m.verlauf.entfernen(&id) {
+                    if self.m.aktueller_eintrag.as_deref() == Some(id.as_str()) {
+                        self.m.aktueller_eintrag = None;
+                    }
+                    speicher::verlauf_sichern(&self.m.verlauf);
+                }
+            }
+            Aktion::VerlaufLeeren => {
+                self.m.verlauf.eintraege.clear();
+                self.m.aktueller_eintrag = None;
+                speicher::verlauf_sichern(&self.m.verlauf);
+            }
+            Aktion::AufnahmenZeigen => {
+                let _ = std::fs::create_dir_all(pfade::aufnahmen());
+                system::oeffnen(&pfade::aufnahmen());
+            }
+            Aktion::AufnahmenLoeschen => {
+                let _ = std::fs::remove_dir_all(pfade::aufnahmen());
+                self.m.aufnahmen_groesse = groesse_text(&pfade::aufnahmen());
+            }
+            Aktion::ModellordnerZeigen => {
+                let _ = std::fs::create_dir_all(pfade::modelle());
+                system::oeffnen(&pfade::modelle());
+            }
+            Aktion::ProtokollOeffnen => system::oeffnen(&pfade::protokoll()),
+            Aktion::Oeffnen(o) => {
+                if matches!(o, Offen::Einstellungen(_) | Offen::PttSchnell) {
+                    self.m.laufende_apps = system::laufende_apps();
+                    self.m.beim_anmelden = system::beim_anmelden();
+                }
+                if matches!(o, Offen::Einstellungen(_)) {
+                    self.geraete_lesen();
+                    self.m.aufnahmen_groesse = groesse_text(&pfade::aufnahmen());
+                    self.m.ptt_freigabe = system::freigabe();
+                }
+                if o == Offen::Mikrofon {
+                    self.geraete_lesen();
+                }
+                self.m.offen = o;
+            }
+            Aktion::Schliessen => {
+                // Bestätigungen kehren in die Einstellungen zurück, wenn sie von dort kamen.
+                self.m.offen = Offen::Nichts;
+            }
+            Aktion::Sprache(s) => {
+                self.m.einstellungen.sprache = s;
+                self.sichern();
+                // Canary, Whisper und Cohere bekommen die Sprache beim Laden.
+                let k = self.m.modell();
+                let geladen = self.erkenner.as_ref().map(|e| e.sprache());
+                if k.sprache_vorgeben
+                    && geladen.is_some_and(|g| g != k.sprache_fuer(&self.m.einstellungen.sprache))
+                    && !self.m.beschaeftigt()
+                {
+                    self.motor_starten();
+                }
+            }
+            Aktion::Mikrofon(g) => {
+                if !self.m.beschaeftigt() {
+                    self.m.einstellungen.mikrofon = g;
+                    self.sichern();
+                }
+            }
+            Aktion::PttAn(an) => {
+                self.m.einstellungen.ptt_an = an;
+                self.sichern();
+                if an && !system::freigabe() && self.m.plattform == Plattform::Mac {
+                    system::freigabe_anfragen();
+                }
+                self.tasten_pruefen();
+            }
+            Aktion::PttTaste(t) => {
+                self.m.einstellungen.ptt_taste = t;
+                self.sichern();
+                self.tasten_pruefen();
+            }
+            Aktion::ZielApp(z) => {
+                let e = &mut self.m.einstellungen;
+                match z {
+                    Some((name, id)) => {
+                        e.ziel_name = Some(name);
+                        e.ziel_app = Some(id);
+                    }
+                    None => {
+                        e.ziel_name = None;
+                        e.ziel_app = None;
+                    }
+                }
+                self.sichern();
+            }
+            Aktion::FokusZurueck(an) => {
+                self.m.einstellungen.fokus_zurueck = an;
+                self.sichern();
+            }
+            Aktion::Ton(an) => {
+                self.m.einstellungen.ton = an;
+                self.sichern();
+            }
+            Aktion::BeimAnmelden(an) => match system::beim_anmelden_setzen(an) {
+                Ok(()) => self.m.beim_anmelden = system::beim_anmelden(),
+                Err(f) => self.problem(format!("Anmeldeobjekt ließ sich nicht ändern: {f}"), None),
+            },
+            Aktion::TasteAufnehmen(an) => {
+                self.lauscher = None;
+                self.m.taste_aufnehmen = false;
+                if an {
+                    // Während der Aufnahme darf die alte Taste nichts auslösen.
+                    self.tasten = None;
+                    let (tx, rx) = channel();
+                    self.lauscher = system::Lauscher::starten(tx, self.wecker()).map(|l| (l, rx));
+                    self.m.taste_aufnehmen = self.lauscher.is_some();
+                } else {
+                    self.tasten_pruefen();
+                }
+            }
+            Aktion::EinfuegenArt(e) => {
+                self.m.einstellungen.einfuegen = e;
+                self.sichern();
+            }
+            Aktion::EnterDanach(an) => {
+                self.m.einstellungen.enter_danach = an;
+                self.sichern();
+            }
+            Aktion::AufnahmenBehalten(an) => {
+                self.m.einstellungen.aufnahmen_behalten = an;
+                self.sichern();
+            }
+            Aktion::AufnahmenBehaltenTage(t) => {
+                self.m.einstellungen.aufnahmen_behalten_tage = t;
+                self.sichern();
+            }
+            Aktion::VerlaufBehaltenTage(t) => {
+                self.m.einstellungen.verlauf_behalten_tage = t;
+                self.sichern();
+            }
+            Aktion::AnzeigeBeimDiktieren(an) => {
+                self.m.einstellungen.anzeige_beim_diktieren = an;
+                self.sichern();
+            }
+            Aktion::Thema(t) => {
+                self.m.einstellungen.thema = t;
+                self.sichern();
+            }
+            Aktion::ProblemWeg => self.m.problem = None,
+            Aktion::ProblemLoesen(p) => {
+                self.m.problem = None;
+                match p {
+                    ProblemAktion::MikrofonEinstellungen => system::mikrofon_einstellungen(),
+                    ProblemAktion::Bedienungshilfen => system::freigabe_anfragen(),
+                    ProblemAktion::ErneutStarten => self.motor_starten(),
+                    ProblemAktion::NeuLaden => self.modell_laden(),
+                }
+            }
+            Aktion::FreigabeAnfragen => system::freigabe_anfragen(),
+            Aktion::NeuStarten => system::neu_starten(),
+            Aktion::DateiTranskribieren(p) => self.datei_transkribieren(p),
+            Aktion::DateiWaehlen => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .add_filter("Audio", &["wav", "flac", "mp3", "m4a", "ogg", "aac"])
+                    .pick_file()
+                {
+                    self.datei_transkribieren(p);
+                }
+            }
+            Aktion::TestEinfuegen => {
+                self.m.offen = Offen::Nichts;
+                let tx = self.tx.clone();
+                let wecken = self.wecker();
+                let art = self.m.einstellungen.einfuegen;
+                let ziel = self.m.einstellungen.ziel_app.clone();
+                let zurueck = self.m.einstellungen.fokus_zurueck;
+                std::thread::spawn(move || {
+                    // Zeit, um in die Ziel-App zu wechseln.
+                    std::thread::sleep(Duration::from_secs(3));
+                    let z =
+                        system::zustellen("DictaFlow Test ✓", art, false, ziel.as_deref(), zurueck);
+                    let _ = tx.send(Nachricht::Zugestellt(z));
+                    wecken();
+                });
+                self.hinweis("In 3 Sekunden — jetzt in die Ziel-App klicken");
+            }
+            Aktion::Fenster(b) => ctx.send_viewport_cmd(match b {
+                FensterBefehl::Ziehen => egui::ViewportCommand::StartDrag,
+                FensterBefehl::Minimieren => egui::ViewportCommand::Minimized(true),
+                FensterBefehl::Maximieren => {
+                    let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+                    egui::ViewportCommand::Maximized(!max)
+                }
+                FensterBefehl::Schliessen => egui::ViewportCommand::Close,
+            }),
+        }
+    }
+
+    // MARK: Takt
+
+    fn tastatur(&mut self, ctx: &egui::Context) {
+        let schreibt = ctx.egui_wants_keyboard_input();
+        let (leer, r, esc, kopieren, sichern, oeffnen) = ctx.input(|i| {
+            let m = i.modifiers.command;
+            (
+                i.key_pressed(egui::Key::Space) && !i.modifiers.any(),
+                i.key_pressed(egui::Key::R) && m,
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::C) && m && i.modifiers.shift,
+                i.key_pressed(egui::Key::S) && m,
+                i.key_pressed(egui::Key::O) && m,
+            )
+        });
+        let frei = self.m.offen == Offen::Nichts && !self.m.bearbeiten && !self.m.taste_aufnehmen;
+        if ((leer && frei && !schreibt) || r) && !self.m.ptt_gehalten {
+            self.umschalten(false);
+        }
+        if esc && self.aufnahme.is_some() && !self.ptt_take {
+            self.verwerfen(false);
+        }
+        if kopieren && !self.m.transkript.is_empty() {
+            self.aktion(Aktion::Kopieren, ctx);
+        }
+        if sichern && !self.m.transkript.is_empty() {
+            self.aktion(Aktion::Sichern, ctx);
+        }
+        if oeffnen {
+            self.aktion(Aktion::DateiWaehlen, ctx);
+        }
+    }
+
+    pub fn takt(&mut self, ctx: &egui::Context) {
+        let t_takt = Instant::now();
+        self.takt_innen(ctx);
+        let ms = t_takt.elapsed().as_millis();
+        if ms > 30 {
+            protokoll!("langsam: {ms} ms im Takt");
+        }
+        self.probe(ctx);
+    }
+
+    /// Entwicklerhilfe: `DICTAFLOW_PROBE=1` spielt Aufnahme → Verlauf löschen →
+    /// Stopp nach und protokolliert langsame Schritte.
+    fn probe(&mut self, ctx: &egui::Context) {
+        if std::env::var_os("DICTAFLOW_PROBE").is_none()
+            || !self.m.bereit() && self.probe_schritt == 0
+        {
+            return;
+        }
+        let t = self.m.zeit;
+        let schritte: [(f64, &str); 4] = [
+            (2.0, "start"),
+            (3.5, "loeschen"),
+            (4.0, "loeschen"),
+            (6.0, "stopp"),
+        ];
+        if let Some((zeit, was)) = schritte.get(self.probe_schritt) {
+            if t >= *zeit {
+                self.probe_schritt += 1;
+                protokoll!("probe: {was}");
+                match *was {
+                    "start" => self.aktion(Aktion::AufnahmeUmschalten, ctx),
+                    "loeschen" => {
+                        if let Some(id) = self.m.verlauf.eintraege.last().map(|e| e.id.clone()) {
+                            self.aktion(Aktion::VerlaufLoeschen(id), ctx);
+                        }
+                    }
+                    _ => self.aktion(Aktion::AufnahmeUmschalten, ctx),
+                }
+            }
+        }
+        ctx.request_repaint_after(Duration::from_millis(50));
+    }
+
+    fn takt_innen(&mut self, ctx: &egui::Context) {
+        self.m.zeit = self.start.elapsed().as_secs_f64();
+        while let Ok(n) = self.rx.try_recv() {
+            self.nachricht(n);
+        }
+        while let Ok(e) = self.tasten_rx.try_recv() {
+            if let Some(b) = self.ptt.verarbeiten(e) {
+                self.ptt_befehl(b);
+            }
+        }
+        let gelauscht = self
+            .lauscher
+            .as_ref()
+            .and_then(|(_, rx)| rx.try_recv().ok());
+        if let Some(t) = gelauscht {
+            self.lauscher = None;
+            self.m.taste_aufnehmen = false;
+            match t {
+                // Linke und rechte Maustaste braucht man zum Klicken.
+                Some(dictaflow_domain::einstellungen::Taste::Maus(b)) if b < 2 => {}
+                Some(t) => {
+                    self.m.einstellungen.ptt_taste = t;
+                    self.sichern();
+                    self.hinweis(&format!(
+                        "Push-to-Talk: {}",
+                        t.titel_fuer(self.m.plattform.kennung())
+                    ));
+                }
+                None => {}
+            }
+            self.tasten_pruefen();
+        }
+        // Menüleiste: Befehle, Zustand der Aufnahme im Menü.
+        let leisten_befehle = self
+            .leiste
+            .as_ref()
+            .map(|l| l.befehle())
+            .unwrap_or_default();
+        for b in leisten_befehle {
+            match b {
+                system::LeistenBefehl::Umschalten => self.umschalten(false),
+                system::LeistenBefehl::Zeigen => self.fenster_zeigen(ctx),
+                system::LeistenBefehl::Beenden => {
+                    self.beenden_angefordert = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+        if let Some(l) = &self.leiste {
+            let laeuft = self.aufnahme.is_some();
+            if laeuft != self.leiste_aufnahme {
+                self.leiste_aufnahme = laeuft;
+                l.aufnahme_anzeigen(laeuft);
+            }
+        }
+        // Mit Menüleisten-Symbol versteckt Schließen das Fenster nur — Push-to-Talk
+        // bleibt aktiv. Ohne Symbol (z. B. Desktop ohne Infobereich) wird beendet.
+        if self.leiste.is_some()
+            && !self.beenden_angefordert
+            && ctx.input(|i| i.viewport().close_requested())
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            system::im_dock(false);
+        }
+        while let Ok(b) = self.befehle.try_recv() {
+            if b == "toggle" {
+                self.umschalten(true);
+            } else if b == "zeigen" {
+                self.fenster_zeigen(ctx);
+            }
+        }
+        // Wächter: ein verlorenes Loslassen beendet die Aufnahme trotzdem.
+        if self.ptt.gehalten() && self.letzter_waechter.elapsed() >= Duration::from_millis(400) {
+            self.letzter_waechter = Instant::now();
+            if let Some(unten) = self.tasten.as_ref().and_then(|(t, _)| t.unten()) {
+                let ms = self.start.elapsed().as_millis() as u64;
+                if let Some(b) = self.ptt.verarbeiten(Ereignis::Waechter { unten, ms }) {
+                    self.ptt_befehl(b);
+                }
+            }
+        }
+        if self.letzte_pruefung.elapsed() >= Duration::from_secs(2) {
+            self.letzte_pruefung = Instant::now();
+            let vorher = self.m.ptt_freigabe;
+            self.m.ptt_freigabe = system::freigabe();
+            if !vorher && self.m.ptt_freigabe {
+                self.tasten = None;
+                self.tasten_pruefen();
+            }
+        }
+        if let (Some(seit), MotorStatus::Startet { seit_s, .. }) =
+            (self.startet_seit, &mut self.m.status)
+        {
+            *seit_s = seit.elapsed().as_secs();
+        }
+        // Alte Aufnahmen und Verlaufseinträge stündlich aufräumen (nicht
+        // während einer Aufnahme).
+        if self.aufnahme.is_none() && self.letzte_aufraeumung.elapsed() >= Duration::from_secs(3600)
+        {
+            self.letzte_aufraeumung = Instant::now();
+            self.aufraeumen();
+        }
+        self.aufnahme_takt();
+        let jetzt_ms = self.start.elapsed().as_millis() as u64;
+        // Entwicklerhilfe: `DICTAFLOW_ANZEIGE=1` zeigt die Anzeige zum Prüfen.
+        let erzwungen = std::env::var_os("DICTAFLOW_ANZEIGE").is_some();
+        let hud = erzwungen
+            || self.m.einstellungen.anzeige_beim_diktieren
+                && self.ptt_take
+                && ((self.aufnahme.is_some() && self.ptt.anzeige(jetzt_ms)) || self.m.erkennt);
+        self.anzeige_takt(hud);
+        // Entwicklerhilfe: `DICTAFLOW_DATEI=<audio>` transkribiert nach dem Start.
+        if !self.datei_erledigt && self.m.bereit() {
+            self.datei_erledigt = true;
+            if let Ok(p) = std::env::var("DICTAFLOW_DATEI") {
+                self.datei_transkribieren(p.into());
+            }
+        }
+        if self.hinweis_bis.is_some_and(|t| Instant::now() >= t) {
+            self.m.hinweis = None;
+            self.hinweis_bis = None;
+        }
+        // Dateien ins Fenster ziehen.
+        let (schwebt, fallen) =
+            ctx.input(|i| (!i.raw.hovered_files.is_empty(), i.raw.dropped_files.clone()));
+        self.m.ziehen = schwebt;
+        if let Some(p) = fallen
+            .first()
+            .map(|d| d.path().to_path_buf())
+            .filter(|p| !p.as_os_str().is_empty())
+        {
+            self.datei_transkribieren(p);
+        }
+        self.tastatur(ctx);
+        // Thema: System folgen oder fest.
+        let thema = match self.m.einstellungen.thema.as_str() {
+            "system" => match ctx.input(|i| i.raw.system_theme) {
+                Some(egui::Theme::Dark) => Thema::Dunkel,
+                _ => Thema::Hell,
+            },
+            name => Thema::aus_name(name).unwrap_or(Thema::Hell),
+        };
+        if thema != self.thema || self.m.zeit < 0.1 {
+            self.thema = thema;
+            thema::anwenden(ctx, thema);
+        }
+        if self.aufnahme.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(33));
+        } else if self.m.erkennt
+            || matches!(
+                self.m.status,
+                MotorStatus::Startet { .. } | MotorStatus::Download { .. }
+            )
+        {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        } else if self.ptt.gehalten() || self.m.hinweis.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    fn fenster_zeigen(&mut self, ctx: &egui::Context) {
+        system::im_dock(true);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    /// Die Anzeige beim Diktieren in andere Apps: nativ, wo es geht (macOS,
+    /// nicht aktivierendes Panel), sonst zeichnet die Oberfläche sie selbst.
+    fn anzeige_takt(&mut self, sichtbar: bool) {
+        if sichtbar && self.anzeige.is_none() && !self.anzeige_versucht {
+            self.anzeige_versucht = true;
+            self.anzeige = system::Anzeige::neu();
+        }
+        let Some(a) = self.anzeige.as_mut() else {
+            self.m.hud = sichtbar;
+            return;
+        };
+        self.m.hud = false;
+        if !sichtbar {
+            a.verbergen();
+            return;
+        }
+        let f = Thema::Dunkel.farben();
+        let rgba = |c: egui::Color32| {
+            let [r, g, b, a] = c.to_srgba_unmultiplied();
+            [
+                r as f32 / 255.0,
+                g as f32 / 255.0,
+                b as f32 / 255.0,
+                a as f32 / 255.0,
+            ]
+        };
+        let mut flaeche = rgba(f.bg_seite);
+        flaeche[3] = 0.94;
+        let farben = system::AnzeigeFarben {
+            flaeche,
+            rand: rgba(f.linie_stark),
+            titel: rgba(f.text_leise),
+            text: rgba(f.text_normal),
+            leer: rgba(f.text_blass),
+            glut: rgba(f.glut_normal),
+            bernstein: rgba(f.bernstein_normal),
+        };
+        let titel = if self.m.erkennt {
+            "Wird eingefügt …"
+        } else {
+            "Hört zu — loslassen zum Einfügen"
+        };
+        let leer = self.m.transkript.is_empty();
+        let text = if leer {
+            "Sprich einfach los."
+        } else {
+            self.m.transkript.as_str()
+        };
+        let puls = ((self.m.zeit * std::f64::consts::PI / 0.7).sin() * 0.5 + 0.5) as f32;
+        a.zeigen(titel, text, leer, self.m.erkennt, puls, &farben);
+        self.ctx.request_repaint_after(Duration::from_millis(50));
+    }
+
+    /// Entwicklerhilfe: `DICTAFLOW_BILD=<pfad>` speichert nach dem Start ein
+    /// Bildschirmfoto des Fensters (ohne die nativen Fensterknöpfe).
+    pub fn bild_pruefen(&mut self, ctx: &egui::Context) {
+        let Ok(pfad) = std::env::var("DICTAFLOW_BILD") else {
+            return;
+        };
+        let warten: f64 = std::env::var("DICTAFLOW_BILD_NACH")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(3.0);
+        ctx.request_repaint_after(Duration::from_millis(50));
+        if self.m.zeit < warten || self.bild_angefordert {
+            return;
+        }
+        self.bild_angefordert = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(
+            egui::ScreenshotCallback::new(move |b| {
+                let roh: Vec<u8> = b.pixels.iter().flat_map(|p| p.to_array()).collect();
+                let _ = image::save_buffer(
+                    &pfad,
+                    &roh,
+                    b.width() as u32,
+                    b.height() as u32,
+                    image::ExtendedColorType::Rgba8,
+                );
+                std::process::exit(0);
+            }),
+        ));
+    }
+
+    pub fn zeichnen(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let t = Instant::now();
+        let aktionen = crate::ansicht::zeichnen(ui, &self.m, self.thema.farben());
+        let ms = t.elapsed().as_millis();
+        if ms > 30 {
+            protokoll!("langsam: {ms} ms beim Zeichnen");
+        }
+        for a in aktionen {
+            self.aktion(a, &ctx);
+        }
+    }
+}
+
+/// Mittelt eine Pegelfolge auf `n` Werte (kleine Welle im Verlauf).
+fn verdichten(werte: &[f32], n: usize) -> Vec<f32> {
+    if werte.is_empty() {
+        return vec![0.0; n];
+    }
+    (0..n)
+        .map(|i| {
+            let a = i * werte.len() / n;
+            let b = ((i + 1) * werte.len() / n).max(a + 1).min(werte.len());
+            werte[a..b].iter().copied().fold(0.0, f32::max)
+        })
+        .collect()
+}
+
+fn aufnahme_sichern(proben: &[f32]) {
+    let ordner = pfade::aufnahmen();
+    if std::fs::create_dir_all(&ordner).is_err() {
+        return;
+    }
+    let name = format!(
+        "{}.wav",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)
+    );
+    if let Err(f) = dictaflow_kern::aufnahme::write_wav(proben, TARGET_RATE, &ordner.join(name)) {
+        protokoll!("aufnahme: WAV nicht gesichert: {f}");
+    }
+    // Nur die letzten 50 behalten.
+    if let Ok(eintraege) = std::fs::read_dir(&ordner) {
+        let mut wavs: Vec<_> = eintraege
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "wav"))
+            .collect();
+        if wavs.len() > AUFNAHMEN_GRENZE {
+            wavs.sort();
+            for p in &wavs[..wavs.len() - AUFNAHMEN_GRENZE] {
+                let _ = std::fs::remove_file(p);
+            }
+        }
+    }
+}
+
+fn groesse_text(ordner: &std::path::Path) -> String {
+    let bytes: u64 = std::fs::read_dir(ordner)
+        .map(|d| {
+            d.flatten()
+                .filter_map(|e| e.metadata().ok())
+                .map(|m| m.len())
+                .sum()
+        })
+        .unwrap_or(0);
+    format!("{:.1} MB", bytes as f64 / 1e6).replace('.', ",")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verdichten_nimmt_spitzen() {
+        assert_eq!(verdichten(&[], 3), vec![0.0; 3]);
+        assert_eq!(verdichten(&[0.1, 0.9, 0.2, 0.3], 2), vec![0.9, 0.3]);
+        assert_eq!(verdichten(&[0.5], 3).len(), 3);
+    }
+}

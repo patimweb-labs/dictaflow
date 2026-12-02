@@ -1,0 +1,84 @@
+{
+  "color": {
+    "$type": "color",
+    "bg": {
+      "seite": {
+        "$value": "{color.grau.100}"
+      },
+      "fenster": {
+        "$value": "{color.grau.50}"
+      },
+      "seitenleiste": {
+        "$value": "{color.grau.100}"
+      },
+      "flaeche": {
+        "$value": "{color.grau.0}"
+      },
+      "flaeche-2": {
+        "$value": "{color.grau.50}"
+      }
+    },
+    "linie": {
+      "normal": {
+        "$value": "#00000017"
+      },
+      "stark": {
+        "$value": "#00000029"
+      }
+    },
+    "text": {
+      "normal": {
+        "$value": "{color.grau.900}"
+      },
+      "leise": {
+        "$value": "{color.grau.600}"
+      },
+      "blass": {
+        "$value": "{color.grau.500}"
+      },
+      "auf-haupt": {
+        "$value": "{color.grau.0}"
+      }
+    },
+    "haupt": {
+      "normal": {
+        "$value": "{color.grau.900}"
+      }
+    },
+    "glut": {
+      "normal": {
+        "$value": "{color.grau.900}"
+      },
+      "hell": {
+        "$value": "{color.grau.600}"
+      },
+      "tief": {
+        "$value": "{color.grau.950}"
+      },
+      "sanft": {
+        "$value": "#0000001A"
+      },
+      "schein": {
+        "$value": "#00000033"
+      }
+    },
+    "signal": {
+      "normal": {
+        "$value": "{color.grau.700}"
+      },
+      "sanft": {
+        "$value": "#0000001A"
+      }
+    },
+    "bernstein": {
+      "normal": {
+        "$value": "{color.grau.600}"
+      }
+    },
+    "balken": {
+      "ruhe": {
+        "$value": "#00000024"
+      }
+    }
+  }
+}

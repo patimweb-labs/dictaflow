@@ -1,0 +1,21 @@
+# Fedora build check: same sources, Fedora's own native libs and Rust toolchain.
+#   docker build -t dictaflow-fedora -f packaging/linux/Dockerfile.fedora packaging/linux
+#   docker run --rm -v "$PWD":/src dictaflow-fedora
+ARG BASE=registry.fedoraproject.org/fedora:latest
+FROM ${BASE}
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        cargo rust clippy rustfmt gcc gcc-c++ pkgconf-pkg-config \
+        alsa-lib-devel \
+        libxkbcommon-devel libxkbcommon-x11-devel \
+        wayland-devel \
+        libX11-devel libXcursor-devel libXrandr-devel libXi-devel \
+        libXext-devel libXfixes-devel \
+        mesa-libGL-devel mesa-libEGL-devel \
+        dbus-devel \
+        xorg-x11-server-Xvfb mesa-dri-drivers mesa-vulkan-drivers \
+    && dnf clean all
+
+WORKDIR /src
+ENV CARGO_TARGET_DIR=/src/target-fedora
+CMD ["sh", "-c", "cargo build --release && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace"]

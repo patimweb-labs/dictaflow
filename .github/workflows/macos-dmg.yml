@@ -6,8 +6,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version for the file name"
-        default: "0.1.0"
+        description: "Version für den Dateinamen"
+        default: "0.2.0"
 
 permissions:
   contents: write
@@ -18,34 +18,58 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Toolchain
-        run: swift --version
+      - name: Rust-Toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
 
-      - name: Unit tests
-        run: swift test
+      # Homebrews älteres cargo überdeckt sonst rustup (siehe AGENTS.md).
+      - name: Format prüfen
+        run: cargo fmt --all --check
 
-      - name: Build
-        run: swift build -c release --product DictaFlow
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Assemble app bundle
-        run: ./Scripts/make-app.sh release
+      - name: Tests
+        run: cargo test --workspace
 
-      - name: Package DMG
+      # Baut build/DictaFlow.app samt Swift-Brücke und PhononCoreML; ad-hoc
+      # signiert, wenn keine Identität im Schlüsselbund liegt.
+      - name: App-Bündel bauen
+        run: ./Scripts/bundle-macos.sh
+
+      - name: DMG bauen
         id: dmg
         run: |
           VERSION="${{ github.event.inputs.version || github.ref_name }}"
           VERSION="${VERSION#v}"
-          ./Scripts/make-dmg.sh "$VERSION"
-          echo "path=build/DictaFlow-$VERSION.dmg" >> "$GITHUB_OUTPUT"
+          APP="build/DictaFlow.app"
+          STAGE="build/dmg"
+          DMG="build/DictaFlow-${VERSION}-macOS-arm64.dmg"
+          rm -rf "$STAGE" "$DMG"
+          mkdir -p "$STAGE"
+          ditto "$APP" "$STAGE/DictaFlow.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create \
+            -volname "DictaFlow" \
+            -srcfolder "$STAGE" \
+            -fs HFS+ \
+            -format UDZO \
+            -imagekey zlib-level=9 \
+            -quiet \
+            "$DMG"
+          hdiutil verify -quiet "$DMG"
+          shasum -a 256 "$DMG" | tee "$DMG.sha256"
+          echo "path=$DMG" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DictaFlow-macOS-dmg
+          name: DictaFlow-macOS-DMG
           path: |
             build/DictaFlow-*.dmg
             build/DictaFlow-*.dmg.sha256
 
-      - name: Attach to release
+      - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
