@@ -3,6 +3,8 @@ name: Windows
 on:
   push:
     tags: ["v*"]
+  # Windows lässt sich hier nicht von Hand ausprobieren — jeder Pull Request baut und testet es.
+  pull_request:
   workflow_dispatch:
     inputs:
       version:
