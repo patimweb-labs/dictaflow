@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.2" date="2026-12-02">
+      <description><p>Windows MSI for software distribution such as Intune.</p></description>
+    </release>
     <release version="0.2.1" date="2026-12-02">
       <description>
         <p>First Flatpak release: local dictation on the Freedesktop runtime.</p>
