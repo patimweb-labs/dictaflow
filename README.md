@@ -123,6 +123,9 @@ All packages: **[Releases](https://github.com/patimweb-labs/dictaflow/releases/l
   microphone access.
 - **Windows** (x64): run `DictaFlow-…-Windows-x64-Setup.exe`. The installer is
   not signed — on the SmartScreen notice choose **More info › Run anyway**.
+  **Portable, no installation:** unzip `DictaFlow-…-Windows-x64-portable.zip` and
+  start `DictaFlow.exe` — settings, history and models stay in the `Daten` folder
+  next to it (e.g. on a USB stick). Controlled by the included `portable.txt`.
 - **Linux** (x86_64): **Flatpak** — `flatpak install --user DictaFlow-…-x86_64.flatpak`.
   Alternatively `DictaFlow-…-x86_64.AppImage` (make executable, run) or the
   `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-talk via the

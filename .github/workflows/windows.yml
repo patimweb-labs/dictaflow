@@ -66,13 +66,27 @@ jobs:
         shell: pwsh
         run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging/windows/dictaflow.iss'
 
+      - name: Portable ZIP bauen
+        shell: pwsh
+        run: |
+          $ordner = "target/portable/DictaFlow"
+          New-Item -ItemType Directory -Force -Path $ordner | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/dictaflow.exe $ordner/DictaFlow.exe
+          Set-Content -Path "$ordner/portable.txt" -Value "Diese Datei schaltet den portablen Modus ein: Einstellungen, Verlauf und Modelle bleiben im Ordner 'Daten' neben DictaFlow.exe. Ohne diese Datei nutzt DictaFlow %APPDATA%\DictaFlow."
+          Copy-Item LICENSE, NOTICE $ordner
+          Compress-Archive -Path $ordner -DestinationPath "target/windows-installer/DictaFlow-$env:VERSION-Windows-x64-portable.zip" -Force
+
       - uses: actions/upload-artifact@v4
         with:
           name: DictaFlow-Windows-Installer
-          path: target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
+          path: |
+            target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
+            target/windows-installer/DictaFlow-*-Windows-x64-portable.zip
 
       - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
+          files: |
+            target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
+            target/windows-installer/DictaFlow-*-Windows-x64-portable.zip

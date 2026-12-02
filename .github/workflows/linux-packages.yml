@@ -132,7 +132,7 @@ jobs:
             libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
             libxext-dev libxfixes-dev \
             libgl1-mesa-dev libegl1-mesa-dev \
-            libdbus-1-dev flatpak flatpak-builder
+            libdbus-1-dev flatpak flatpak-builder elfutils
 
       - uses: Swatinem/rust-cache@v2
 
