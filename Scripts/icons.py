@@ -3,7 +3,7 @@
 aus assets/icon.svg, Stil „Stempel“, quiver-Farben). Die abgeschrägten Ecken
 kommen aus der Quelle; für macOS liegt das Achteck eingerückt (824 px) auf
 transparentem Grund, damit die Squircle-Maske die Form nicht rund macht.
-Neu erzeugen, wenn sich die Marke ändert: `python3 Scripts/icon-svg.py`.
+Neu erzeugen, wenn sich die Marke ändert: `python3 Scripts/icon-zeichnen.py`, danach dieses Skript.
 
     python3 Scripts/icons.py
 """
