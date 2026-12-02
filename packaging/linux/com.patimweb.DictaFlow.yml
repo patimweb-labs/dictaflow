@@ -32,11 +32,7 @@ modules:
       - install -Dm755 dictaflow /app/bin/dictaflow
       - install -Dm644 com.patimweb.DictaFlow.desktop /app/share/applications/com.patimweb.DictaFlow.desktop
       - install -Dm644 com.patimweb.DictaFlow.metainfo.xml /app/share/metainfo/com.patimweb.DictaFlow.metainfo.xml
-      - >-
-        for g in 16 32 48 64 128 256 512; do
-          install -Dm644 "dictaflow-$g.png"
-            "/app/share/icons/hicolor/${g}x${g}/apps/com.patimweb.DictaFlow.png";
-        done
+      - for g in 16 32 48 64 128 256 512; do install -Dm644 "dictaflow-$g.png" "/app/share/icons/hicolor/${g}x${g}/apps/com.patimweb.DictaFlow.png"; done
     sources:
       - type: file
         path: ../../target/release/dictaflow
