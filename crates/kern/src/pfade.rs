@@ -29,7 +29,10 @@ pub fn portabel() -> Option<PathBuf> {
 }
 
 fn portabel_in(ordner: &std::path::Path) -> Option<PathBuf> {
-    ordner.join("portable.txt").is_file().then(|| ordner.join("Daten"))
+    ordner
+        .join("portable.txt")
+        .is_file()
+        .then(|| ordner.join("Daten"))
 }
 
 /// Daten: Modelle, Verlauf, Aufnahmen. `DICTAFLOW_DATEN` überschreibt (Tests).
