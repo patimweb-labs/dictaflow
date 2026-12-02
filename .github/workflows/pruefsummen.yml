@@ -1,0 +1,37 @@
+name: Prüfsummen
+
+# Nach jedem Release-Lauf (macOS, Windows, Linux) die Liste SHA256SUMS über
+# alle Anhängsel der Release neu schreiben. Die Intune-Pipeline in
+# neosystemlandscape prüft jedes Paket gegen diese Datei. Drei Läufe, einer je
+# Workflow; der letzte sieht alle Pakete. `concurrency` reiht sie auf.
+
+on:
+  workflow_run:
+    workflows: ["macOS DMG", "Windows", "Linux packages"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pruefsummen-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  pruefsummen:
+    if: github.event.workflow_run.event == 'push' && startsWith(github.event.workflow_run.head_branch, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: SHA256SUMS schreiben
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.workflow_run.head_branch }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir pakete && cd pakete
+          gh release download "$TAG" --repo "$REPO" --pattern 'DictaFlow-*'
+          rm -f -- *.sha256
+          sha256sum -- * > ../SHA256SUMS
+          cat ../SHA256SUMS
+          gh release upload "$TAG" ../SHA256SUMS --repo "$REPO" --clobber
