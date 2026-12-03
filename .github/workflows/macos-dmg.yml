@@ -50,14 +50,24 @@ jobs:
           mkdir -p "$STAGE"
           ditto "$APP" "$STAGE/DictaFlow.app"
           ln -s /Applications "$STAGE/Applications"
-          hdiutil create \
-            -volname "DictaFlow" \
-            -srcfolder "$STAGE" \
-            -fs HFS+ \
-            -format UDZO \
-            -imagekey zlib-level=9 \
-            -quiet \
-            "$DMG"
+          # hdiutil scheitert auf den Runnern gelegentlich ohne Meldung (ein
+          # hängender diskimages-helper, „Resource busy“; 0.2.1 und 0.2.4).
+          # Deshalb bis zu dreimal, mit Meldung statt -quiet.
+          for versuch in 1 2 3; do
+            rm -f "$DMG"
+            if hdiutil create \
+                -volname "DictaFlow" \
+                -srcfolder "$STAGE" \
+                -fs HFS+ \
+                -format UDZO \
+                -imagekey zlib-level=9 \
+                "$DMG"; then
+              break
+            fi
+            echo "::warning::hdiutil create, Versuch $versuch fehlgeschlagen"
+            [ "$versuch" = 3 ] && exit 1
+            sleep 10
+          done
           hdiutil verify -quiet "$DMG"
           shasum -a 256 "$DMG" | tee "$DMG.sha256"
           echo "path=$DMG" >> "$GITHUB_OUTPUT"
