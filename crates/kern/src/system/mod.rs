@@ -4,6 +4,13 @@
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
 use dictaflow_domain::ptt::Ereignis;
 
+use cpal::traits::StreamTrait;
+use cpal::{FromSample, Sample, SizedSample};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+use crate::aufnahme::{Umrechner, TARGET_RATE};
+
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
@@ -270,6 +277,135 @@ impl Anzeige {
     pub fn verbergen(&mut self) {
         #[cfg(target_os = "macos")]
         self.innen.verbergen();
+    }
+}
+
+// MARK: Systemton (Loopback) für Gespräche
+
+/// Gemeinsamer Puffer des Systemtons: 16 kHz mono, wie das Mikrofon.
+#[derive(Default)]
+pub(crate) struct SystemtonPuffer {
+    pub proben: Vec<f32>,
+    pub umrechner: Option<Umrechner>,
+    pub fehler: Option<String>,
+    pub beendet: bool,
+}
+
+/// Mischt `daten` auf Mono, filtert NaN/Inf, rechnet auf 16 kHz um und hängt
+/// unter der Sperre an `p` an. Genutzt von den Audio-Callbacks der Plattform.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+pub(crate) fn systemton_anhaengen<T>(daten: &[T], p: &Arc<Mutex<SystemtonPuffer>>, kanaele: usize)
+where
+    T: Sample + SizedSample,
+    f32: FromSample<T>,
+{
+    let mono: Vec<f32> = daten
+        .chunks(kanaele.max(1))
+        .map(|f| {
+            let v = f.iter().map(|&s| f32::from_sample(s)).sum::<f32>() / f.len() as f32;
+            if v.is_finite() {
+                v
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let Ok(mut g) = p.lock() else { return };
+    if g.beendet {
+        return;
+    }
+    let Some(neu) = g.umrechner.as_mut().map(|u| u.verarbeiten(&mono)) else {
+        return;
+    };
+    g.proben.extend(neu);
+}
+
+/// Warum der Systemton nicht verfügbar ist; `None` heißt: verfügbar. Auf dem
+/// Mac folgt er erst in Etappe 1b, dort meldet die Schnittstelle das ehrlich.
+pub fn systemton_hinweis() -> Option<&'static str> {
+    plattform::systemton_hinweis()
+}
+
+/// Eine laufende Aufnahme des Systemtons (das, was der Rechner abspielt).
+/// Gleiche Schnittstelle wie [`crate::aufnahme::Aufnahme`]: das Gerät wird in
+/// einem eigenen Thread geöffnet, Proben sind sofort unter einer Sperre da.
+pub struct Systemton {
+    geteilt: Arc<Mutex<SystemtonPuffer>>,
+    stopp: Sender<()>,
+}
+
+impl Systemton {
+    /// Startet den Systemton-Mitschnitt und kehrt sofort zurück. Fehler (etwa
+    /// „Systemton auf dem Mac folgt“) meldet [`Systemton::fehler`] kurz später.
+    pub fn starten() -> Result<Systemton, String> {
+        let geteilt = Arc::new(Mutex::new(SystemtonPuffer {
+            proben: Vec::with_capacity(TARGET_RATE as usize * 60),
+            umrechner: None,
+            fehler: None,
+            beendet: false,
+        }));
+        let (stopp, warten) = std::sync::mpsc::channel::<()>();
+        let g = Arc::clone(&geteilt);
+        std::thread::Builder::new()
+            .name("systemton".into())
+            .spawn(move || match plattform::systemton_oeffnen(&g) {
+                Ok(strom) => {
+                    let _ = warten.recv();
+                    let _ = strom.pause();
+                    drop(strom);
+                }
+                Err(f) => {
+                    crate::protokoll!("systemton: {f}");
+                    if let Ok(mut x) = g.lock() {
+                        x.fehler = Some(f);
+                    }
+                }
+            })
+            .map_err(|e| format!("Systemton-Thread startet nicht: {e}"))?;
+        Ok(Systemton { geteilt, stopp })
+    }
+
+    /// Ließ sich der Systemton nicht öffnen? Einmalig abholen.
+    pub fn fehler(&self) -> Option<String> {
+        self.geteilt.lock().ok().and_then(|mut g| g.fehler.take())
+    }
+
+    /// Anzahl der 16-kHz-Proben bisher.
+    pub fn anzahl(&self) -> usize {
+        self.geteilt.lock().map(|g| g.proben.len()).unwrap_or(0)
+    }
+
+    pub fn sekunden(&self) -> f64 {
+        self.anzahl() as f64 / TARGET_RATE as f64
+    }
+
+    /// Ab `index` bis jetzt.
+    pub fn stueck(&self, index: usize) -> Vec<f32> {
+        self.geteilt
+            .lock()
+            .map(|g| {
+                g.proben
+                    .get(index..)
+                    .map(<[f32]>::to_vec)
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Beendet die Aufnahme und gibt alles als 16 kHz mono zurück.
+    pub fn beenden(self) -> Vec<f32> {
+        let _ = self.stopp.send(());
+        let Ok(mut g) = self.geteilt.lock() else {
+            return Vec::new();
+        };
+        g.beendet = true;
+        let rest = g
+            .umrechner
+            .as_mut()
+            .map(Umrechner::abschliessen)
+            .unwrap_or_default();
+        g.proben.extend(rest);
+        std::mem::take(&mut g.proben)
     }
 }
 

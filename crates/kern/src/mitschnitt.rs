@@ -1,0 +1,475 @@
+//! Mitschnitt eines Gesprächs: zwei Spuren, beide bei 16 kHz mono — „Mikro“
+//! (das gewählte Mikrofon, wie beim Diktat) und „System“ (der Ton, den der
+//! Rechner abspielt). Das Mikrofon wird mit AEC3 um das Echo des Systemtons
+//! bereinigt (siehe [`crate::aec`]); beide Spuren werden an Sprechpausen in
+//! [`Segment`]e geschnitten (`domain::pausen`).
+//!
+//! Der Mitschnitt kennt keine Erkennung: er liefert fertige Audio-Abschnitte
+//! über [`Mitschnitt::takt`] bzw. [`Mitschnitt::beenden`] nach außen; die
+//! Oberfläche gibt sie in ihren einen Erkennungs-Thread.
+
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use anyhow::{Context, Result};
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, Sample, SizedSample};
+
+use dictaflow_domain::gespraech::{ANDERE, ICH};
+use dictaflow_domain::pausen;
+
+use crate::aec::Echounterdruecker;
+use crate::aufnahme::{Umrechner, TARGET_RATE};
+use crate::protokoll;
+use crate::system::Systemton;
+
+/// Eine Spur des Mitschnitts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Spur {
+    /// Das eigene Mikrofon („Ich“).
+    Mikro,
+    /// Der Systemton („Andere“).
+    System,
+}
+
+impl Spur {
+    pub fn sprecher_id(self) -> &'static str {
+        match self {
+            Spur::Mikro => ICH,
+            Spur::System => ANDERE,
+        }
+    }
+}
+
+/// Ein fertig geschnittener Audio-Abschnitt einer Spur.
+#[derive(Debug, Clone)]
+pub struct Segment {
+    pub spur: Spur,
+    /// Millisekunden seit Gesprächsbeginn.
+    pub start_ms: u64,
+    pub ende_ms: u64,
+    /// 16 kHz mono.
+    pub proben: Vec<f32>,
+}
+
+/// Gemeinsamer Aufnahmepuffer ohne die 20-Minuten-Grenze des Diktats.
+struct Kanal {
+    proben: Vec<f32>,
+    umrechner: Option<Umrechner>,
+    fehler: Option<String>,
+    beendet: bool,
+    ersatz: Option<String>,
+}
+
+/// Das Mikrofon des Mitschnitts — wie [`crate::aufnahme::Aufnahme`], aber ohne
+/// Obergrenze (ein Gespräch darf länger als 20 Minuten dauern).
+struct Mikrofon {
+    geteilt: Arc<Mutex<Kanal>>,
+    stopp: Sender<()>,
+}
+
+impl Mikrofon {
+    fn starten(geraet: Option<&str>) -> Result<Mikrofon> {
+        let geteilt = Arc::new(Mutex::new(Kanal {
+            proben: Vec::with_capacity(TARGET_RATE as usize * 60),
+            umrechner: None,
+            fehler: None,
+            beendet: false,
+            ersatz: None,
+        }));
+        let (stopp, warten) = channel::<()>();
+        let g = Arc::clone(&geteilt);
+        let geraet = geraet.map(str::to_string);
+        std::thread::Builder::new()
+            .name("mitschnitt-mikro".into())
+            .spawn(move || match oeffnen(geraet.as_deref(), &g) {
+                Ok(strom) => {
+                    let _ = warten.recv();
+                    let _ = strom.pause();
+                    drop(strom);
+                }
+                Err(f) => {
+                    protokoll!("mitschnitt: {f:#}");
+                    if let Ok(mut x) = g.lock() {
+                        x.fehler = Some(format!("{f:#}"));
+                    }
+                }
+            })
+            .context("Mikrofon-Thread startet nicht")?;
+        Ok(Mikrofon { geteilt, stopp })
+    }
+
+    fn fehler(&self) -> Option<String> {
+        self.geteilt.lock().ok().and_then(|mut g| g.fehler.take())
+    }
+
+    fn ersatz(&self) -> Option<String> {
+        self.geteilt.lock().ok().and_then(|mut g| g.ersatz.take())
+    }
+
+    fn stueck(&self, index: usize) -> Vec<f32> {
+        self.geteilt
+            .lock()
+            .map(|g| {
+                g.proben
+                    .get(index..)
+                    .map(<[f32]>::to_vec)
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Beendet und gibt alles als 16 kHz mono zurück.
+    fn beenden(self) -> Vec<f32> {
+        let _ = self.stopp.send(());
+        let Ok(mut g) = self.geteilt.lock() else {
+            return Vec::new();
+        };
+        g.beendet = true;
+        let rest = g
+            .umrechner
+            .as_mut()
+            .map(Umrechner::abschliessen)
+            .unwrap_or_default();
+        g.proben.extend(rest);
+        std::mem::take(&mut g.proben)
+    }
+}
+
+fn name(d: &cpal::Device) -> Option<String> {
+    d.description().ok().map(|b| b.name().to_string())
+}
+
+fn suchen(name: &str) -> Option<cpal::Device> {
+    cpal::default_host()
+        .input_devices()
+        .ok()?
+        .find(|d| self::name(d).as_deref() == Some(name))
+}
+
+/// Öffnet das gewählte Mikrofon (oder das Standardgerät) und hängt 16-kHz-Mono-
+/// Proben an `geteilt` an. Läuft im Audio-Thread.
+fn oeffnen(geraet: Option<&str>, geteilt: &Arc<Mutex<Kanal>>) -> Result<cpal::Stream> {
+    let mut gewaehlt = geraet.and_then(suchen);
+    if gewaehlt.is_none() {
+        if let Some(gesucht) = geraet {
+            let bis = std::time::Instant::now() + std::time::Duration::from_millis(2_000);
+            while gewaehlt.is_none() && std::time::Instant::now() < bis {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                gewaehlt = suchen(gesucht);
+            }
+        }
+    }
+    let ersatz = gewaehlt.is_none() && geraet.is_some();
+    let device = match gewaehlt {
+        Some(d) => d,
+        None => cpal::default_host().default_input_device().context(
+            "Kein Mikrofon gefunden. Schließ eins an oder wähle ein anderes Eingabegerät.",
+        )?,
+    };
+    let name = self::name(&device).unwrap_or_else(|| "Mikrofon".into());
+    if ersatz {
+        protokoll!("mitschnitt: {} fehlt, nehme {name}", geraet.unwrap_or(""));
+        if let Ok(mut g) = geteilt.lock() {
+            g.ersatz = Some(name.clone());
+        }
+    }
+    let config = device
+        .default_input_config()
+        .context("Das Mikrofon meldet kein nutzbares Format.")?;
+    let rate = config.sample_rate();
+    let kanaele = config.channels() as usize;
+    if let Ok(mut g) = geteilt.lock() {
+        g.umrechner = Some(Umrechner::neu(rate, TARGET_RATE));
+    }
+    let sc: cpal::StreamConfig = config.into();
+    let ziel = geteilt.clone();
+    let bei_fehler = move |f: cpal::Error| {
+        protokoll!("mitschnitt: Stromfehler {f}");
+    };
+    macro_rules! bauen {
+        ($t:ty) => {{
+            let ziel = ziel.clone();
+            device
+                .build_input_stream(
+                    sc.clone(),
+                    move |d: &[$t], _| anhaengen(d, &ziel, kanaele),
+                    bei_fehler,
+                    None,
+                )
+                .map_err(|e| anyhow::anyhow!("Das Mikrofon ließ sich nicht öffnen ({e})."))
+        }};
+    }
+    let strom = match config.sample_format() {
+        cpal::SampleFormat::F32 => bauen!(f32),
+        cpal::SampleFormat::I16 => bauen!(i16),
+        cpal::SampleFormat::I32 => bauen!(i32),
+        cpal::SampleFormat::U16 => bauen!(u16),
+        cpal::SampleFormat::I8 => bauen!(i8),
+        cpal::SampleFormat::U8 => bauen!(u8),
+        f => anyhow::bail!("Das Audioformat des Mikrofons wird nicht unterstützt ({f:?})."),
+    }?;
+    strom
+        .play()
+        .map_err(|e| anyhow::anyhow!("Das Mikrofon ließ sich nicht starten ({e})."))?;
+    protokoll!("mitschnitt: {name} mit {rate} Hz, {kanaele} Kanäle");
+    Ok(strom)
+}
+
+fn anhaengen<T>(daten: &[T], geteilt: &Arc<Mutex<Kanal>>, kanaele: usize)
+where
+    T: Sample + SizedSample,
+    f32: FromSample<T>,
+{
+    let mono: Vec<f32> = daten
+        .chunks(kanaele.max(1))
+        .map(|f| {
+            let v = f.iter().map(|&s| f32::from_sample(s)).sum::<f32>() / f.len() as f32;
+            if v.is_finite() {
+                v
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let Ok(mut g) = geteilt.lock() else { return };
+    if g.beendet {
+        return;
+    }
+    let Some(neu) = g.umrechner.as_mut().map(|u| u.verarbeiten(&mono)) else {
+        return;
+    };
+    g.proben.extend(neu);
+}
+
+/// Ein laufender Mitschnitt. Die beiden Audio-Threads (Mikrofon, Systemton)
+/// sammeln unter Sperren; [`Mitschnitt::takt`] holt die neuen Proben ab,
+/// rechnet das Echo heraus und schneidet fertige Abschnitte.
+pub struct Mitschnitt {
+    mikro: Option<Mikrofon>,
+    system: Option<Systemton>,
+    aec: Echounterdruecker,
+    mikro_gelesen: usize,
+    system_gelesen: usize,
+    mikro_fertig: Vec<f32>,
+    system_fertig: Vec<f32>,
+    mikro_offen: usize,
+    system_offen: usize,
+    mikro_pos_ms: u64,
+    system_pos_ms: u64,
+    system_hinweis: Option<String>,
+    start: Instant,
+}
+
+impl Mitschnitt {
+    /// Startet die gewünschten Spuren und kehrt sofort zurück. Das Mikrofon
+    /// läuft, wenn `mit_mikrofon`; der Systemton, wenn `mit_systemton` —
+    /// schlägt der fehl (z. B. auf dem Mac in Etappe 1a), läuft das Gespräch
+    /// ohne ihn, und [`Mitschnitt::system_hinweis`] sagt, warum.
+    pub fn starten(
+        mikrofon: Option<&str>,
+        mit_mikrofon: bool,
+        mit_systemton: bool,
+    ) -> Result<Mitschnitt> {
+        let mikro = if mit_mikrofon {
+            Some(Mikrofon::starten(mikrofon)?)
+        } else {
+            None
+        };
+        let mut system = None;
+        let mut system_hinweis = None;
+        if mit_systemton {
+            match Systemton::starten() {
+                Ok(s) => system = Some(s),
+                Err(f) => {
+                    protokoll!("mitschnitt: Systemton aus: {f}");
+                    system_hinweis = Some(f);
+                }
+            }
+        }
+        // AEC3 allokiert viel: auf einem Thread mit großem Stack bauen.
+        let aec = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .name("aec-neu".into())
+            .spawn(|| Echounterdruecker::neu(TARGET_RATE))
+            .context("AEC-Thread startet nicht")?
+            .join()
+            .map_err(|_| anyhow::anyhow!("AEC-Thread brach ab"))?;
+        Ok(Mitschnitt {
+            mikro,
+            system,
+            aec,
+            mikro_gelesen: 0,
+            system_gelesen: 0,
+            mikro_fertig: Vec::new(),
+            system_fertig: Vec::new(),
+            mikro_offen: 0,
+            system_offen: 0,
+            mikro_pos_ms: 0,
+            system_pos_ms: 0,
+            system_hinweis,
+            start: Instant::now(),
+        })
+    }
+
+    /// Ließ sich das Mikrofon nicht öffnen? Einmalig abholen.
+    pub fn mikro_fehler(&self) -> Option<String> {
+        self.mikro.as_ref().and_then(|m| m.fehler())
+    }
+
+    /// Fehlte das gewählte Mikrofon, und mit welchem wird aufgenommen?
+    pub fn mikro_ersatz(&self) -> Option<String> {
+        self.mikro.as_ref().and_then(|m| m.ersatz())
+    }
+
+    /// Warum der Systemton fehlt (z. B. „Systemton auf dem Mac folgt“).
+    pub fn system_hinweis(&self) -> Option<&str> {
+        self.system_hinweis.as_deref()
+    }
+
+    /// Läuft gerade eine Systemton-Spur?
+    pub fn systemton_laeuft(&self) -> bool {
+        self.system.is_some()
+    }
+
+    /// Dauer seit Start in Millisekunden.
+    pub fn dauer_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+
+    /// Jedes Bild aufrufen: holt neue Proben, rechnet das Echo heraus und gibt
+    /// alle inzwischen fertigen Abschnitte zurück.
+    pub fn takt(&mut self) -> Vec<Segment> {
+        let mut aus = Vec::new();
+        // Systemton, der erst nach dem Start scheitert: ehrlich umstellen.
+        let system_fehler = self.system.as_ref().and_then(|s| s.fehler());
+        if let Some(f) = system_fehler {
+            protokoll!("mitschnitt: Systemton ausgefallen: {f}");
+            self.system_hinweis = Some(f);
+            self.system = None;
+        }
+        let mic_neu = self
+            .mikro
+            .as_ref()
+            .map(|m| m.stueck(self.mikro_gelesen))
+            .unwrap_or_default();
+        self.mikro_gelesen += mic_neu.len();
+        let sys_neu = self
+            .system
+            .as_ref()
+            .map(|s| s.stueck(self.system_gelesen))
+            .unwrap_or_default();
+        self.system_gelesen += sys_neu.len();
+
+        if self.system.is_some() {
+            // Echo herausrechnen: Mikrofon minus Systemton, sampleweise über
+            // die gemeinsame Länge. (Beide Spuren sind nominal 16 kHz, laufen
+            // aber mit getrennten Uhren — AEC3 fängt leichten Drift selbst ab.)
+            let n = mic_neu.len().min(sys_neu.len());
+            let mut bereinigt = Vec::with_capacity(mic_neu.len());
+            for i in 0..n {
+                bereinigt.push(self.aec.process(mic_neu[i], sys_neu[i]));
+            }
+            bereinigt.extend_from_slice(&mic_neu[n..]);
+            self.mikro_fertig.extend_from_slice(&bereinigt);
+            self.system_fertig.extend_from_slice(&sys_neu);
+        } else {
+            self.mikro_fertig.extend_from_slice(&mic_neu);
+        }
+
+        schneiden(
+            &mut self.mikro_fertig,
+            &mut self.mikro_offen,
+            &mut self.mikro_pos_ms,
+            Spur::Mikro,
+            &mut aus,
+        );
+        if self.system.is_some() {
+            schneiden(
+                &mut self.system_fertig,
+                &mut self.system_offen,
+                &mut self.system_pos_ms,
+                Spur::System,
+                &mut aus,
+            );
+        }
+        aus
+    }
+
+    /// Beendet beide Spuren und schließt die offenen Reste als Abschnitte ab.
+    pub fn beenden(mut self) -> Vec<Segment> {
+        let mut aus = Vec::new();
+        const RATE: usize = TARGET_RATE as usize;
+        if let Some(s) = self.system.take() {
+            let rest = s.beenden();
+            if self.system_gelesen < rest.len() {
+                self.system_fertig
+                    .extend_from_slice(&rest[self.system_gelesen..]);
+            }
+        }
+        if let Some(m) = self.mikro.take() {
+            let rest = m.beenden();
+            if self.mikro_gelesen < rest.len() {
+                // Der letzte Rest kommt ohne weitere Referenz durch.
+                self.mikro_fertig
+                    .extend_from_slice(&rest[self.mikro_gelesen..]);
+            }
+        }
+        if self.mikro_fertig.len() > self.mikro_offen {
+            let proben = self.mikro_fertig[self.mikro_offen..].to_vec();
+            let start_ms = self.mikro_pos_ms + (self.mikro_offen * 1000 / RATE) as u64;
+            let ende_ms = start_ms + (proben.len() * 1000 / RATE) as u64;
+            aus.push(Segment {
+                spur: Spur::Mikro,
+                start_ms,
+                ende_ms,
+                proben,
+            });
+        }
+        if self.system_fertig.len() > self.system_offen {
+            let proben = self.system_fertig[self.system_offen..].to_vec();
+            let start_ms = self.system_pos_ms + (self.system_offen * 1000 / RATE) as u64;
+            let ende_ms = start_ms + (proben.len() * 1000 / RATE) as u64;
+            aus.push(Segment {
+                spur: Spur::System,
+                start_ms,
+                ende_ms,
+                proben,
+            });
+        }
+        aus
+    }
+}
+
+/// Schneidet am Pausenpunkt einen fertigen Abschnitt ab und räumt den Puffer.
+fn schneiden(
+    puffer: &mut Vec<f32>,
+    offen: &mut usize,
+    pos_ms: &mut u64,
+    spur: Spur,
+    segmente: &mut Vec<Segment>,
+) {
+    const RATE: usize = TARGET_RATE as usize;
+    // Erst ab einem halben Sekunde neuen Materials lohnt der Blick (wie beim
+    // Diktat; `pausen::schnitt` braucht ohnehin ≥ 4 s Sprache).
+    if puffer.len() < *offen + RATE / 2 {
+        return;
+    }
+    let stueck = &puffer[*offen..];
+    if let Some(bei) = pausen::schnitt(stueck) {
+        let proben = stueck[..bei].to_vec();
+        let start_ms = *pos_ms + (*offen * 1000 / RATE) as u64;
+        let ende_ms = *pos_ms + ((*offen + bei) * 1000 / RATE) as u64;
+        segmente.push(Segment {
+            spur,
+            start_ms,
+            ende_ms,
+            proben,
+        });
+        let fertig = *offen + bei;
+        puffer.drain(..fertig);
+        *pos_ms += (fertig * 1000 / RATE) as u64;
+        *offen = 0;
+    }
+}

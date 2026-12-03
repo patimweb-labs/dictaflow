@@ -227,6 +227,81 @@ pub fn mikrofon_einstellungen() {
     }
 }
 
+// MARK: Systemton (PipeWire-Monitor)
+
+/// Auf Linux gibt es den Systemton über PipeWire; `None` = verfügbar.
+pub(crate) fn systemton_hinweis() -> Option<&'static str> {
+    None
+}
+
+/// Öffnet den Monitor des Standard-Ausgangs als Eingabegerät. Das
+/// PipeWire-Backend von cpal (Feature `pipewire`) stellt den Standard-Sink als
+/// Eingabegerät namens `default_sink` bereit; einen Eingangsstrom darauf zu
+/// öffnen setzt `STREAM_CAPTURE_SINK` und nimmt auf, was der Rechner abspielt
+/// (Loopback). Unter Flatpak braucht es dazu `--socket=pulseaudio` und ggf.
+/// `--filesystem=xdg-run/pipewire-0`; die Wahl ist in `docs` bzw. im Bericht
+/// zur Etappe 1a begründet.
+pub(crate) fn systemton_oeffnen(
+    geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let host = cpal::default_host();
+    let device = host
+        .input_devices()
+        .map_err(|e| format!("Keine Eingabegeräte gefunden ({e})."))?
+        .find(|d| {
+            d.description()
+                .ok()
+                .map(|b| b.name().to_string())
+                .as_deref()
+                == Some("default_sink")
+        })
+        .ok_or_else(|| "Der Systemton-Monitor (PipeWire) wurde nicht gefunden.".to_string())?;
+    let config = device
+        .default_input_config()
+        .map_err(|e| format!("Der Monitor meldet kein nutzbares Format ({e})."))?;
+    let rate = config.sample_rate();
+    let kanaele = config.channels() as usize;
+    if let Ok(mut g) = geteilt.lock() {
+        g.umrechner = Some(super::Umrechner::neu(rate, super::TARGET_RATE));
+    }
+    let sc: cpal::StreamConfig = config.into();
+    let ziel = geteilt.clone();
+    let bei_fehler = move |f: cpal::Error| {
+        crate::protokoll!("systemton: Stromfehler {f}");
+    };
+    macro_rules! bauen {
+        ($t:ty) => {{
+            let ziel = ziel.clone();
+            device
+                .build_input_stream(
+                    sc.clone(),
+                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele),
+                    bei_fehler,
+                    None,
+                )
+                .map_err(|e| format!("Der Systemton ließ sich nicht öffnen ({e})."))
+        }};
+    }
+    let strom = match config.sample_format() {
+        cpal::SampleFormat::F32 => bauen!(f32),
+        cpal::SampleFormat::I16 => bauen!(i16),
+        cpal::SampleFormat::I32 => bauen!(i32),
+        cpal::SampleFormat::U16 => bauen!(u16),
+        cpal::SampleFormat::I8 => bauen!(i8),
+        cpal::SampleFormat::U8 => bauen!(u8),
+        f => {
+            return Err(format!(
+                "Das Audioformat des Monitors wird nicht unterstützt ({f:?})."
+            ))
+        }
+    }?;
+    strom
+        .play()
+        .map_err(|e| format!("Der Systemton ließ sich nicht starten ({e})."))?;
+    Ok(strom)
+}
+
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).
 pub fn ortsversatz() -> i64 {
     let jetzt = std::time::SystemTime::now()

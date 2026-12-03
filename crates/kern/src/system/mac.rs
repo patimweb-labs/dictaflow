@@ -78,6 +78,20 @@ pub fn mikrofon_einstellungen() {
         .spawn();
 }
 
+// MARK: Systemton
+
+/// Der Systemton (Core-Audio-Taps) folgt in Etappe 1b; bis dahin läuft ein
+/// Gespräch nur mit Mikrofon, und die Oberfläche sagt das ehrlich.
+pub(crate) fn systemton_hinweis() -> Option<&'static str> {
+    Some("Systemton auf dem Mac folgt")
+}
+
+pub(crate) fn systemton_oeffnen(
+    _geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+) -> Result<cpal::Stream, String> {
+    Err("Systemton auf dem Mac folgt".into())
+}
+
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).
 pub fn ortsversatz() -> i64 {
     let jetzt = std::time::SystemTime::now()
