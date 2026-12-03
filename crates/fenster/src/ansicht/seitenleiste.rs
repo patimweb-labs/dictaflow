@@ -203,6 +203,9 @@ fn gespraeche_liste(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             );
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // Rechts denselben Rand lassen wie die Verlaufsliste, sonst ragt
+            // „+ Neues“ über den Rand zur Trennlinie.
+            ui.add_space(14.0);
             if bausteine::textknopf(ui, f, "+ Neues", 11.5).clicked() {
                 a.push(Aktion::GespraechNeu);
             }

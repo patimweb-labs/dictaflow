@@ -251,66 +251,101 @@ fn kopfband(
     sprecher: &[dictaflow_domain::gespraech::Sprecher],
 ) {
     let breite = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(breite, 78.0), Sense::hover());
+    let (band, _) = ui.allocate_exact_size(vec2(breite, 88.0), Sense::hover());
     ui.painter().hline(
-        rect.x_range(),
-        rect.bottom() - 0.5,
+        band.x_range(),
+        band.bottom() - 0.5,
         Stroke::new(thema::SIZE_RAND, f.border_subtle),
     );
-    let innen = rect.shrink2(vec2(28.0, 0.0));
+    let innen = band.shrink2(vec2(28.0, 0.0));
+    let mitte = innen.center().y;
+
+    // Links: „LÄUFT“ + Dauer (bzw. Titel). Die Dauer ist der Anker und sitzt
+    // exakt mittig im Band; Chips und Knöpfe richten sich an derselben Mittellinie aus.
+    let links_breite = match gesehen {
+        None => {
+            let dauer_g = ui.painter().layout_no_wrap(
+                zeit(dauer_ms),
+                schrift(thema::FONT_SIZE_UHR),
+                f.text_default,
+            );
+            let laeuft_g = ui.painter().layout_job(bausteine::gesperrt(
+                "LÄUFT",
+                schrift_halbfett(11.0),
+                f.text_muted,
+                0.9,
+            ));
+            let dauer_oben = mitte - dauer_g.size().y / 2.0;
+            let zeile_h = laeuft_g.size().y.max(8.0);
+            let zeile_oben = dauer_oben - 4.0 - zeile_h;
+            bausteine::punkt(
+                ui,
+                pos2(innen.left() + 4.0, zeile_oben + zeile_h / 2.0),
+                8.0,
+                f.warnung_normal,
+                true,
+            );
+            ui.painter().galley(
+                pos2(
+                    innen.left() + 16.0,
+                    zeile_oben + (zeile_h - laeuft_g.size().y) / 2.0,
+                ),
+                laeuft_g.clone(),
+                f.text_muted,
+            );
+            ui.painter().galley(
+                pos2(innen.left(), dauer_oben),
+                dauer_g.clone(),
+                f.text_default,
+            );
+            (16.0 + laeuft_g.size().x).max(dauer_g.size().x)
+        }
+        Some(g) => {
+            if m.gespraech_titel_bearbeiten {
+                let breite_titel = 340.0;
+                let mut titel = g.titel.clone();
+                let r = ui.put(
+                    Rect::from_center_size(
+                        pos2(innen.left() + breite_titel / 2.0, mitte),
+                        vec2(breite_titel, 34.0),
+                    ),
+                    egui::TextEdit::singleline(&mut titel)
+                        .font(schrift_halbfett(17.0))
+                        .text_color(f.text_default)
+                        .desired_width(breite_titel),
+                );
+                if r.changed() {
+                    a.push(Aktion::GespraechTitel(titel));
+                }
+                breite_titel
+            } else {
+                let titel_g = ui.painter().layout_no_wrap(
+                    g.titel.clone(),
+                    schrift_halbfett(17.0),
+                    f.text_default,
+                );
+                ui.painter().galley(
+                    pos2(innen.left(), mitte - titel_g.size().y / 2.0),
+                    titel_g.clone(),
+                    f.text_default,
+                );
+                titel_g.size().x
+            }
+        }
+    };
+
+    // Chips und Aktionen in einer Reihe, vertikal mittig zum Band.
     let mut kind = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(innen)
+            .max_rect(Rect::from_min_max(
+                pos2(innen.left() + links_breite + 24.0, innen.top()),
+                innen.right_bottom(),
+            ))
             .layout(Layout::left_to_right(Align::Center)),
     );
     let ui = &mut kind;
     ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
 
-    // Links: LÄUFT oder Titel + Dauer.
-    ui.vertical(|ui| match gesehen {
-        None => {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-                let (p, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                bausteine::punkt(ui, p.center(), 8.0, f.warnung_normal, true);
-                ui.label(bausteine::gesperrt(
-                    "LÄUFT",
-                    schrift_halbfett(11.0),
-                    f.text_muted,
-                    0.9,
-                ));
-            });
-            ui.add_space(4.0);
-            ui.label(
-                egui::RichText::new(zeit(dauer_ms))
-                    .font(schrift(thema::FONT_SIZE_UHR))
-                    .color(f.text_default),
-            );
-        }
-        Some(g) => {
-            if m.gespraech_titel_bearbeiten {
-                let mut titel = g.titel.clone();
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut titel)
-                        .font(schrift_halbfett(17.0))
-                        .text_color(f.text_default)
-                        .desired_width(340.0),
-                );
-                if r.changed() {
-                    a.push(Aktion::GespraechTitel(titel));
-                }
-            } else {
-                ui.add_space(24.0);
-                ui.label(
-                    egui::RichText::new(&g.titel)
-                        .font(schrift_halbfett(17.0))
-                        .color(f.text_default),
-                );
-            }
-        }
-    });
-
-    // Teilnehmer-Chips.
     for s in sprecher {
         let name = if s.ist_ich {
             "Ich".to_string()
@@ -415,11 +450,22 @@ fn chat(
     offen: &[crate::modell::OffenerAbschnitt],
     systemton_hinweis: Option<&str>,
 ) {
+    // Innenabstand links/rechts wie im Rest der App, damit Blasen und Avatare
+    // nicht an der Linie zur Seitenleiste (bzw. am Fensterrand) kleben.
+    let rand = 28.0;
+    let verfuegbar = ui.available_rect_before_wrap();
+    let innen = Rect::from_min_max(
+        pos2(verfuegbar.left() + rand, verfuegbar.top()),
+        pos2(verfuegbar.right() - rand, verfuegbar.bottom()),
+    );
+    let mut kind = ui.new_child(egui::UiBuilder::new().max_rect(innen));
+    let ui = &mut kind;
+    ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+
     // Hinweis, wenn der Systemton fehlt.
     if let Some(h) = systemton_hinweis {
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            ui.add_space(28.0);
             Icon::Hinweis.malen(
                 ui,
                 Rect::from_min_size(ui.cursor().min, vec2(13.0, 13.0)),
@@ -478,10 +524,9 @@ fn chat(
             ui.add_space(12.0);
         });
 
-    // Fuß: Hinweis + Knöpfe.
+    // Fuß: Hinweis links, Knöpfe rechts — mit demselben Innenabstand.
     ui.add_space(12.0);
     ui.horizontal(|ui| {
-        ui.add_space(28.0);
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
         Icon::Hinweis.malen(
             ui,
@@ -496,18 +541,7 @@ fn chat(
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let aktiv = !g.abschnitte.is_empty();
-            if knopf(
-                ui,
-                f,
-                Knopfart::Geist,
-                Some(Icon::Kopieren),
-                "Kopieren",
-                aktiv,
-            )
-            .clicked()
-            {
-                a.push(Aktion::GespraechKopieren);
-            }
+            // Rechteste Aktion zuerst („Als Markdown …“), dann links davon „Kopieren“.
             if knopf(
                 ui,
                 f,
@@ -519,6 +553,18 @@ fn chat(
             .clicked()
             {
                 a.push(Aktion::GespraechAlsMarkdown);
+            }
+            if knopf(
+                ui,
+                f,
+                Knopfart::Geist,
+                Some(Icon::Kopieren),
+                "Kopieren",
+                aktiv,
+            )
+            .clicked()
+            {
+                a.push(Aktion::GespraechKopieren);
             }
         });
     });
@@ -537,7 +583,9 @@ fn blase(
 ) {
     let farbe = f.person(farbe_index);
     let inhalt = text.unwrap_or("…");
-    let breite = (ui.available_width() * 0.78).min(640.0);
+    // Höchstens ~75 % der Spalte, damit rechts („Ich“) bzw. links (Andere)
+    // immer Luft zum Rand bleibt und lange Sätze sauber umbrechen.
+    let breite = (ui.available_width() * 0.75).min(640.0);
     let text_breite = (breite - 28.0 - 12.0 - 28.0).max(120.0);
 
     let layout = if ist_ich {
@@ -547,51 +595,74 @@ fn blase(
     };
     ui.with_layout(layout, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        // Avatar.
+        // Avatar: „Ich“ schreibt sich aus, andere zeigen ihren Anfangsbuchstaben.
         let (ar, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
         ui.painter().circle_filled(ar.center(), 14.0, farbe);
-        let initial: String = name
-            .chars()
-            .next()
-            .map(|c| c.to_uppercase().collect())
-            .unwrap_or_default();
-        ui.painter().text(
-            ar.center(),
-            Align2::CENTER_CENTER,
-            initial,
-            schrift_halbfett(12.0),
-            f.text_on_accent,
-        );
+        if ist_ich {
+            ui.painter().text(
+                ar.center(),
+                Align2::CENTER_CENTER,
+                "Ich",
+                schrift_halbfett(11.0),
+                f.text_on_accent,
+            );
+        } else {
+            let initial: String = name
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().collect())
+                .unwrap_or_default();
+            ui.painter().text(
+                ar.center(),
+                Align2::CENTER_CENTER,
+                initial,
+                schrift_halbfett(12.0),
+                f.text_on_accent,
+            );
+        }
         ui.add_space(12.0);
 
         ui.vertical(|ui| {
-            // Name + Zeit.
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-                if ist_ich {
-                    ui.label(
-                        egui::RichText::new(zeit(start_ms))
-                            .font(schrift(11.5))
-                            .color(f.text_faint),
-                    );
-                    ui.label(
-                        egui::RichText::new(name)
-                            .font(schrift_halbfett(12.0))
-                            .color(farbe),
-                    );
-                } else {
+            // Name + Zeit; bei „Ich“ rechtsbündig über der Blase.
+            if ist_ich {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
                     ui.label(
                         egui::RichText::new(name)
                             .font(schrift_halbfett(12.0))
                             .color(farbe),
                     );
                     ui.label(
+                        egui::RichText::new("·")
+                            .font(schrift(11.5))
+                            .color(f.text_faint),
+                    );
+                    ui.label(
                         egui::RichText::new(zeit(start_ms))
                             .font(schrift(11.5))
                             .color(f.text_faint),
                     );
-                }
-            });
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                    ui.label(
+                        egui::RichText::new(name)
+                            .font(schrift_halbfett(12.0))
+                            .color(farbe),
+                    );
+                    ui.label(
+                        egui::RichText::new("·")
+                            .font(schrift(11.5))
+                            .color(f.text_faint),
+                    );
+                    ui.label(
+                        egui::RichText::new(zeit(start_ms))
+                            .font(schrift(11.5))
+                            .color(f.text_faint),
+                    );
+                });
+            }
             ui.add_space(3.0);
             // Blase.
             let ecke = if ist_ich {
