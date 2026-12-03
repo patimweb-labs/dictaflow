@@ -28,6 +28,7 @@ pub enum Icon {
     Minimieren,
     Maximieren,
     Laden,
+    Personen,
 }
 
 impl Icon {
@@ -55,6 +56,7 @@ impl Icon {
             Icon::Minimieren => egui::include_image!("../icons/minus.svg"),
             Icon::Maximieren => egui::include_image!("../icons/maximize-2.svg"),
             Icon::Laden => egui::include_image!("../icons/arrow-down-to-line.svg"),
+            Icon::Personen => egui::include_image!("../icons/users.svg"),
         }
     }
 

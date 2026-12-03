@@ -76,6 +76,26 @@
       "ruhe": {
         "$value": "#FFFFFF1F"
       }
+    },
+    "person": {
+      "1": {
+        "$value": "#60A5FA"
+      },
+      "2": {
+        "$value": "#A78BFA"
+      },
+      "3": {
+        "$value": "#2DD4BF"
+      },
+      "4": {
+        "$value": "#FBBF24"
+      },
+      "5": {
+        "$value": "#FB7185"
+      },
+      "6": {
+        "$value": "#4ADE80"
+      }
     }
   }
 }

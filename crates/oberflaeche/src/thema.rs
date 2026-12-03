@@ -205,6 +205,22 @@ pub fn ton(f: &Farben, t: Ton) -> Color32 {
     }
 }
 
+impl Farben {
+    /// Personenfarben 0…6: 0 ist die Akzentfarbe („Ich“), 1…6 die
+    /// Personenfarben aus den Tokens (Etappe 2: Person 1, 2, …).
+    pub fn person(&self, index: u8) -> Color32 {
+        match index {
+            0 => self.akzent_normal,
+            1 => self.person_1,
+            2 => self.person_2,
+            3 => self.person_3,
+            4 => self.person_4,
+            5 => self.person_5,
+            _ => self.person_6,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,5 +270,22 @@ mod tests {
         assert_eq!(SIZE_KOPF, 48.0);
         assert_eq!(SIZE_SEITENLEISTE, 264.0);
         assert_eq!(RADIUS_PAPIER, 14.0);
+    }
+
+    #[test]
+    fn personenfarben_sind_unterscheidbar() {
+        // Die sechs Personenfarben (plus Akzent für „Ich“) dürfen sich nicht
+        // gleichen — sonst kann man Sprecher nicht auseinanderhalten.
+        for (name, f) in [("hell", &HELL), ("dunkel", &DUNKEL)] {
+            let mut farben = vec![f.akzent_normal];
+            for i in 1..=6 {
+                farben.push(f.person(i));
+            }
+            for i in 0..farben.len() {
+                for j in (i + 1)..farben.len() {
+                    assert_ne!(farben[i], farben[j], "{name}: Farbe {i} == {j}");
+                }
+            }
+        }
     }
 }
