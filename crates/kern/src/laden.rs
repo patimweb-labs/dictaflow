@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use dictaflow_domain::katalog::Modell;
+use dictaflow_domain::katalog::{Modell, Motor};
 use sha2::{Digest, Sha256};
 
 use crate::protokoll;
@@ -240,6 +240,57 @@ pub fn entfernen(ordner: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Unterordner im Modellverzeichnis, die zu keinem Modell des Motors gehören
+/// (alte Modelle aus früheren Versionen), mit ihrer Größe in Bytes, nach Name
+/// sortiert. Das aktuelle Modell liegt im Katalog und wird nie genannt.
+pub fn alte_modelle(motor: Motor, verzeichnis: &Path) -> Vec<(String, u64)> {
+    let bekannte: Vec<&str> = dictaflow_domain::katalog::alle(motor)
+        .iter()
+        .map(|m| m.ordner)
+        .collect();
+    alte_ordner(&bekannte, verzeichnis)
+}
+
+/// Kern der Prüfung: Unterordner, deren Name nicht in `bekannte` steht.
+fn alte_ordner(bekannte: &[&str], verzeichnis: &Path) -> Vec<(String, u64)> {
+    let mut aus: Vec<(String, u64)> = std::fs::read_dir(verzeichnis)
+        .map(|rd| {
+            rd.flatten()
+                .filter_map(|e| {
+                    let pfad = e.path();
+                    if !pfad.is_dir() {
+                        return None;
+                    }
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if bekannte.iter().any(|b| *b == name) {
+                        return None;
+                    }
+                    Some((name, ordner_groesse(&pfad)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    aus.sort();
+    aus
+}
+
+/// Rekursive Größe eines Verzeichnisses in Bytes.
+fn ordner_groesse(pfad: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(pfad) else {
+        return 0;
+    };
+    let mut summe = 0;
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            summe += ordner_groesse(&p);
+        } else if let Ok(m) = e.metadata() {
+            summe += m.len();
+        }
+    }
+    summe
+}
+
 fn groesse(pfad: &Path) -> Option<u64> {
     std::fs::metadata(pfad).ok().map(|m| m.len())
 }
@@ -284,7 +335,7 @@ fn frei(pfad: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dictaflow_domain::katalog::{Datei, Motor};
+    use dictaflow_domain::katalog::Datei;
 
     const MINI: Modell = Modell {
         id: "mini",
@@ -293,14 +344,8 @@ mod tests {
         beschreibung: "",
         repo: "x/y",
         ordner: "mini",
-        sprachen: &[],
         sprachen_text: "",
-        empfohlen: false,
         pruefsummen: true,
-        bauart: dictaflow_domain::katalog::Bauart::Transducer,
-        genauigkeit: 3,
-        tempo: 3,
-        sprache_vorgeben: false,
         dateien: &[Datei {
             pfad: "a.bin",
             bytes: 3,
@@ -356,5 +401,25 @@ mod tests {
     #[test]
     fn freier_platz_ist_lesbar() {
         assert!(frei(&std::env::temp_dir()).unwrap_or(0) > 0);
+    }
+
+    #[test]
+    fn alte_modelle_findet_nur_fremde_ordner() {
+        let d = ordner("alte");
+        // Bekanntes Modell bleibt unerwähnt.
+        std::fs::create_dir_all(d.join("mini")).unwrap();
+        std::fs::write(d.join("mini/a.bin"), b"abc").unwrap();
+        // Fremder Ordner mit Unterordner: 5 + 7 Bytes.
+        std::fs::create_dir_all(d.join("altes-modell/unter")).unwrap();
+        std::fs::write(d.join("altes-modell/x.bin"), b"12345").unwrap();
+        std::fs::write(d.join("altes-modell/unter/y.bin"), b"1234567").unwrap();
+        // Eine Datei direkt im Modellverzeichnis zählt nicht.
+        std::fs::write(d.join("lesemich.txt"), b"xx").unwrap();
+
+        assert_eq!(
+            alte_ordner(&["mini"], &d),
+            vec![("altes-modell".to_string(), 12)]
+        );
+        let _ = std::fs::remove_dir_all(d);
     }
 }

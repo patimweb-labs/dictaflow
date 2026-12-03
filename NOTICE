@@ -2,12 +2,13 @@ DictaFlow bundles or downloads third-party work that is licensed separately
 from this source code (MIT, see LICENSE).
 
 Speech model weights
-  Phonon-2.5 Core ML — https://huggingface.co/FermionResearch/Phonon-2.5-CoreML
+  Phonon-2.5 (Core ML and int8 ONNX)
+  https://huggingface.co/patimweb/phonon-2.5
   (c) Fermion Research, derived from NVIDIA parakeet-tdt-0.6b-v3
   Licence: CC-BY-4.0
   Downloaded on first start, never redistributed in the app bundle.
 
-  Linux and Windows builds use the same model family through sherpa-onnx:
+  Windows and Linux builds run the same weights through sherpa-onnx:
   https://github.com/k2-fsa/sherpa-onnx (Apache-2.0)
 
 Inference runtime (macOS)

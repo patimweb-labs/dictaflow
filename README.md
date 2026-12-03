@@ -68,7 +68,7 @@ subscription and no word limit.
 - **Transcribe files:** drop an audio file into the window.
 - **Runs in the background** with an icon in the menu bar / system tray,
   optionally from login. Sound on start and stop.
-- **25+ languages**, most models detect the language themselves.
+- **25 languages**, detected automatically.
 - **Light, dark, mono** — looks the same on all three systems.
 
 ## Screenshots
@@ -85,21 +85,15 @@ The app is German-first; screenshots show the German interface.
 
 ## Models
 
-A model is downloaded only when you choose it. After that DictaFlow needs no
-internet.
+DictaFlow uses a single model: **Phonon-2.5** by Fermion Research, based on
+NVIDIA Parakeet TDT 0.6B. It detects the language itself across 25 languages.
+The model is downloaded once on first use — never bundled — from the project's
+own mirror: [huggingface.co/patimweb/phonon-2.5](https://huggingface.co/patimweb/phonon-2.5).
+After that DictaFlow needs no internet.
 
-| Model | Languages | Size | Strength |
-| --- | --- | --- | --- |
-| **Phonon-2.5** (macOS only, Neural Engine) | 25, auto-detected | 346 MB | very fast and accurate — default on Mac |
-| **Parakeet v3** | 25 European, auto-detected | 671 MB | default on Windows and Linux |
-| **Canary 180M Flash** | German, English, Spanish, French | 207 MB | very fast and small |
-| **Whisper Large v3 Turbo** | 99 | 1.0 GB | accurate, a bit slower |
-| **Whisper Small** | 99 | 375 MB | solid, medium speed |
-| **Qwen3-ASR 0.6B** | 30, auto-detected | 985 MB | modern, robust in noise |
-| **Cohere Transcribe** | 14 | 2.9 GB | very accurate, large and slower |
-
-The accuracy and speed bars in the app are a rough ranking based on published
-benchmarks (Open ASR Leaderboard, model cards).
+- **macOS:** the CoreML build runs on the Neural Engine (~346 MB).
+- **Windows and Linux:** the same weights as an int8 ONNX model via
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) on the CPU (~670 MB).
 
 ## Compared
 
@@ -110,7 +104,7 @@ benchmarks (Open ASR Leaderboard, model cards).
 | no account, no subscription | ✓ | ✓ | – | varies |
 | push-to-talk with your own key/mouse button | ✓ | – | – | – |
 | fixed target app | ✓ | – | – | – |
-| choose your model | ✓ | – | – | – |
+| one local model, 25 languages | ✓ | – | – | – |
 | same on macOS, Windows, Linux | ✓ | – | ✓ | – |
 
 ## Installation
@@ -160,7 +154,6 @@ Scripts/bundle-macos.sh          # build/DictaFlow.app
 ## License and thanks
 
 DictaFlow is MIT-licensed. Thanks to Fermion Research (Phonon), NVIDIA (Parakeet,
-Canary), OpenAI (Whisper), Alibaba Qwen, Cohere, the
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project, Inter Tight (OFL)
-and Lucide (ISC). Model weights have their own licenses — see each model page and
+the base model), the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project,
+Inter Tight (OFL) and Lucide (ISC). The model weights are CC-BY-4.0 — see
 [NOTICE](NOTICE).

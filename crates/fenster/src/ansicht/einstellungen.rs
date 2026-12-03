@@ -217,8 +217,8 @@ fn zeile(ui: &mut Ui, f: &Farben, trenner: bool, titel: &str, rechts: impl FnOnc
 
 fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let k = m.modell();
-    let fuss = k.mehrsprachig().then(|| format!("{} erkennt die Sprache selbst. Die Auswahl zeigt im Hauptfenster nur die Fehlerrate für deine Sprache.", k.titel));
-    gruppe(ui, f, None, fuss.as_deref(), |ui| {
+    let fuss = format!("{} erkennt die Sprache selbst. Die Auswahl zeigt im Hauptfenster nur die Fehlerrate für deine Sprache.", k.titel);
+    gruppe(ui, f, None, Some(&fuss), |ui| {
         zeile(ui, f, false, "Mikrofon", |ui| {
             let mut namen: Vec<&str> = vec!["Systemvorgabe"];
             namen.extend(m.geraete.iter().map(String::as_str));
@@ -236,16 +236,13 @@ fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 }));
             }
         });
-        if k.mehrsprachig() {
-            zeile(ui, f, true, "Deine Sprache", |ui| {
-                let namen: Vec<&str> = SPRACHEN.iter().map(|s| s.name).collect();
-                if let Some(i) =
-                    wahl::aufklapp(ui, f, "Deine Sprache", m.sprache().name, &namen, true)
-                {
-                    a.push(Aktion::Sprache(SPRACHEN[i].id.into()));
-                }
-            });
-        }
+        zeile(ui, f, true, "Deine Sprache", |ui| {
+            let namen: Vec<&str> = SPRACHEN.iter().map(|s| s.name).collect();
+            if let Some(i) = wahl::aufklapp(ui, f, "Deine Sprache", m.sprache().name, &namen, true)
+            {
+                a.push(Aktion::Sprache(SPRACHEN[i].id.into()));
+            }
+        });
     });
     gruppe(ui, f, Some("Darstellung"), None, |ui| {
         zeile(ui, f, false, "Erscheinungsbild", |ui| {
@@ -418,9 +415,9 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
 
 fn modelle(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let fuss = if m.motor == Motor::Phonon {
-        "Phonon rechnet auf der Neural Engine, alle anderen auf der CPU (sherpa-onnx). Genauigkeit und Tempo: grobe Einordnung nach veröffentlichten Benchmarks (Open ASR Leaderboard, Modellkarten). Lizenzen stehen auf der jeweiligen Modellseite bei Hugging Face."
+        "Phonon-2.5 rechnet auf der Neural Engine (CoreML). Quelle: huggingface.co/patimweb/phonon-2.5."
     } else {
-        "Alle Modelle rechnen lokal auf der CPU (sherpa-onnx). Genauigkeit und Tempo: grobe Einordnung nach veröffentlichten Benchmarks (Open ASR Leaderboard, Modellkarten). Lizenzen stehen auf der jeweiligen Modellseite bei Hugging Face."
+        "Phonon-2.5 rechnet lokal auf der CPU (sherpa-onnx). Quelle: huggingface.co/patimweb/phonon-2.5."
     };
     gruppe(ui, f, None, Some(fuss), |ui| {
         for (i, k) in katalog::alle(m.motor).iter().enumerate() {
@@ -435,6 +432,28 @@ fn modelle(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             modellzeile(ui, m, f, k, a);
         }
     });
+    if !m.alte_modelle.is_empty() {
+        let fuss = format!(
+            "{} Ordner im Modellordner stammen von Modellen, die es nicht mehr gibt. Entfernen gibt den Platz frei — dein aktuelles Modell bleibt unangetastet.",
+            m.alte_modelle.len()
+        );
+        gruppe(ui, f, None, Some(&fuss), |ui| {
+            zeile(ui, f, false, "Alte Modelle", |ui| {
+                if knopf(
+                    ui,
+                    f,
+                    Knopfart::GeistKlein,
+                    None,
+                    &format!("Alte Modelle entfernen ({})", m.alte_modelle_text),
+                    true,
+                )
+                .clicked()
+                {
+                    a.push(Aktion::AlteModelleEntfernen);
+                }
+            });
+        });
+    }
     gruppe(ui, f, None, None, |ui| {
         zeile(ui, f, false, "Ablage", |ui| {
             if knopf(
@@ -472,9 +491,6 @@ fn modellzeile(
                         .font(schrift_halbfett(13.0))
                         .color(f.text_default),
                 );
-                if katalog::ist_empfohlen(m.motor, k) {
-                    abzeichen(ui, "Empfohlen", f.akzent_normal, f.akzent_sanft);
-                }
                 if aktiv {
                     abzeichen(ui, "Aktiv", f.ok_normal, f.ok_sanft);
                 }

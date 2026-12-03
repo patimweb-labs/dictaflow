@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::katalog::{self, Motor};
+
 /// Welche Taste Push-to-Talk auslöst: eine der vier empfohlenen
 /// Modifikatortasten (tippen nichts), eine beliebige Taste oder eine
 /// Maustaste ab der mittleren (links/rechts braucht man zum Klicken).
@@ -326,6 +328,15 @@ impl Einstellungen {
     pub fn als_json(&self) -> String {
         serde_json::to_string_pretty(self).unwrap_or_else(|_| "{}".into())
     }
+
+    /// Kennt der Motor die gespeicherte Modell-ID nicht mehr (Modell entfernt,
+    /// leere Voreinstellung oder falscher Motor), wird stillschweigend auf das
+    /// eine Modell des Motors umgestellt — kein Fehler, kein Datenverlust.
+    pub fn modell_bereinigen(&mut self, motor: Motor) {
+        if katalog::finden(motor, &self.modell).is_none() {
+            self.modell = katalog::standard(motor).id.to_string();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -384,5 +395,38 @@ mod tests {
     fn kaputtes_json_ist_none() {
         assert!(Einstellungen::aus_json("{ nein").is_none());
         assert!(Einstellungen::aus_json(r#"{ "ptt_taste": "kaese" }"#).is_none());
+    }
+
+    #[test]
+    fn entfernte_modell_ids_werden_umgestellt() {
+        let mut e = Einstellungen {
+            modell: "parakeet-0.6b-v3".into(),
+            ..Default::default()
+        };
+        e.modell_bereinigen(Motor::Onnx);
+        assert_eq!(e.modell, "phonon-2.5-onnx");
+
+        let mut e = Einstellungen {
+            modell: "canary-180m-flash".into(),
+            ..Default::default()
+        };
+        e.modell_bereinigen(Motor::Phonon);
+        assert_eq!(e.modell, "phonon-2.5");
+
+        // Die gültige ID bleibt unangetastet.
+        let mut e = Einstellungen {
+            modell: "phonon-2.5".into(),
+            ..Default::default()
+        };
+        e.modell_bereinigen(Motor::Phonon);
+        assert_eq!(e.modell, "phonon-2.5");
+
+        // Eine ID des falschen Motors wird ebenfalls umgestellt.
+        let mut e = Einstellungen {
+            modell: "phonon-2.5-onnx".into(),
+            ..Default::default()
+        };
+        e.modell_bereinigen(Motor::Phonon);
+        assert_eq!(e.modell, "phonon-2.5");
     }
 }

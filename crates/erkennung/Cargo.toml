@@ -5,13 +5,13 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 authors.workspace = true
-description = "DictaFlow: Spracherkennung — Phonon (Neural Engine) auf dem Mac, sherpa-onnx auf Linux"
+description = "DictaFlow: Spracherkennung — Phonon-2.5 (Neural Engine) auf dem Mac, sherpa-onnx auf Windows und Linux"
 build = "build.rs"
 links = "phononbruecke"
 
 [dependencies]
 dictaflow-domain.workspace = true
 thiserror.workspace = true
-# ONNX-Modelle (Parakeet, Canary, Whisper, Qwen3, Cohere) auf der CPU, auf
-# beiden Plattformen; statisch gelinkt, kein C++-Build.
+# Phonon-2.5 als ONNX-Modell auf der CPU (Windows, Linux); statisch gelinkt,
+# kein C++-Build.
 sherpa-onnx = "2.0.3"

@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.2.5" date="2026-12-03">
+      <description><p>Only Phonon-2.5, now served from the project&apos;s own Hugging Face mirror (patimweb/phonon-2.5).</p></description>
+    </release>
     <release version="0.2.4" date="2026-12-03">
       <description><p>New colours in the company design (turquoise accent). Microphone: waits for a device that briefly disappears and says when it falls back to another one.</p></description>
     </release>

@@ -8,7 +8,7 @@ use dictaflow_oberflaeche::icons::Icon;
 use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, Farben};
 
 use crate::aktion::Aktion;
-use crate::modell::{Modell, MotorStatus, Offen, Reiter};
+use crate::modell::{Modell, Offen, Reiter};
 
 /// Das Popover „Modell“ (Kopf und Karte).
 pub fn modellwahl(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
@@ -102,20 +102,8 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
     let titel = ui
         .painter()
         .layout_no_wrap(k.titel.into(), schrift_halbfett(13.0), f.text_default);
-    let tb = titel.size().x;
     ui.painter()
         .galley(pos2(x, rect.top() + 10.0), titel, f.text_default);
-    let mut kind = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(Rect::from_min_size(
-                pos2(x + tb + 6.0, rect.top() + 11.0),
-                vec2(200.0, 16.0),
-            ))
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    );
-    if katalog::ist_empfohlen(m.motor, k) {
-        abzeichen(&mut kind, "Empfohlen", f.akzent_normal, f.akzent_sanft);
-    }
     // Rechts: Fortschritt, „Geladen“ oder Größe.
     let rechts = pos2(rect.right() - 10.0, rect.top() + 18.0);
     if laedt {
@@ -151,29 +139,6 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
     }
     ui.painter()
         .galley(pos2(x, rect.top() + 32.0), beschreibung, f.text_muted);
-    // Genauigkeit und Tempo als kleine Balken rechts (grob, nach Benchmarks).
-    if breite > 330.0 {
-        for (i, (name, wert)) in [("Genauigkeit", k.genauigkeit), ("Tempo", k.tempo)]
-            .into_iter()
-            .enumerate()
-        {
-            let y = rect.top() + 33.0 + i as f32 * 11.0;
-            let rechts = rect.right() - 10.0;
-            let spur = Rect::from_min_max(pos2(rechts - 44.0, y), pos2(rechts, y + 4.0));
-            ui.painter()
-                .rect_filled(spur, CornerRadius::same(2), f.bg_hover);
-            let voll = Rect::from_min_size(spur.min, vec2(spur.width() * wert as f32 / 5.0, 4.0));
-            ui.painter()
-                .rect_filled(voll, CornerRadius::same(2), f.akzent_normal);
-            ui.painter().text(
-                pos2(spur.left() - 6.0, y + 2.0),
-                egui::Align2::RIGHT_CENTER,
-                name,
-                schrift(9.5),
-                f.text_faint,
-            );
-        }
-    }
     let mut aktion = None;
     if laedt {
         let mut k3 = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(
@@ -200,7 +165,6 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
             }
         });
     }
-    let _ = MotorStatus::Fehlt;
     aktion
 }
 

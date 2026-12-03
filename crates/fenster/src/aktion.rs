@@ -14,6 +14,7 @@ pub enum Aktion {
     ModellLaden,
     DownloadAbbrechen,
     ModellLoeschen(&'static str),
+    AlteModelleEntfernen,
     MotorNeuStarten,
     ModellNeuLaden,
     Kopieren,
