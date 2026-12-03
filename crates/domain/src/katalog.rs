@@ -70,7 +70,8 @@ pub struct Modell {
     pub motor: Motor,
     pub titel: &'static str,
     pub beschreibung: &'static str,
-    /// Hugging-Face-Repo.
+    /// Hugging-Face-Repo (`eigentuemer/name`) oder eine volle Basis-URL
+    /// (`https://…`), z. B. eine GitHub-Release mit den Modelldateien.
     pub repo: &'static str,
     /// Ordner unter dem Modellverzeichnis.
     pub ordner: &'static str,
@@ -99,6 +100,9 @@ impl Modell {
     }
 
     pub fn url(&self, datei: &str) -> String {
+        if self.repo.starts_with("https://") {
+            return format!("{}/{}", self.repo.trim_end_matches('/'), datei);
+        }
         format!(
             "https://huggingface.co/{}/resolve/main/{}",
             self.repo, datei
@@ -396,28 +400,34 @@ pub const PARAKEET_V3: Modell = Modell {
     ],
 };
 
-/// Phonon-2.5 als sherpa-onnx-Modell (int8) — nur zum Messen, nicht im
-/// Download-Katalog veröffentlicht. Bauart wie Parakeet v3 (Transducer).
+/// Phonon-2.5 als sherpa-onnx-Modell (int8) für Windows und Linux; auf dem
+/// Mac läuft die CoreML-Fassung ([`PHONON_25`]). Die Gewichte sind Fermions,
+/// eingesetzt in den sherpa-onnx-Graphen von Parakeet v3 (gleiche Bauart),
+/// Verfahren in `Scripts/phonon-onnx.py`. Liegt als eigene Release im
+/// DictaFlow-Repository, frei ladbar, CC-BY-4.0. Gemessen (11 Proben): DE 3,1 %
+/// WER wie das CoreML-Original, Parakeet v3 int8 6,2 %.
 pub const PHONON_25_ONNX: Modell = Modell {
     id: "phonon-2.5-onnx",
     motor: Motor::Onnx,
-    titel: "Phonon-2.5 ONNX",
-    beschreibung: "Phonon-2.5 als sherpa-onnx-Modell (zum Messen)",
-    repo: "",
+    titel: "Phonon-2.5",
+    beschreibung: "25 Sprachen, erkennt die Sprache selbst · genauer als Parakeet",
+    repo: "https://github.com/patimweb-labs/dictaflow/releases/download/modell-phonon-2.5-onnx-1",
     ordner: "sherpa-onnx-phonon-2.5-int8",
     sprachen: ALLE_SPRACHEN,
     sprachen_text: "25 Sprachen",
     empfohlen: false,
-    pruefsummen: false,
+    pruefsummen: true,
     bauart: Bauart::Transducer,
-    genauigkeit: 4,
-    tempo: 4,
+    genauigkeit: 5,
+    tempo: 3,
     sprache_vorgeben: false,
     dateien: &[
         d("encoder.int8.onnx", 652_200_642),
         d("decoder.int8.onnx", 11_845_274),
         d("joiner.int8.onnx", 6_352_027),
         d("tokens.txt", 93_939),
+        d("SHA256SUMS", 328),
+        beiwerk("LICENSE.txt", 0),
     ],
 };
 
@@ -579,7 +589,6 @@ pub fn alle(motor: Motor) -> &'static [Modell] {
             QWEN3,
             COHERE,
             PHONON_25_EN,
-            PHONON_25_ONNX,
         ],
         Motor::Onnx => &[
             PARAKEET_V3,
@@ -588,8 +597,8 @@ pub fn alle(motor: Motor) -> &'static [Modell] {
             WHISPER_SMALL,
             QWEN3,
             COHERE,
-            PARAKEET_V2,
             PHONON_25_ONNX,
+            PARAKEET_V2,
         ],
     }
 }
@@ -679,6 +688,22 @@ mod tests {
         for id in ALLE_SPRACHEN {
             assert!(sprache(id).is_some(), "{id}");
         }
+    }
+
+    #[test]
+    fn url_zeigt_auf_eine_github_release() {
+        assert_eq!(
+            PHONON_25_ONNX.url("tokens.txt"),
+            "https://github.com/patimweb-labs/dictaflow/releases/download/modell-phonon-2.5-onnx-1/tokens.txt"
+        );
+    }
+
+    #[test]
+    fn phonon_onnx_nur_ohne_neural_engine() {
+        assert!(!alle(Motor::Phonon)
+            .iter()
+            .any(|m| m.id == PHONON_25_ONNX.id));
+        assert!(alle(Motor::Onnx).iter().any(|m| m.id == PHONON_25_ONNX.id));
     }
 
     #[test]

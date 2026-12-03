@@ -454,7 +454,7 @@ def main() -> None:
     (out_dir / "LICENSE.txt").write_text(
         "Phonon-2.5 — Gewichte unter CC-BY-4.0.\n"
         "Namensnennung: FermionResearch (https://huggingface.co/FermionResearch/Phonon-2.5).\n"
-        "Basis: NVIDIA Parakeet TDT 0.6B v3 (nvidia/parakeet-tdt-0.6b-v3), Apache-2.0.\n"
+        "Basis: NVIDIA Parakeet TDT 0.6B v3 (nvidia/parakeet-tdt-0.6b-v3), CC-BY-4.0.\n"
         "Vollständiger Lizenztext der Gewichte: LICENSE-WEIGHTS-CC-BY-4.0.txt im "
         "Phonon-2.5-Repository.\n", encoding="utf-8")
 
@@ -474,7 +474,7 @@ def main() -> None:
         readme.append(f"- `{name}` · {sizes[name]} Bytes · sha256 {sums[name]}")
     readme += ["", "## Herkunft und Lizenz", "",
                "- Gewichte: Phonon-2.5, FermionResearch, CC-BY-4.0.",
-               "- Basis: nvidia/parakeet-tdt-0.6b-v3, Apache-2.0.",
+               "- Basis: nvidia/parakeet-tdt-0.6b-v3, CC-BY-4.0.",
                "- Umwandlung: Scripts/phonon-onnx.py in diesem Repository.", ""]
     (out_dir / "README.md").write_text("\n".join(readme), encoding="utf-8")
 

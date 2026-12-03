@@ -90,7 +90,7 @@ Internet mehr.
 
 | Modell | Sprachen | Größe | Stärke |
 | --- | --- | --- | --- |
-| **Phonon-2.5** (nur macOS, Neural Engine) | 25, erkennt selbst | 346 MB | sehr schnell und genau — Standard auf dem Mac |
+| **Phonon-2.5** | 25, erkennt selbst | 346 MB (Mac) / 670 MB | am genauesten; auf dem Mac auf der Neural Engine und dort Standard, auf Windows und Linux auf der CPU |
 | **Parakeet v3** | 25 europäische, erkennt selbst | 671 MB | Standard auf Windows und Linux |
 | **Canary 180M Flash** | Deutsch, Englisch, Spanisch, Französisch | 207 MB | sehr schnell und klein |
 | **Whisper Large v3 Turbo** | 99 | 1,0 GB | genau, etwas langsamer |
