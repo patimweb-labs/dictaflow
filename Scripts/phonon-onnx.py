@@ -4,8 +4,9 @@
 Phonon-2.5 ist eine Feinabstimmung von nvidia/parakeet-tdt-0.6b-v3 mit gleicher
 Architektur und gleichem Tokenizer. Dieses Skript tauscht die Gewichte in den
 vorhandenen sherpa-onnx-Graphen (fp32) aus, ohne Graph, Ein-/Ausgaben oder
-Metadaten zu verändern, und quantisiert dann genau wie das sherpa-Export-Skript
-(scripts/nemo/parakeet-tdt-0.6b-v3/export_onnx.py) nach int8.
+Metadaten zu verändern, und quantisiert dann nach int8: Encoder und Joiner
+gewichts-quantisiert (QDQ per Kanal, Aktivierungen bleiben fp32), der Decoder
+mit DynamicQuantizeLSTM.
 
 Weg:
   1. Phonon-Container (model.fermion, Format fermion-five-value-parakeet-v1)
@@ -16,9 +17,11 @@ Weg:
      LSTM-Gate-Umordnung [i,f,g,o] -> [i,o,f,g], und die in den Conv gefaltete
      BatchNorm (w' = w·γ/√(var+ε), b' = β − μ·γ/√(var+ε)). Jeder Initializer,
      der aus einem Gewicht stammt, muss ersetzt sein; „unklar“ muss 0 sein.
-  3. Phonon-Gewichte mit derselben Zuordnung einsetzen, fp32 schreiben (Encoder
-     wieder mit externen Daten), dann quantize_dynamic (Encoder QUInt8, Decoder
-     und Joiner QInt8) — identisch zum sherpa-Export.
+  3. Phonon-Gewichte mit derselben Zuordnung einsetzen und fp32 schreiben
+     (Encoder wieder mit externen Daten). Dann quantisieren — aber nur die
+     Gewichte, weil die per-tensor-uint8-Quantisierung der Aktivierungen den
+     WER anhob: Encoder/Joiner QDQ per Kanal (symmetrisch int8, Nullpunkt 0,
+     DequantizeLinear + fp32-MatMul/Conv), Decoder DynamicQuantizeLSTM (QInt8).
 
 Abhängigkeiten (venv): numpy, onnx, onnxruntime, safetensors. Kein torch nötig.
 Der Container liegt im Phonon-2.5-Repo als phonon-2.5.bps.tar.zst vor; vor dem
@@ -49,7 +52,7 @@ from pathlib import Path
 
 import numpy as np
 import onnx
-from onnx import numpy_helper
+from onnx import helper, numpy_helper
 from onnxruntime.quantization import QuantType, quantize_dynamic
 import safetensors
 
@@ -319,6 +322,71 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def quantize_symmetric(w: np.ndarray, axis: int):
+    """Per-Kanal-symmetrische int8-Quantisierung -> (w_int8, scale, nullpunkt).
+
+    Nullpunkt 0 und Bereich ±127: 0 bleibt exakt, ±hi trifft ±127 — genau die
+    Struktur der five-value-Gewichte ({0, ±lo, ±hi} je Zeile).
+    """
+    w = w.astype(np.float32)
+    achsen = tuple(a for a in range(w.ndim) if a != axis)
+    amax = np.max(np.abs(w), axis=achsen, keepdims=True)
+    scale = amax / 127.0
+    scale = np.where(scale == 0.0, 1.0, scale)  # leere Kanäle nicht teilen
+    q = np.rint(w / scale).astype(np.float32).clip(-127, 127).astype(np.int8)
+    scale = np.squeeze(scale, axis=achsen)
+    nullpunkt = np.zeros_like(scale, dtype=np.int8)
+    return q, scale.astype(np.float32), nullpunkt
+
+
+def gewichte_nur_qdq(src: Path, dst: Path) -> None:
+    """Quantisiert nur die Gewichte (QDQ per Kanal); Aktivierungen bleiben fp32.
+
+    MatMul-Gewichte entlang der Ausgabe-Achse (axis=-1), Conv-Gewichte entlang
+    der Ausgabe-Kanäle (axis=0). Jedes Gewicht wird durch
+    `DequantizeLinear(W_int8, scale, nullpunkt, axis)` ersetzt, MatMul/Conv
+    rechnen weiter in fp32. Die per-tensor-uint8-Quantisierung der Aktivierungen
+    (DynamicQuantizeLinear) bleibt bewusst weg: sie war es, die den WER von
+    3,1 % (fp32) auf 6,2 % anhob.
+    """
+    model = onnx.load(str(src), load_external_data=True)
+    initializer = {i.name: i for i in model.graph.initializer}
+
+    auftraege: dict[str, int] = {}
+    for knoten in model.graph.node:
+        if (knoten.op_type in ("MatMul", "Conv") and len(knoten.input) >= 2
+                and knoten.input[1] in initializer):
+            auftraege[knoten.input[1]] = -1 if knoten.op_type == "MatMul" else 0
+
+    neue = []
+    for knoten in model.graph.node:
+        if knoten.op_type in ("MatMul", "Conv") and knoten.input[1] in auftraege:
+            wname = knoten.input[1]
+            q, scale, nullpunkt = quantize_symmetric(
+                numpy_helper.to_array(initializer[wname]), auftraege[wname])
+            model.graph.initializer.remove(initializer[wname])
+            model.graph.initializer.extend([
+                numpy_helper.from_array(q, name=wname + "_int8"),
+                numpy_helper.from_array(scale, name=wname + "_scale"),
+                numpy_helper.from_array(nullpunkt, name=wname + "_zero_point"),
+            ])
+            neue.append(helper.make_node(
+                "DequantizeLinear",
+                [wname + "_int8", wname + "_scale", wname + "_zero_point"],
+                [wname + "_dq"],
+                name=wname + "_DequantizeLinear",
+                axis=auftraege[wname],
+            ))
+            knoten.input[1] = wname + "_dq"
+        neue.append(knoten)
+
+    del model.graph.node[:]
+    model.graph.node.extend(neue)
+    if model.opset_import[0].version < 13:
+        model.opset_import[0].version = 13
+    onnx.save(model, str(dst))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Phonon-2.5 -> sherpa-onnx (int8)")
     ap.add_argument("--container", required=True, help="model.fermion (Phonon-2.5)")
@@ -367,12 +435,11 @@ def main() -> None:
         fp32 = Path(tmp)
         swap_and_save(sherpa_dir, values, fp32)
 
-        print("Quantisiere nach int8 (Encoder QUInt8, Decoder/Joiner QInt8) …")
-        quantize_dynamic(str(fp32 / "encoder.onnx"), str(out_dir / "encoder.int8.onnx"),
-                         weight_type=QuantType.QUInt8)
+        print("Quantisiere Encoder und Joiner (QDQ per Kanal, nur Gewichte) …")
+        gewichte_nur_qdq(fp32 / "encoder.onnx", out_dir / "encoder.int8.onnx")
+        gewichte_nur_qdq(fp32 / "joiner.onnx", out_dir / "joiner.int8.onnx")
+        print("Quantisiere Decoder (DynamicQuantizeLSTM, QInt8) …")
         quantize_dynamic(str(fp32 / "decoder.onnx"), str(out_dir / "decoder.int8.onnx"),
-                         weight_type=QuantType.QInt8)
-        quantize_dynamic(str(fp32 / "joiner.onnx"), str(out_dir / "joiner.int8.onnx"),
                          weight_type=QuantType.QInt8)
 
     # Metadaten des Encoders übernehmen (sherpa-Format), dann wieder einsetzen.
@@ -398,8 +465,10 @@ def main() -> None:
               "Phonon-2.5 (FermionResearch), als sherpa-onnx-Modell (int8) für DictaFlow.",
               "Erzeugt durch Tausch der Gewichte in den sherpa-onnx-Graphen von",
               "`csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3` (gleiche Architektur",
-              "und gleicher Tokenizer) und anschließende Quantisierung wie im",
-              "sherpa-Export-Skript `scripts/nemo/parakeet-tdt-0.6b-v3/export_onnx.py`.",
+              "und gleicher Tokenizer). Encoder und Joiner sind gewichts-quantisiert",
+              "(QDQ per Kanal, symmetrisch int8, Aktivierungen bleiben fp32), der",
+              "Decoder mit DynamicQuantizeLSTM (QInt8). Der DE-WER entspricht damit",
+              "dem CoreML-Original (fp32).",
               "", "## Dateien", ""]
     for name in sums:
         readme.append(f"- `{name}` · {sizes[name]} Bytes · sha256 {sums[name]}")

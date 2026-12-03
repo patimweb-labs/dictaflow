@@ -414,9 +414,9 @@ pub const PHONON_25_ONNX: Modell = Modell {
     tempo: 4,
     sprache_vorgeben: false,
     dateien: &[
-        d("encoder.int8.onnx", 652_282_382),
+        d("encoder.int8.onnx", 652_200_642),
         d("decoder.int8.onnx", 11_845_274),
-        d("joiner.int8.onnx", 6_355_277),
+        d("joiner.int8.onnx", 6_352_027),
         d("tokens.txt", 93_939),
     ],
 };
