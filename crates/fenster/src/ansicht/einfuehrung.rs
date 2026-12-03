@@ -208,11 +208,7 @@ fn waehler(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         a.push(Aktion::ModellLaden);
     }
     ui.add_space(16.0);
-    let quelle = if k.pruefsummen {
-        "Quelle: Hugging Face · Prüfsummen werden nach dem Laden kontrolliert."
-    } else {
-        "Quelle: Hugging Face · Dateigrößen werden nach dem Laden kontrolliert."
-    };
+    let quelle = "Quelle: huggingface.co/patimweb/phonon-2.5 · Prüfsummen werden nach dem Laden kontrolliert.";
     ui.label(
         egui::RichText::new(quelle)
             .font(schrift(11.0))

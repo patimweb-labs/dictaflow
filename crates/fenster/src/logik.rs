@@ -117,7 +117,12 @@ pub struct App {
 impl App {
     pub fn neu(ctx: &egui::Context, plattform: Plattform) -> Self {
         dictaflow_oberflaeche::einrichten(ctx);
-        let einstellungen = speicher::einstellungen_laden();
+        let mut einstellungen = speicher::einstellungen_laden();
+        let vorher = einstellungen.modell.clone();
+        einstellungen.modell_bereinigen(MOTOR);
+        if einstellungen.modell != vorher {
+            speicher::einstellungen_sichern(&einstellungen);
+        }
         let verlauf = speicher::verlauf_laden();
         let mut m = Modell::neu(plattform, MOTOR, einstellungen, verlauf);
         let (tx, rx) = channel();
@@ -168,6 +173,7 @@ impl App {
         app.m.beim_anmelden = system::beim_anmelden();
         app.geraete_lesen();
         app.installiert_lesen();
+        app.alte_modelle_lesen();
         app.motor_starten();
         app.tasten_pruefen();
         protokoll!("start: {} {:?}", env!("CARGO_PKG_VERSION"), MOTOR);
@@ -199,6 +205,19 @@ impl App {
             .collect();
     }
 
+    /// Alte Modellordner ermitteln (Name, Bytes) und ihre Größe als Anzeige.
+    fn alte_modelle_lesen(&mut self) {
+        self.m.alte_modelle = laden::alte_modelle(MOTOR, &pfade::modelle());
+        let gesamt: u64 = self.m.alte_modelle.iter().map(|(_, b)| b).sum();
+        self.m.alte_modelle_text = if gesamt == 0 {
+            String::new()
+        } else if gesamt >= 1_000_000_000 {
+            format!("{:.1} GB", gesamt as f64 / 1e9).replace('.', ",")
+        } else {
+            format!("{:.0} MB", gesamt as f64 / 1e6)
+        };
+    }
+
     fn hinweis(&mut self, text: &str) {
         self.m.hinweis = Some(text.into());
         self.hinweis_bis = Some(Instant::now() + Duration::from_millis(2200));
@@ -226,7 +245,6 @@ impl App {
         let tx = self.tx.clone();
         let wecken = self.wecker();
         let ordner = pfade::modell(k.ordner);
-        let sprache = self.m.einstellungen.sprache.clone();
         self.m.status = MotorStatus::Startet {
             stufe: String::new(),
             seit_s: 0,
@@ -254,7 +272,7 @@ impl App {
                     }
                 }
                 let t = Instant::now();
-                let ergebnis = Erkenner::laden(k, &ordner, &sprache, &mut |stufe, wert| {
+                let ergebnis = Erkenner::laden(k, &ordner, &mut |stufe, wert| {
                     let text = match wert {
                         Some(w) => format!("{stufe} · {} %", (w * 100.0) as u32),
                         None => stufe.to_string(),
@@ -884,7 +902,19 @@ impl App {
                         self.problem(f.to_string(), None);
                     }
                     self.installiert_lesen();
+                    self.alte_modelle_lesen();
                 }
+            }
+            Aktion::AlteModelleEntfernen => {
+                let namen: Vec<String> =
+                    self.m.alte_modelle.iter().map(|(n, _)| n.clone()).collect();
+                for name in namen {
+                    if let Err(f) = laden::entfernen(&pfade::modelle().join(&name)) {
+                        self.problem(f.to_string(), None);
+                    }
+                }
+                self.alte_modelle_lesen();
+                self.installiert_lesen();
             }
             Aktion::MotorNeuStarten => self.motor_starten(),
             Aktion::ModellNeuLaden => {
@@ -976,6 +1006,7 @@ impl App {
                     self.geraete_lesen();
                     self.m.aufnahmen_groesse = groesse_text(&pfade::aufnahmen());
                     self.m.ptt_freigabe = system::freigabe();
+                    self.alte_modelle_lesen();
                 }
                 if o == Offen::Mikrofon {
                     self.geraete_lesen();
@@ -989,15 +1020,6 @@ impl App {
             Aktion::Sprache(s) => {
                 self.m.einstellungen.sprache = s;
                 self.sichern();
-                // Canary, Whisper und Cohere bekommen die Sprache beim Laden.
-                let k = self.m.modell();
-                let geladen = self.erkenner.as_ref().map(|e| e.sprache());
-                if k.sprache_vorgeben
-                    && geladen.is_some_and(|g| g != k.sprache_fuer(&self.m.einstellungen.sprache))
-                    && !self.m.beschaeftigt()
-                {
-                    self.motor_starten();
-                }
             }
             Aktion::Mikrofon(g) => {
                 if !self.m.beschaeftigt() {

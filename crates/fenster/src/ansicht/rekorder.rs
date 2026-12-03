@@ -1,6 +1,6 @@
 //! Aufnahmebereich: Knopf, Uhr, Welle, Chips.
 
-use dictaflow_domain::katalog::{self, SPRACHEN};
+use dictaflow_domain::katalog::SPRACHEN;
 use dictaflow_oberflaeche::bausteine::{self, aufnahmeknopf, chip, taste, welle, Wellenart};
 use dictaflow_oberflaeche::egui::{self, pos2, vec2, Sense, Stroke, Ui};
 use dictaflow_oberflaeche::icons::Icon;
@@ -107,45 +107,18 @@ fn de_zahl(x: f32) -> String {
 }
 
 fn sprachchip(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
-    let k = m.modell();
-    if !k.mehrsprachig() {
-        let name = k
-            .sprachen
-            .first()
-            .and_then(|id| katalog::sprache(id))
-            .map(|s| s.name)
-            .unwrap_or("Englisch");
-        chip(ui, f, Icon::Globus, name, None, false, false)
-            .on_hover_text(format!("Dieses Modell versteht nur {name}."));
-        return;
-    }
     let s = m.sprache();
-    // Die Fehlerraten stammen von Phonon-2.5 (= Parakeet v3); für andere Modelle nicht.
-    let mit_wer = matches!(k.bauart, katalog::Bauart::Phonon) || k.id == katalog::PARAKEET_V3.id;
     let wer = format!("{} % WER", de_zahl(s.wer));
-    let (name, hinweis) = if k.sprache_vorgeben && !k.kann(s.id) {
-        (
-            "Englisch",
-            format!("{} kann {} nicht — es erkennt Englisch.", k.titel, s.name),
-        )
-    } else if k.sprache_vorgeben {
-        (
-            s.name,
-            format!("{} erkennt in dieser Sprache. Klicken zum Ändern.", k.titel),
-        )
-    } else {
-        (s.name, "Das Modell erkennt die Sprache selbst. Hier siehst du, wie genau es in deiner Sprache ist.".into())
-    };
     let r = chip(
         ui,
         f,
         Icon::Globus,
-        name,
-        mit_wer.then_some(wer.as_str()),
+        s.name,
+        Some(wer.as_str()),
         false,
         true,
     )
-    .on_hover_text(hinweis);
+    .on_hover_text("Das Modell erkennt die Sprache selbst. Hier siehst du, wie genau es in deiner Sprache ist.");
     if r.clicked() {
         a.push(Aktion::Oeffnen(if m.offen == Offen::Sprache {
             Offen::Nichts

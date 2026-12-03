@@ -54,7 +54,6 @@ pub enum Fehler {
 pub struct Erkenner {
     innen: Arc<Innen>,
     modell: &'static Modell,
-    sprache: &'static str,
 }
 
 impl std::fmt::Debug for Erkenner {
@@ -68,16 +67,12 @@ impl std::fmt::Debug for Erkenner {
 impl Erkenner {
     /// Lädt `modell` aus `ordner` (dem Modellordner selbst). Kann beim ersten
     /// Mal lange dauern (Phonon übersetzt für die Neural Engine) — nie auf dem
-    /// Oberflächen-Thread aufrufen. `sprache` gilt für Modelle, die sie
-    /// vorgegeben brauchen (Canary, Whisper, Cohere); `fortschritt` bekommt
-    /// Stufe und 0…1.
+    /// Oberflächen-Thread aufrufen. `fortschritt` bekommt Stufe und 0…1.
     pub fn laden(
         modell: &'static Modell,
         ordner: &Path,
-        sprache: &str,
         fortschritt: &mut dyn FnMut(&str, Option<f32>),
     ) -> Result<Self, Fehler> {
-        let sprache = modell.sprache_fuer(sprache);
         let laden_fehler = |grund| Fehler::Laden {
             titel: modell.titel,
             grund,
@@ -89,21 +84,14 @@ impl Erkenner {
             }
             #[cfg(not(target_os = "macos"))]
             Motor::Phonon => return Err(Fehler::FalscherMotor(modell.titel)),
-            Motor::Onnx => Innen::Onnx(
-                onnx::Innen::laden(modell, ordner, sprache, fortschritt).map_err(laden_fehler)?,
-            ),
+            Motor::Onnx => {
+                Innen::Onnx(onnx::Innen::laden(ordner, fortschritt).map_err(laden_fehler)?)
+            }
         };
         Ok(Self {
             innen: Arc::new(innen),
             modell,
-            sprache,
         })
-    }
-
-    /// Die Sprache, mit der das Modell geladen wurde (bei Modellen, die sie
-    /// vorgegeben brauchen; sonst die gewählte oder „en“).
-    pub fn sprache(&self) -> &'static str {
-        self.sprache
     }
 
     pub fn modell(&self) -> &'static Modell {
@@ -123,7 +111,7 @@ impl Erkenner {
 }
 
 /// Leerraum zusammenfassen, Ränder abschneiden und kein Leerzeichen vor
-/// Satzzeichen (Canary liefert „sein .“).
+/// Satzzeichen (der Transcriber liefert „sein .“).
 fn glaetten(text: &str) -> String {
     let mut aus = String::with_capacity(text.len());
     for wort in text.split_whitespace() {
@@ -153,8 +141,8 @@ mod tests {
 
     #[test]
     fn fehlende_dateien_ergeben_einen_ladefehler() {
-        let k = &dictaflow_domain::katalog::CANARY_FLASH;
-        let fehler = Erkenner::laden(k, Path::new("/nirgends"), "de", &mut |_, _| {}).unwrap_err();
+        let k = &dictaflow_domain::katalog::PHONON_25_ONNX;
+        let fehler = Erkenner::laden(k, Path::new("/nirgends"), &mut |_, _| {}).unwrap_err();
         assert!(matches!(fehler, Fehler::Laden { .. }));
     }
 }

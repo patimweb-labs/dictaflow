@@ -190,6 +190,10 @@ pub struct Modell {
     pub offen: Offen,
     pub ziehen: bool,
     pub aufnahmen_groesse: String,
+    /// Alte Modellordner (Name, Bytes), die zu keinem Katalog-Modell gehören.
+    pub alte_modelle: Vec<(String, u64)>,
+    /// Anzeige der Gesamtgröße dieser Ordner (leer = keine).
+    pub alte_modelle_text: String,
     /// Sekunden seit Start, für Blinken und Pulsieren.
     pub zeit: f64,
 }
@@ -232,6 +236,8 @@ impl Modell {
             offen: Offen::Nichts,
             ziehen: false,
             aufnahmen_groesse: String::new(),
+            alte_modelle: Vec::new(),
+            alte_modelle_text: String::new(),
             zeit: 0.0,
         }
     }

@@ -84,7 +84,10 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     let mut laden = kein.clone();
     laden.status = MotorStatus::Download {
         anteil: 0.42,
-        text: "145 von 346 MB · 38 MB/s".into(),
+        text: format!(
+            "145 von {} MB · 38 MB/s",
+            katalog::standard(motor).megabytes()
+        ),
     };
     laden.laedt = Some(katalog::standard(motor).id);
 
@@ -143,9 +146,10 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         ("13-modellwahl", wahl.clone(), false),
         ("14-modellwahl-dunkel", wahl, true),
         ("15-einstellungen-ptt", einst, false),
-        ("16-einstellungen-modelle", einst_m, true),
-        ("17-leer", leer, false),
-        ("18-ptt-dunkel", ptt.clone(), true),
-        ("19-ptt", ptt, false),
+        ("16-einstellungen-modelle", einst_m.clone(), false),
+        ("17-einstellungen-modelle-dunkel", einst_m, true),
+        ("18-leer", leer, false),
+        ("19-ptt-dunkel", ptt.clone(), true),
+        ("20-ptt", ptt, false),
     ]
 }

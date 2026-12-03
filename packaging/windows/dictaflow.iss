@@ -8,7 +8,7 @@
 
 #define AppName "DictaFlow"
 #ifndef AppVersion
-#define AppVersion "0.2.4"
+#define AppVersion "0.2.5"
 #endif
 #define AppPublisher "Patrick Weppelmann"
 #define AppExeName "dictaflow.exe"

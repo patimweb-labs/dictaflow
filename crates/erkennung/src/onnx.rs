@@ -1,15 +1,10 @@
-//! ONNX-Modelle über sherpa-onnx auf der CPU: Parakeet (Transducer), Canary,
-//! Whisper, Qwen3-ASR und Cohere Transcribe.
+//! ONNX-Modelle über sherpa-onnx auf der CPU: Phonon-2.5 als NeMo-Transducer
+//! (die sherpa-onnx-Graphen von Parakeet TDT 0.6B mit Fermions Gewichten).
 
 use std::path::Path;
 use std::sync::Mutex;
 
-use dictaflow_domain::katalog::{Bauart, Modell};
-use sherpa_onnx::{
-    OfflineCanaryModelConfig, OfflineCohereTranscribeModelConfig, OfflineQwen3ASRModelConfig,
-    OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig,
-    OfflineWhisperModelConfig,
-};
+use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig, OfflineTransducerModelConfig};
 
 pub struct Innen {
     erkenner: Mutex<OfflineRecognizer>,
@@ -17,9 +12,7 @@ pub struct Innen {
 
 impl Innen {
     pub fn laden(
-        modell: &Modell,
         ordner: &Path,
-        sprache: &str,
         fortschritt: &mut dyn FnMut(&str, Option<f32>),
     ) -> Result<Self, String> {
         fortschritt("Modell wird geladen …", None);
@@ -31,59 +24,13 @@ impl Innen {
             .unwrap_or(2);
         let mut c = OfflineRecognizerConfig::default();
         let mc = &mut c.model_config;
-        match modell.bauart {
-            Bauart::Transducer => {
-                mc.transducer = OfflineTransducerModelConfig {
-                    encoder: datei("encoder.int8.onnx"),
-                    decoder: datei("decoder.int8.onnx"),
-                    joiner: datei("joiner.int8.onnx"),
-                };
-                mc.tokens = datei("tokens.txt");
-                mc.model_type = Some("nemo_transducer".into());
-            }
-            Bauart::Canary => {
-                mc.canary = OfflineCanaryModelConfig {
-                    encoder: datei("encoder.int8.onnx"),
-                    decoder: datei("decoder.int8.onnx"),
-                    src_lang: Some(sprache.into()),
-                    tgt_lang: Some(sprache.into()),
-                    use_pnc: true,
-                };
-                mc.tokens = datei("tokens.txt");
-            }
-            Bauart::Whisper(praefix) => {
-                mc.whisper = OfflineWhisperModelConfig {
-                    encoder: datei(&format!("{praefix}-encoder.int8.onnx")),
-                    decoder: datei(&format!("{praefix}-decoder.int8.onnx")),
-                    language: Some(sprache.into()),
-                    task: Some("transcribe".into()),
-                    tail_paddings: -1,
-                    ..Default::default()
-                };
-                mc.tokens = datei(&format!("{praefix}-tokens.txt"));
-            }
-            Bauart::Qwen3 => {
-                mc.qwen3_asr = OfflineQwen3ASRModelConfig {
-                    conv_frontend: datei("conv_frontend.onnx"),
-                    encoder: datei("encoder.int8.onnx"),
-                    decoder: datei("decoder.int8.onnx"),
-                    tokenizer: datei("tokenizer"),
-                    max_new_tokens: 512,
-                    ..Default::default()
-                };
-            }
-            Bauart::Cohere => {
-                mc.cohere_transcribe = OfflineCohereTranscribeModelConfig {
-                    encoder: datei("encoder.int8.onnx"),
-                    decoder: datei("decoder.int8.onnx"),
-                    language: Some(sprache.into()),
-                    use_punct: true,
-                    use_itn: true,
-                };
-                mc.tokens = datei("tokens.txt");
-            }
-            Bauart::Phonon => return Err("Phonon läuft nicht über ONNX.".into()),
-        }
+        mc.transducer = OfflineTransducerModelConfig {
+            encoder: datei("encoder.int8.onnx"),
+            decoder: datei("decoder.int8.onnx"),
+            joiner: datei("joiner.int8.onnx"),
+        };
+        mc.tokens = datei("tokens.txt");
+        mc.model_type = Some("nemo_transducer".into());
         mc.num_threads = threads;
         c.feat_config.sample_rate = crate::RATE as i32;
         let erkenner = OfflineRecognizer::create(&c)

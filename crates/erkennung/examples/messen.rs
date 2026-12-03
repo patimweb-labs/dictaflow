@@ -68,24 +68,20 @@ fn main() {
             continue;
         };
         let mut summe = [(0usize, 0usize, 0f64, 0f64); 2]; // (fehler, woerter, audio_s, rechen_s) je Sprache
-        let mut geladen: Option<(String, dictaflow_erkennung::Erkenner)> = None;
+        let mut geladen: Option<dictaflow_erkennung::Erkenner> = None;
         let t0 = Instant::now();
         for (name, text) in &referenz {
             let sprache = if name.starts_with("de") { "de" } else { "en" };
-            if k.sprache_vorgeben && geladen.as_ref().is_none_or(|(s, _)| s != sprache) {
-                geladen = None;
-            }
             if geladen.is_none() {
                 let e = dictaflow_erkennung::Erkenner::laden(
                     k,
                     &modelle.join(k.ordner),
-                    sprache,
                     &mut |_, _| {},
                 )
                 .expect("laden");
-                geladen = Some((sprache.into(), e));
+                geladen = Some(e);
             }
-            let (_, e) = geladen.as_ref().expect("geladen");
+            let e = geladen.as_ref().expect("geladen");
             let s = wav(&proben.join(format!("{name}.wav")));
             let t = Instant::now();
             let h = e.erkennen(&s).expect("erkennen");

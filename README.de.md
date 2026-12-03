@@ -70,7 +70,7 @@ kein Abo und kein Wortlimit.
 - **Dateien transkribieren:** Audiodatei ins Fenster ziehen, Text kommt.
 - **Läuft im Hintergrund** mit Symbol in der Menüleiste bzw. im Infobereich, auf
   Wunsch ab der Anmeldung. Ton bei Start und Stopp.
-- **25+ Sprachen**, die meisten Modelle erkennen die Sprache selbst.
+- **25 Sprachen**, automatisch erkannt.
 - **Hell, dunkel, mono** — sieht auf allen drei Systemen gleich aus.
 
 ## So sieht es aus
@@ -85,21 +85,16 @@ kein Abo und kein Wortlimit.
 
 ## Modelle
 
-Ein Modell wird nur geladen, wenn du es auswählst. Danach braucht DictaFlow kein
-Internet mehr.
+DictaFlow nutzt ein einziges Modell: **Phonon-2.5** von Fermion Research, auf
+Basis von NVIDIA Parakeet TDT 0.6B. Es erkennt die Sprache selbst, in 25
+Sprachen. Das Modell wird beim ersten Gebrauch einmalig geladen — nie
+mitgeliefert — aus dem eigenen Spiegel:
+[huggingface.co/patimweb/phonon-2.5](https://huggingface.co/patimweb/phonon-2.5).
+Danach braucht DictaFlow kein Internet mehr.
 
-| Modell | Sprachen | Größe | Stärke |
-| --- | --- | --- | --- |
-| **Phonon-2.5** | 25, erkennt selbst | 346 MB (Mac) / 670 MB | am genauesten; auf dem Mac auf der Neural Engine und dort Standard, auf Windows und Linux auf der CPU |
-| **Parakeet v3** | 25 europäische, erkennt selbst | 671 MB | Standard auf Windows und Linux |
-| **Canary 180M Flash** | Deutsch, Englisch, Spanisch, Französisch | 207 MB | sehr schnell und klein |
-| **Whisper Large v3 Turbo** | 99 | 1,0 GB | genau, etwas langsamer |
-| **Whisper Small** | 99 | 375 MB | solide, mittelschnell |
-| **Qwen3-ASR 0.6B** | 30, erkennt selbst | 985 MB | modern, robust bei Rauschen |
-| **Cohere Transcribe** | 14 | 2,9 GB | sehr genau, groß und langsamer |
-
-Die Balken für Genauigkeit und Tempo in der App sind eine grobe Einordnung nach
-veröffentlichten Benchmarks (Open ASR Leaderboard, Modellkarten).
+- **macOS:** die CoreML-Fassung rechnet auf der Neural Engine (~346 MB).
+- **Windows und Linux:** dieselben Gewichte als int8-ONNX-Modell über
+  [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) auf der CPU (~670 MB).
 
 ## Im Vergleich
 
@@ -110,7 +105,7 @@ veröffentlichten Benchmarks (Open ASR Leaderboard, Modellkarten).
 | ohne Konto und Abo | ✓ | ✓ | – | unterschiedlich |
 | Push-to-Talk mit eigener Taste/Maustaste | ✓ | – | – | – |
 | feste Ziel-App | ✓ | – | – | – |
-| Modell frei wählbar | ✓ | – | – | – |
+| ein lokales Modell, 25 Sprachen | ✓ | – | – | – |
 | macOS, Windows, Linux gleich | ✓ | – | ✓ | – |
 
 ## Installation
@@ -161,7 +156,6 @@ Scripts/bundle-macos.sh          # build/DictaFlow.app
 ## Lizenz und Dank
 
 DictaFlow steht unter der MIT-Lizenz. Danke an: Fermion Research (Phonon), NVIDIA
-(Parakeet, Canary), OpenAI (Whisper), Alibaba Qwen, Cohere, das
-[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)-Projekt, Inter Tight (OFL) und
-Lucide (ISC). Die Modellgewichte haben eigene Lizenzen — siehe die jeweilige
-Modellseite und [NOTICE](NOTICE).
+(Parakeet, das Grundmodell), das [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)-Projekt,
+Inter Tight (OFL) und Lucide (ISC). Die Modellgewichte stehen unter CC-BY-4.0 —
+siehe [NOTICE](NOTICE).
