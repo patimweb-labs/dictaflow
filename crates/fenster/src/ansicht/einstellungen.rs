@@ -618,6 +618,37 @@ fn daten(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         ui,
         f,
         None,
+        Some("Gespräche werden nach der gewählten Zeit automatisch entfernt. Gespeichert wird nur der Text, kein Audio."),
+        |ui| {
+            zeile(ui, f, false, "Gespräche löschen nach", |ui| {
+                let aktuell = tage_index(m.einstellungen.gespraeche_behalten_tage);
+                if let Some(i) = wahl::aufklapp(
+                    ui,
+                    f,
+                    "Gespräche löschen nach",
+                    namen[aktuell],
+                    &namen,
+                    true,
+                ) {
+                    a.push(Aktion::GespraecheBehaltenTage(tage_wert(i)));
+                }
+            });
+            zeile(ui, f, true, "Gespräche", |ui| {
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Zeigen", true).clicked() {
+                    a.push(Aktion::GespraecheZeigen);
+                }
+                ui.label(
+                    egui::RichText::new(format!("{} Gespräche", m.gespraeche.len()))
+                        .font(schrift(12.5))
+                        .color(f.text_faint),
+                );
+            });
+        },
+    );
+    gruppe(
+        ui,
+        f,
+        None,
         Some("Das Protokoll enthält Zeiten und Fehlermeldungen, nie den diktierten Text."),
         |ui| {
             zeile(ui, f, false, "Verlauf löschen nach", |ui| {

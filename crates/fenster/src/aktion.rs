@@ -3,7 +3,7 @@
 
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
 
-use crate::modell::{Offen, ProblemAktion};
+use crate::modell::{Bereich, Offen, ProblemAktion};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Aktion {
@@ -54,6 +54,19 @@ pub enum Aktion {
     DateiTranskribieren(std::path::PathBuf),
     DateiWaehlen,
     TestEinfuegen,
+    BereichWaehlen(Bereich),
+    GespraechNeu,
+    GespraechStarten,
+    GespraechMikrofonIch(bool),
+    GespraechBeenden,
+    GespraechOeffnen(String),
+    GespraechTitel(String),
+    GespraechTitelBearbeiten(bool),
+    GespraechKopieren,
+    GespraechAlsMarkdown,
+    GespraechLoeschen,
+    GespraecheZeigen,
+    GespraecheBehaltenTage(Option<u32>),
     Fenster(FensterBefehl),
 }
 

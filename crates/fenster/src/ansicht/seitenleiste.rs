@@ -1,14 +1,19 @@
 //! Seitenleiste: Marke, Verlauf, Modellkarte.
 
+use dictaflow_domain::gespraech::Gespraech;
 use dictaflow_domain::verlauf::{dauer, zeitpunkt, Eintrag};
 use dictaflow_oberflaeche::bausteine::{self, funke, iconknopf};
-use dictaflow_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Sense, Stroke, Ui};
+use dictaflow_oberflaeche::egui::{
+    self, pos2, vec2, Align2, CornerRadius, Rect, Sense, Stroke, Ui,
+};
 use dictaflow_oberflaeche::icons::Icon;
 use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::ansicht::wahl;
-use crate::modell::{Bildschirm, Modell, MotorStatus, Offen, Plattform, Reiter};
+use crate::modell::{
+    Bereich, Bildschirm, GespraechZustand, Modell, MotorStatus, Offen, Plattform, Reiter,
+};
 
 /// Wo die Marke beginnt: auf dem Mac nach den drei Fensterknöpfen.
 pub fn marken_einzug(p: Plattform) -> f32 {
@@ -46,8 +51,86 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         -0.1,
     ));
 
-    // Kopf der Verlaufsliste.
+    // Bereichsumschalter Diktate | Gespräche.
     ui.add_space(10.0);
+    segment(ui, m, f, a);
+    ui.add_space(10.0);
+
+    let karte_hoehe = 112.0;
+    let liste_hoehe = (ui.available_height() - karte_hoehe).max(0.0);
+    let (liste, _) = ui.allocate_exact_size(vec2(breite, liste_hoehe), Sense::hover());
+    let mut lu = ui.new_child(egui::UiBuilder::new().max_rect(liste));
+    if m.bereich == Bereich::Gespraeche {
+        gespraeche_liste(&mut lu, m, f, a);
+    } else {
+        verlauf_liste(&mut lu, m, f, a);
+    }
+    modellkarte(ui, m, f, a);
+}
+
+/// Umschalter „Diktate | Gespräche“ als Segment.
+fn segment(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    let breite = ui.available_width() - 20.0;
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(breite, 38.0), Sense::hover());
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(10), f.bg_hover);
+        ui.painter().rect_stroke(
+            rect,
+            CornerRadius::same(10),
+            Stroke::new(thema::SIZE_RAND, f.border_subtle),
+            egui::StrokeKind::Inside,
+        );
+        let h = rect.shrink(3.0);
+        let halb = h.width() / 2.0;
+        for (i, (name, b)) in [
+            ("Diktate", Bereich::Diktate),
+            ("Gespräche", Bereich::Gespraeche),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let feld = Rect::from_min_size(
+                pos2(h.left() + i as f32 * halb, h.top()),
+                vec2(halb, h.height()),
+            );
+            let gewaehlt = m.bereich == b;
+            let r = ui.interact(feld, ui.scope_id().with(("segment", i)), Sense::click());
+            if gewaehlt {
+                ui.painter()
+                    .rect_filled(feld, CornerRadius::same(7), f.bg_raised);
+                ui.painter().rect_stroke(
+                    feld,
+                    CornerRadius::same(7),
+                    Stroke::new(thema::SIZE_RAND, f.border_subtle),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            ui.painter().text(
+                feld.center(),
+                Align2::CENTER_CENTER,
+                name,
+                if gewaehlt {
+                    schrift_halbfett(13.0)
+                } else {
+                    schrift_mittel(13.0)
+                },
+                if gewaehlt {
+                    f.text_default
+                } else {
+                    f.text_muted
+                },
+            );
+            if bausteine::klickbar(r, true, name).clicked() {
+                a.push(Aktion::BereichWaehlen(b));
+            }
+        }
+    });
+}
+
+/// Die gewohnte Verlaufsliste (Diktate).
+fn verlauf_liste(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     ui.horizontal(|ui| {
         ui.set_height(18.0);
         ui.add_space(20.0);
@@ -88,17 +171,12 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         }
     });
     ui.add_space(6.0);
-
-    let karte_hoehe = 112.0;
-    let liste_hoehe = (ui.available_height() - karte_hoehe).max(0.0);
-    let (liste, _) = ui.allocate_exact_size(vec2(breite, liste_hoehe), Sense::hover());
-    let mut lu = ui.new_child(egui::UiBuilder::new().max_rect(liste));
     if m.verlauf.eintraege.is_empty() {
-        leer(&mut lu, f);
+        leer(ui, f);
     } else {
         egui::ScrollArea::vertical()
             .auto_shrink([false, false])
-            .show(&mut lu, |ui| {
+            .show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(0.0, 2.0);
                 for e in &m.verlauf.eintraege {
                     zeile(ui, m, f, e, a);
@@ -106,7 +184,180 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 ui.add_space(10.0);
             });
     }
-    modellkarte(ui, m, f, a);
+}
+
+/// Die Gesprächsliste (neueste zuerst, laufendes Gespräch oben).
+fn gespraeche_liste(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    ui.horizontal(|ui| {
+        ui.set_height(18.0);
+        ui.add_space(20.0);
+        ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+        bausteine::ueberschrift(ui, f, "GESPRÄCHE");
+        let n =
+            m.gespraeche.len() + usize::from(matches!(m.gespraech, GespraechZustand::Laeuft(_)));
+        if n > 0 {
+            ui.label(
+                egui::RichText::new(n.to_string())
+                    .font(schrift_halbfett(11.0))
+                    .color(bausteine::mit_alpha(f.text_faint, 0.8)),
+            );
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if bausteine::textknopf(ui, f, "+ Neues", 11.5).clicked() {
+                a.push(Aktion::GespraechNeu);
+            }
+        });
+    });
+    ui.add_space(6.0);
+    let laeuft_was = matches!(m.gespraech, GespraechZustand::Laeuft(_));
+    if !laeuft_was && m.gespraeche.is_empty() {
+        leer_gespraeche(ui, f);
+        return;
+    }
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 6.0);
+            if let GespraechZustand::Laeuft(l) = &m.gespraech {
+                gespraech_zeile(ui, m, f, a, &l.gespraech, true);
+            }
+            for g in &m.gespraeche {
+                gespraech_zeile(ui, m, f, a, g, false);
+            }
+            ui.add_space(10.0);
+        });
+}
+
+fn leer_gespraeche(ui: &mut Ui, f: &Farben) {
+    let r = ui.max_rect();
+    let c = pos2(r.center().x, r.center().y - 20.0);
+    Icon::Personen.malen(
+        ui,
+        Rect::from_center_size(c - vec2(0.0, 28.0), vec2(22.0, 22.0)),
+        f.text_faint,
+    );
+    ui.painter().text(
+        c,
+        Align2::CENTER_CENTER,
+        "Noch keine Gespräche",
+        schrift_mittel(12.5),
+        f.text_muted,
+    );
+    ui.painter().text(
+        c + vec2(0.0, 19.0),
+        Align2::CENTER_CENTER,
+        "Schreib ein Gespräch mit.",
+        schrift(11.5),
+        f.text_faint,
+    );
+}
+
+fn gespraech_zeile(
+    ui: &mut Ui,
+    m: &Modell,
+    f: &Farben,
+    a: &mut Vec<Aktion>,
+    g: &Gespraech,
+    laeuft: bool,
+) {
+    let breite = ui.available_width() - 20.0;
+    let aktiv = !matches!(m.gespraech, GespraechZustand::Laeuft(_));
+    let jetzt = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    ui.horizontal(|ui| {
+        ui.add_space(10.0);
+        let (rect, r) = ui.allocate_exact_size(
+            vec2(breite, 74.0),
+            if aktiv {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
+        );
+        let ueber = ui.rect_contains_pointer(rect);
+        let ecke = CornerRadius::same(12);
+        if laeuft {
+            ui.painter().rect_filled(rect, ecke, f.bg_raised);
+            ui.painter().rect_stroke(
+                rect,
+                ecke,
+                Stroke::new(thema::SIZE_RAND, f.border_subtle),
+                egui::StrokeKind::Inside,
+            );
+        } else if ueber && aktiv {
+            ui.painter()
+                .rect_filled(rect, ecke, bausteine::mit_alpha(f.bg_raised, 0.5));
+        }
+        let y0 = rect.top() + 12.0;
+        let mut x = rect.left() + 12.0;
+        if laeuft {
+            bausteine::punkt(ui, pos2(x + 4.0, y0 + 6.0), 8.0, f.warnung_normal, true);
+            x += 20.0;
+        }
+        // Titel (bzw. „Jetzt · Alles“).
+        let titel = if laeuft {
+            format!("Jetzt · {}", g.quelle)
+        } else {
+            g.titel.clone()
+        };
+        let titel_galley = ui.painter().layout_no_wrap(
+            titel.clone(),
+            if laeuft {
+                schrift_halbfett(14.0)
+            } else {
+                schrift(14.0)
+            },
+            f.text_default,
+        );
+        ui.painter()
+            .galley(pos2(x, y0), titel_galley, f.text_default);
+        // Untertitel: Teilnehmer + Dauer.
+        ui.painter().text(
+            pos2(x, y0 + 22.0),
+            Align2::LEFT_CENTER,
+            teilnehmer(g),
+            schrift(12.0),
+            f.text_muted,
+        );
+        // Zeit rechts.
+        let seit = if laeuft {
+            zeit_dauer(g.dauer)
+        } else {
+            zeitpunkt(g.beginn as f64, jetzt, crate::zeit::ortsversatz())
+        };
+        ui.painter().text(
+            pos2(rect.right() - 12.0, y0 + 22.0),
+            Align2::RIGHT_CENTER,
+            seit,
+            schrift(11.0),
+            f.text_faint,
+        );
+        if aktiv && bausteine::klickbar(r, true, &titel).clicked() {
+            a.push(Aktion::GespraechOeffnen(g.id.clone()));
+        }
+    });
+}
+
+fn teilnehmer(g: &Gespraech) -> String {
+    let namen: Vec<String> = g
+        .sprecher
+        .iter()
+        .map(|s| {
+            if s.ist_ich {
+                "Ich".to_string()
+            } else {
+                s.name.clone().unwrap_or_else(|| "Andere".into())
+            }
+        })
+        .collect();
+    namen.join(", ")
+}
+
+fn zeit_dauer(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{}:{:02}", s / 60, s % 60)
 }
 
 fn leer(ui: &mut Ui, f: &Farben) {
