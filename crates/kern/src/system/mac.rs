@@ -1,11 +1,19 @@
 //! macOS: AppKit und CoreGraphics über objc2 — dasselbe, was die
 //! Swift-Fassung (`PushToTalk.swift`, `WindowChrome.swift`) tat.
 
+use std::os::raw::c_void;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use core_foundation::array::CFArray;
+use core_foundation::base::{CFType, TCFType, TCFTypeRef};
+use core_foundation::boolean::CFBoolean;
+use core_foundation::dictionary::CFDictionary;
+use core_foundation::number::CFNumber;
+use core_foundation::string::{CFString, CFStringRef};
 
 use block2::RcBlock;
 use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
@@ -78,18 +86,618 @@ pub fn mikrofon_einstellungen() {
         .spawn();
 }
 
-// MARK: Systemton
+// MARK: Systemton (Core-Audio-Prozess-Taps)
 
-/// Der Systemton (Core-Audio-Taps) folgt in Etappe 1b; bis dahin läuft ein
-/// Gespräch nur mit Mikrofon, und die Oberfläche sagt das ehrlich.
+/// Der Systemton kommt auf dem Mac aus einem Core-Audio-Prozess-Tap
+/// (`AudioHardwareCreateProcessTap`, macOS 14.2+). Ältere Systeme melden das
+/// hier ehrlich, ohne abzustürzen.
 pub(crate) fn systemton_hinweis() -> Option<&'static str> {
-    Some("Systemton auf dem Mac folgt")
+    if macos_version() >= (14, 2) {
+        None
+    } else {
+        Some("Der Systemton braucht macOS 14.2 oder neuer")
+    }
+}
+
+// ---- Core-Audio-Roh-FFI (keine neue Abhängigkeit: CoreAudio ist ein System-Framework) ----
+
+type OSStatus = i32;
+type AudioObjectID = u32;
+/// `AudioDeviceIOProc` / `AudioDeviceIOProcID` ist ein Funktionszeiger; hier
+/// nur als Griff weitergereicht, nie aufgerufen.
+type IoProc = unsafe extern "C" fn(
+    AudioObjectID,
+    *const AudioTimeStamp,
+    *const AudioBufferList,
+    *const AudioTimeStamp,
+    *mut AudioBufferList,
+    *const AudioTimeStamp,
+    *mut c_void,
+) -> OSStatus;
+
+// Die Feldnamen spiegeln CoreAudio wider (C-Konvention), deshalb non_snake_case.
+#[allow(non_snake_case)]
+#[repr(C)]
+struct AudioObjectPropertyAddress {
+    mSelector: u32,
+    mScope: u32,
+    mElement: u32,
+}
+
+#[allow(non_snake_case)]
+#[repr(C)]
+struct AudioBuffer {
+    mNumberChannels: u32,
+    mDataByteSize: u32,
+    mData: *mut c_void,
+}
+
+#[allow(non_snake_case)]
+#[repr(C)]
+struct AudioBufferList {
+    mNumberBuffers: u32,
+    mBuffers: [AudioBuffer; 1],
+}
+
+// Nur als Zeiger weitergereicht (der IOProc liest die Zeitstempel nicht);
+// trotzdem dem C-Layout nachempfunden, damit nichts unter die Räder kommt.
+#[allow(non_snake_case)]
+#[repr(C)]
+struct AudioTimeStamp {
+    mSampleTime: f64,
+    mHostTime: u64,
+    mRateScalar: f64,
+    mWordClockTime: u64,
+    _smpte: [u8; 24],
+    _flags: u32,
+    _reserved: u32,
+}
+
+#[allow(non_snake_case)]
+#[repr(C)]
+struct AudioStreamBasicDescription {
+    mSampleRate: f64,
+    mFormatID: u32,
+    mFormatFlags: u32,
+    mBytesPerPacket: u32,
+    mFramesPerPacket: u32,
+    mBytesPerFrame: u32,
+    mChannelsPerFrame: u32,
+    mBitsPerChannel: u32,
+    mReserved: u32,
+}
+
+#[link(name = "CoreAudio", kind = "framework")]
+extern "C" {
+    fn AudioHardwareCreateProcessTap(
+        beschreibung: *mut c_void,
+        tap: *mut AudioObjectID,
+    ) -> OSStatus;
+    fn AudioHardwareDestroyProcessTap(tap: AudioObjectID) -> OSStatus;
+    fn AudioHardwareCreateAggregateDevice(
+        beschreibung: *const c_void,
+        aggregat: *mut AudioObjectID,
+    ) -> OSStatus;
+    fn AudioHardwareDestroyAggregateDevice(aggregat: AudioObjectID) -> OSStatus;
+    fn AudioObjectGetPropertyData(
+        obj: AudioObjectID,
+        adresse: *const AudioObjectPropertyAddress,
+        qualifier_groesse: u32,
+        qualifier: *const c_void,
+        groesse: *mut u32,
+        daten: *mut c_void,
+    ) -> OSStatus;
+    fn AudioDeviceCreateIOProcID(
+        geraet: AudioObjectID,
+        proc: IoProc,
+        kontext: *mut c_void,
+        out: *mut usize,
+    ) -> OSStatus;
+    fn AudioDeviceDestroyIOProcID(geraet: AudioObjectID, proc: usize) -> OSStatus;
+    fn AudioDeviceStart(geraet: AudioObjectID, proc: usize) -> OSStatus;
+    fn AudioDeviceStop(geraet: AudioObjectID, proc: usize) -> OSStatus;
+}
+
+const SYSTEM_OBJEKT: AudioObjectID = 1; // kAudioObjectSystemObject
+const GLOBAL: u32 = u32::from_be_bytes(*b"glob"); // kAudioObjectPropertyScopeGlobal
+const EINGANG: u32 = u32::from_be_bytes(*b"inpt"); // kAudioObjectPropertyScopeInput
+const HAUPT: u32 = 0; // kAudioObjectPropertyElementMain
+const DEFAULT_AUSGANG: u32 = u32::from_be_bytes(*b"dOut");
+const PID_ZU_PROZESS: u32 = u32::from_be_bytes(*b"id2p");
+const GERAET_UID: u32 = u32::from_be_bytes(*b"uid "); // kAudioDevicePropertyDeviceUID
+const TAP_UID: u32 = u32::from_be_bytes(*b"tuid"); // kAudioTapPropertyUID
+const STREAM_FORMAT: u32 = u32::from_be_bytes(*b"sfmt"); // kAudioDevicePropertyStreamFormat
+const LINEAR_PCM: u32 = u32::from_be_bytes(*b"lpcm");
+const FLOAT_FLAG: u32 = 1 << 0; // kAudioFormatFlagIsFloat
+
+fn adresse(selector: u32, scope: u32) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress {
+        mSelector: selector,
+        mScope: scope,
+        mElement: HAUPT,
+    }
+}
+
+fn osstatus_text(status: OSStatus) -> String {
+    String::from_utf8_lossy(&status.to_be_bytes()).into_owned()
+}
+
+/// Betriebssystemversion als (Haupt, Neben) — für die 14.2-Grenze des Taps.
+fn macos_version() -> (u32, u32) {
+    let name = b"kern.osproductversion\0";
+    let mut groesse: usize = 0;
+    // SAFETY: `name` ist eine gültige, nullterminierte Kennung.
+    unsafe {
+        libc::sysctlbyname(
+            name.as_ptr() as *const libc::c_char,
+            std::ptr::null_mut(),
+            &mut groesse,
+            std::ptr::null_mut(),
+            0,
+        );
+    }
+    let mut puffer = vec![0u8; groesse.max(1)];
+    // SAFETY: `puffer` fasst genau die gemeldeten Bytes.
+    unsafe {
+        libc::sysctlbyname(
+            name.as_ptr() as *const libc::c_char,
+            puffer.as_mut_ptr() as *mut c_void,
+            &mut groesse,
+            std::ptr::null_mut(),
+            0,
+        );
+    }
+    let s = String::from_utf8_lossy(&puffer[..groesse.saturating_sub(1)]);
+    let mut teile = s.split('.').filter_map(|t| t.parse::<u32>().ok());
+    (teile.next().unwrap_or(0), teile.next().unwrap_or(0))
+}
+
+/// Das eigene Prozessobjekt der HAL (zum Ausschließen), `0` wenn wir gerade
+/// kein HAL-Klient sind — dann schließt der Tap eben nichts aus.
+fn prozess_objekt(pid: libc::pid_t) -> AudioObjectID {
+    let mut pid = pid;
+    let mut obj: AudioObjectID = 0;
+    let mut groesse = std::mem::size_of::<AudioObjectID>() as u32;
+    let a = adresse(PID_ZU_PROZESS, GLOBAL);
+    // SAFETY: `pid` ist der Qualifier, `obj` nimmt die Antwort auf.
+    let rc = unsafe {
+        AudioObjectGetPropertyData(
+            SYSTEM_OBJEKT,
+            &a,
+            std::mem::size_of::<libc::pid_t>() as u32,
+            &mut pid as *mut libc::pid_t as *const c_void,
+            &mut groesse,
+            &mut obj as *mut AudioObjectID as *mut c_void,
+        )
+    };
+    if rc == 0 {
+        obj
+    } else {
+        0
+    }
+}
+
+/// Liest eine CFString-Eigenschaft eines Audio-Objekts (Aufrufer besitzt sie).
+fn string_eigenschaft(obj: AudioObjectID, selector: u32, scope: u32) -> Option<String> {
+    let mut wert: *const c_void = std::ptr::null();
+    let mut groesse = std::mem::size_of::<*const c_void>() as u32;
+    let a = adresse(selector, scope);
+    // SAFETY: `wert` nimmt einen CFStringRef auf, `groesse` seine Länge.
+    let rc = unsafe {
+        AudioObjectGetPropertyData(
+            obj,
+            &a,
+            0,
+            std::ptr::null(),
+            &mut groesse,
+            &mut wert as *mut *const c_void as *mut c_void,
+        )
+    };
+    if rc != 0 || wert.is_null() {
+        return None;
+    }
+    // SAFETY: Die HAL übergibt eine gehaltene Referenz (Create-Regel).
+    let cf = unsafe { CFString::wrap_under_create_rule(CFStringRef::from_void_ptr(wert)) };
+    Some(cf.to_string())
+}
+
+fn standard_ausgang_uid() -> Option<String> {
+    let mut geraet: AudioObjectID = 0;
+    let mut groesse = std::mem::size_of::<AudioObjectID>() as u32;
+    let a = adresse(DEFAULT_AUSGANG, GLOBAL);
+    // SAFETY: `geraet` nimmt die Geräte-ID auf.
+    let rc = unsafe {
+        AudioObjectGetPropertyData(
+            SYSTEM_OBJEKT,
+            &a,
+            0,
+            std::ptr::null(),
+            &mut groesse,
+            &mut geraet as *mut AudioObjectID as *mut c_void,
+        )
+    };
+    if rc != 0 || geraet == 0 {
+        return None;
+    }
+    string_eigenschaft(geraet, GERAET_UID, GLOBAL)
+}
+
+/// Ein Ringpuffer mit einem Erzeuger (IOProc) und einem Verbraucher (Drainer).
+/// Sperrfrei: der IOProc läuft unter harter Echtzeitfrist und darf nicht auf
+/// eine Sperre warten. Bei Überlauf verwirft er das Älteste.
+struct Ring {
+    puffer: std::cell::UnsafeCell<Box<[f32]>>,
+    maske: usize,
+    lesen: AtomicUsize,
+    schreiben: AtomicUsize,
+}
+
+// SAFETY: Zugriffe sind über die Atomare gegeneinander abgesichert; der Puffer
+// wird nur indexweise von Erzeuger bzw. Verbraucher berührt (SPSC).
+unsafe impl Sync for Ring {}
+
+impl Ring {
+    fn neu(kapazitaet: usize) -> Ring {
+        let kap = kapazitaet.next_power_of_two();
+        Ring {
+            puffer: std::cell::UnsafeCell::new(vec![0.0f32; kap].into_boxed_slice()),
+            maske: kap - 1,
+            lesen: AtomicUsize::new(0),
+            schreiben: AtomicUsize::new(0),
+        }
+    }
+
+    /// IOProc: hängt Proben an, verwirft bei Überlauf das Älteste.
+    fn schieben(&self, v: &[f32]) {
+        // SAFETY: nur der Erzeuger schreibt; der Index liegt garantiert in dem
+        // Schlitz, den der Verbraucher gerade nicht liest (siehe `holen`).
+        let puffer = unsafe { &mut *self.puffer.get() };
+        let kap = self.maske + 1;
+        let mut s = self.schreiben.load(Ordering::Relaxed);
+        for &x in v {
+            let r = self.lesen.load(Ordering::Acquire);
+            if s.wrapping_sub(r) >= kap {
+                self.lesen.store(r.wrapping_add(1), Ordering::Release);
+            }
+            unsafe { *puffer.get_unchecked_mut(s & self.maske) = x };
+            s = s.wrapping_add(1);
+        }
+        self.schreiben.store(s, Ordering::Release);
+    }
+
+    /// Drainer: holt alles Verfügbare; `true` heißt: es gab etwas.
+    fn holen(&self, ziel: &mut Vec<f32>) -> bool {
+        // SAFETY: nur der Verbraucher liest; Indizes sind mit den Atomaren
+        // abgesichert (SPSC).
+        let puffer = unsafe { &*self.puffer.get() };
+        let mut r = self.lesen.load(Ordering::Relaxed);
+        let s = self.schreiben.load(Ordering::Acquire);
+        let n = s.wrapping_sub(r);
+        ziel.reserve(n);
+        for _ in 0..n {
+            unsafe { ziel.push(*puffer.get_unchecked(r & self.maske)) };
+            r = r.wrapping_add(1);
+        }
+        self.lesen.store(r, Ordering::Release);
+        n > 0
+    }
+
+    fn leer(&self) -> bool {
+        self.lesen.load(Ordering::Relaxed) == self.schreiben.load(Ordering::Acquire)
+    }
+}
+
+/// Der laufende Prozess-Tap samt privatem Aggregate-Gerät und IOProc. `anhalten`
+/// baut in der umgekehrten Reihenfolge ab.
+pub(crate) struct ProzessTap {
+    tap: AudioObjectID,
+    aggregat: AudioObjectID,
+    proc: usize,
+    /// Hält den Ring am Leben, bis der IOProc abgebaut ist (sonst nur der Drainer).
+    _ring: Arc<Ring>,
+    stopp: Arc<AtomicBool>,
+}
+
+impl ProzessTap {
+    /// Baut den Tap, das Aggregate-Gerät und den IOProc auf und startet die
+    /// Übergabe an den Ringpuffer; kehrt sofort zurück. Bei jedem Fehler wird
+    /// das bis dahin Aufgebaute wieder abgerissen.
+    fn starten(geteilt: &Arc<Mutex<super::SystemtonPuffer>>) -> Result<ProzessTap, String> {
+        if macos_version() < (14, 2) {
+            return Err("Der Systemton braucht macOS 14.2 oder neuer".into());
+        }
+
+        // 1) Tap beschreiben: alle Prozesse, Mono-Mixdown, das eigene
+        //    Prozessobjekt ausgeschlossen, privat und ungemutet.
+        let beschreibung = tap_beschreibung()
+            .ok_or_else(|| "Der Systemton-Tap ließ sich nicht anlegen".to_string())?;
+        let mut tap: AudioObjectID = 0;
+        // SAFETY: `beschreibung` lebt während des Aufrufs, `tap` nimmt die ID.
+        let rc = unsafe {
+            AudioHardwareCreateProcessTap(Retained::as_ptr(&beschreibung) as *mut c_void, &mut tap)
+        };
+        if rc != 0 || tap == 0 {
+            return Err(format!(
+                "Der Systemton-Tap ließ sich nicht erstellen ({})",
+                osstatus_text(rc)
+            ));
+        }
+        let tap_uid = string_eigenschaft(tap, TAP_UID, GLOBAL)
+            .ok_or_else(|| "Der Systemton-Tap meldet keine Kennung".to_string())?;
+        let clock_uid = standard_ausgang_uid()
+            .ok_or_else(|| "Kein Ausgabegerät für den Systemton-Takt gefunden".to_string())?;
+
+        // 2) Privates Aggregate-Gerät mit dem Tap als Eingangsquelle.
+        let sub = CFDictionary::from_CFType_pairs(&[(
+            CFString::new("uid"),
+            CFString::new(&clock_uid).into_CFType(),
+        )]);
+        let tapse = CFDictionary::from_CFType_pairs(&[
+            (CFString::new("uid"), CFString::new(&tap_uid).into_CFType()),
+            (CFString::new("drift"), CFNumber::from(1i32).into_CFType()),
+        ]);
+        let beschreibung_agg: CFDictionary<CFString, CFType> = CFDictionary::from_CFType_pairs(&[
+            (
+                CFString::new("name"),
+                CFString::new("DictaFlow Systemton").into_CFType(),
+            ),
+            (
+                CFString::new("uid"),
+                CFString::new(&format!(
+                    "de.weppelmann.dictaflow.systemton-{}",
+                    std::process::id()
+                ))
+                .into_CFType(),
+            ),
+            (
+                CFString::new("private"),
+                CFBoolean::true_value().into_CFType(),
+            ),
+            (
+                CFString::new("tapautostart"),
+                CFNumber::from(1i32).into_CFType(),
+            ),
+            (
+                CFString::new("master"),
+                CFString::new(&clock_uid).into_CFType(),
+            ),
+            (
+                CFString::new("subdevices"),
+                CFArray::from_CFTypes(&[sub.into_CFType()]).into_CFType(),
+            ),
+            (
+                CFString::new("taps"),
+                CFArray::from_CFTypes(&[tapse.into_CFType()]).into_CFType(),
+            ),
+        ]);
+        let mut aggregat: AudioObjectID = 0;
+        // SAFETY: `beschreibung_agg` lebt während des Aufrufs.
+        let rc = unsafe {
+            AudioHardwareCreateAggregateDevice(
+                beschreibung_agg.as_concrete_TypeRef() as *const c_void,
+                &mut aggregat,
+            )
+        };
+        if rc != 0 || aggregat == 0 {
+            // SAFETY: Tap sauber abreißen, damit nichts zurückbleibt.
+            unsafe { AudioHardwareDestroyProcessTap(tap) };
+            return Err(format!(
+                "Das Systemton-Gerät ließ sich nicht erstellen ({})",
+                osstatus_text(rc)
+            ));
+        }
+
+        // 3) Format des Taps ablesen (Abtastrate, Kanäle) und den Umrechner setzen.
+        let mut format = AudioStreamBasicDescription {
+            mSampleRate: 0.0,
+            mFormatID: 0,
+            mFormatFlags: 0,
+            mBytesPerPacket: 0,
+            mFramesPerPacket: 0,
+            mBytesPerFrame: 0,
+            mChannelsPerFrame: 0,
+            mBitsPerChannel: 0,
+            mReserved: 0,
+        };
+        let mut groesse = std::mem::size_of::<AudioStreamBasicDescription>() as u32;
+        let a = adresse(STREAM_FORMAT, EINGANG);
+        // SAFETY: `format` nimmt die Beschreibung des Eingangsstroms auf.
+        let rc = unsafe {
+            AudioObjectGetPropertyData(
+                aggregat,
+                &a,
+                0,
+                std::ptr::null(),
+                &mut groesse,
+                &mut format as *mut AudioStreamBasicDescription as *mut c_void,
+            )
+        };
+        if rc != 0 {
+            unsafe { AudioHardwareDestroyAggregateDevice(aggregat) };
+            unsafe { AudioHardwareDestroyProcessTap(tap) };
+            return Err(format!(
+                "Der Systemton meldet kein Format ({})",
+                osstatus_text(rc)
+            ));
+        }
+        if format.mFormatID != LINEAR_PCM || format.mFormatFlags & FLOAT_FLAG == 0 {
+            unsafe { AudioHardwareDestroyAggregateDevice(aggregat) };
+            unsafe { AudioHardwareDestroyProcessTap(tap) };
+            return Err("Der Systemton liefert kein Gleitkomma-Format".into());
+        }
+        let rate = if format.mSampleRate > 0.0 {
+            format.mSampleRate.round() as u32
+        } else {
+            48_000
+        };
+        let kanaele = format.mChannelsPerFrame.max(1) as usize;
+        if let Ok(mut g) = geteilt.lock() {
+            g.umrechner = Some(super::Umrechner::neu(rate, super::TARGET_RATE));
+        }
+
+        // 4) Ringpuffer + Drainer: der IOProc schiebt rohe Proben hinein, der
+        //    Drainer rechnet um und hängt an den gemeinsamen Puffer an.
+        let ring = Arc::new(Ring::neu(rate as usize * 2));
+        let stopp = Arc::new(AtomicBool::new(false));
+        {
+            let geteilt = Arc::clone(geteilt);
+            let ring = Arc::clone(&ring);
+            let stopp = Arc::clone(&stopp);
+            std::thread::Builder::new()
+                .name("systemton-drain".into())
+                .spawn(move || drainierer(geteilt, ring, stopp, kanaele))
+                .map_err(|e| format!("Systemton-Drainer startet nicht: {e}"))?;
+        }
+
+        // 5) IOProc anmelden und starten (löst die Audio-Aufnahme-Erlaubnis aus).
+        let kontext = Arc::as_ptr(&ring) as *mut c_void;
+        let mut proc: usize = 0;
+        // SAFETY: `kontext` zeigt auf den Ring, der den IOProc überlebt.
+        let rc = unsafe { AudioDeviceCreateIOProcID(aggregat, io_proc, kontext, &mut proc) };
+        if rc != 0 || proc == 0 {
+            stopp.store(true, Ordering::Release);
+            unsafe { AudioHardwareDestroyAggregateDevice(aggregat) };
+            unsafe { AudioHardwareDestroyProcessTap(tap) };
+            return Err(format!(
+                "Der Systemton-IOProc ließ sich nicht anmelden ({})",
+                osstatus_text(rc)
+            ));
+        }
+        // SAFETY: `proc` ist der eben erzeugte IOProc auf `aggregat`.
+        let rc = unsafe { AudioDeviceStart(aggregat, proc) };
+        if rc != 0 {
+            stopp.store(true, Ordering::Release);
+            unsafe { AudioDeviceDestroyIOProcID(aggregat, proc) };
+            unsafe { AudioHardwareDestroyAggregateDevice(aggregat) };
+            unsafe { AudioHardwareDestroyProcessTap(tap) };
+            return Err(format!(
+                "Der Systemton ließ sich nicht starten ({})",
+                osstatus_text(rc)
+            ));
+        }
+        protokoll!("systemton: Tap mit {rate} Hz, {kanaele} Kanäle");
+        Ok(ProzessTap {
+            tap,
+            aggregat,
+            proc,
+            _ring: ring,
+            stopp,
+        })
+    }
+
+    /// Stoppt den IOProc und reißt Aggregat und Tap in der richtigen
+    /// Reihenfolge ab (nie auf dem IOProc-Thread).
+    pub(crate) fn anhalten(&self) {
+        self.stopp.store(true, Ordering::Release);
+        // SAFETY: IDs stammen aus dieser Aufnahme und werden genau einmal beendet.
+        unsafe {
+            AudioDeviceStop(self.aggregat, self.proc);
+            AudioDeviceDestroyIOProcID(self.aggregat, self.proc);
+            AudioHardwareDestroyAggregateDevice(self.aggregat);
+            AudioHardwareDestroyProcessTap(self.tap);
+        }
+    }
+}
+
+/// Der IOProc: schiebt die eingehenden Float32-Proben in den Ring — nur das,
+/// nichts, was eine Sperre braucht oder allokiert.
+extern "C" fn io_proc(
+    _geraet: AudioObjectID,
+    _jetzt: *const AudioTimeStamp,
+    eingang: *const AudioBufferList,
+    _eingang_zeit: *const AudioTimeStamp,
+    _ausgang: *mut AudioBufferList,
+    _ausgang_zeit: *const AudioTimeStamp,
+    kontext: *mut c_void,
+) -> OSStatus {
+    if eingang.is_null() || kontext.is_null() {
+        return 0;
+    }
+    // SAFETY: `kontext` zeigt auf den Ring (siehe `ProzessTap::starten`).
+    let ring = unsafe { &*(kontext as *const Ring) };
+    // SAFETY: `eingang` ist die vom HAL bereitgestellte Pufferliste.
+    let liste = unsafe { &*eingang };
+    if liste.mNumberBuffers == 0 {
+        return 0;
+    }
+    let puffer = &liste.mBuffers[0];
+    if puffer.mData.is_null() || puffer.mDataByteSize == 0 {
+        return 0;
+    }
+    let anzahl = puffer.mDataByteSize as usize / std::mem::size_of::<f32>();
+    // SAFETY: `mData` zeigt auf `anzahl` Float32 (interleaved, vom Tap geliefert).
+    let proben = unsafe { std::slice::from_raw_parts(puffer.mData as *const f32, anzahl) };
+    ring.schieben(proben);
+    0
+}
+
+/// Zieht Proben aus dem Ring, rechnet auf 16 kHz um und hängt sie an den
+/// gemeinsamen Puffer — bis zum Stopp, dann noch der Rest.
+fn drainierer(
+    geteilt: Arc<Mutex<super::SystemtonPuffer>>,
+    ring: Arc<Ring>,
+    stopp: Arc<AtomicBool>,
+    kanaele: usize,
+) {
+    let mut stueck = Vec::with_capacity(4096);
+    loop {
+        stueck.clear();
+        let hatte = ring.holen(&mut stueck);
+        if hatte {
+            super::systemton_anhaengen(&stueck, &geteilt, kanaele);
+        }
+        if stopp.load(Ordering::Acquire) && ring.leer() {
+            break;
+        }
+        if !hatte {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+/// Legt die `CATapDescription` an: globaler Mono-Mixdown, eigenes Prozessobjekt
+/// ausgeschlossen, privat und ungemutet (der Nutzer hört weiter).
+fn tap_beschreibung() -> Option<Retained<AnyObject>> {
+    // In einem Autorelease-Pool, damit NSNumber/NSArray (autoreleased) nicht
+    // auf dem lang laufenden Thread zurückbleiben.
+    objc2::rc::autoreleasepool(|_| {
+        let klasse = objc2::runtime::AnyClass::get(c"CATapDescription")?;
+        // SAFETY: `alloc` liefert ein Objekt mit +1.
+        let obj: *mut AnyObject = unsafe { objc2::msg_send![klasse, alloc] };
+        let liste: *mut AnyObject = {
+            let array_klasse = objc2::runtime::AnyClass::get(c"NSArray")?;
+            let prozess = prozess_objekt(unsafe { libc::getpid() });
+            if prozess != 0 {
+                let zahl_klasse = objc2::runtime::AnyClass::get(c"NSNumber")?;
+                // SAFETY: `numberWithUnsignedInt:` liefert ein autoreleased NSNumber.
+                let zahl: *mut AnyObject =
+                    unsafe { objc2::msg_send![zahl_klasse, numberWithUnsignedInt: prozess] };
+                // SAFETY: `arrayWithObject:` liefert ein autoreleased NSArray.
+                unsafe { objc2::msg_send![array_klasse, arrayWithObject: zahl] }
+            } else {
+                // SAFETY: `array` liefert ein leeres autoreleased NSArray.
+                unsafe { objc2::msg_send![array_klasse, array] }
+            }
+        };
+        // SAFETY: `init…` übernimmt das +1 von `alloc`.
+        let obj: *mut AnyObject =
+            unsafe { objc2::msg_send![obj, initMonoGlobalTapButExcludeProcesses: liste] };
+        // SAFETY: +1 von `init` wird übernommen.
+        let beschreibung = unsafe { Retained::from_raw(obj) }?;
+        // SAFETY: einfache Eigenschaften des eigenen Objekts.
+        unsafe {
+            let _: () = objc2::msg_send![&*beschreibung, setPrivate: true];
+            let _: () = objc2::msg_send![&*beschreibung, setMuteBehavior: 0isize];
+            // CATapUnmuted
+        }
+        Some(beschreibung)
+    })
 }
 
 pub(crate) fn systemton_oeffnen(
-    _geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
-) -> Result<cpal::Stream, String> {
-    Err("Systemton auf dem Mac folgt".into())
+    geteilt: &Arc<Mutex<super::SystemtonPuffer>>,
+) -> Result<super::SystemtonStrom, String> {
+    ProzessTap::starten(geteilt).map(super::SystemtonStrom::Mac)
 }
 
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).

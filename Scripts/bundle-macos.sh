@@ -65,6 +65,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>DictaFlow nimmt dein Mikrofon auf, um Sprache lokal in Text umzuwandeln. Die Aufnahme bleibt auf diesem Mac.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>DictaFlow schneidet den Ton des Rechners mit, um Gespräche mitzuschreiben und Echo aus dem Mikrofon zu entfernen. Alles bleibt auf diesem Mac.</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticTermination</key><false/>
 </dict>

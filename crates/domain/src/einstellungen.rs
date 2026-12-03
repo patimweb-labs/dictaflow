@@ -291,6 +291,8 @@ pub struct Einstellungen {
     pub ziel_name: Option<String>,
     /// Kurzer Ton bei Start und Stopp einer Aufnahme.
     pub ton: bool,
+    /// Beim Diktat den Ton der Boxen aus dem Mikrofon herausrechnen (AEC).
+    pub echo_filtern: bool,
     pub fokus_zurueck: bool,
     pub aufnahmen_behalten: bool,
     /// Nach wie vielen Tagen Aufnahmen (WAVs) gelöscht werden; `None` = nie.
@@ -321,6 +323,7 @@ impl Default for Einstellungen {
             ziel_app: None,
             ziel_name: None,
             ton: true,
+            echo_filtern: true,
             fokus_zurueck: true,
             aufnahmen_behalten: true,
             aufnahmen_behalten_tage: Some(2),
@@ -379,6 +382,8 @@ mod tests {
         assert_eq!(e.verlauf_behalten_tage, Some(2));
         assert_eq!(e.gespraeche_behalten_tage, Some(30));
         assert!(e.gespraech_mikrofon.is_none());
+        // Echo-Filter ist standardmäßig an, auch in alten Dateien ohne das Feld.
+        assert!(e.echo_filtern);
     }
 
     #[test]

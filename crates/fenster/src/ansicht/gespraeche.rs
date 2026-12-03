@@ -10,7 +10,7 @@ use dictaflow_oberflaeche::icons::Icon;
 use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
 
 use crate::aktion::Aktion;
-use crate::modell::{GespraechLauf, GespraechZustand, Modell, Offen, Plattform};
+use crate::modell::{GespraechLauf, GespraechZustand, Modell, Offen};
 
 /// „mm:ss“ aus Millisekunden.
 fn zeit(ms: u64) -> String {
@@ -196,13 +196,14 @@ fn start(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             });
         });
 
-    // Auf dem Mac folgt der Systemton erst in Etappe 1b.
-    if m.plattform == Plattform::Mac {
+    // Warum der Systemton fehlt (auf dem Mac: macOS < 14.2). `None` heißt,
+    // er ist da — dann gibt es keinen Hinweis.
+    if let Some(h) = &m.systemton_hinweis {
         ui.add_space(10.0);
         ui.label(
-            egui::RichText::new(
-                "Systemton auf dem Mac folgt — das Gespräch läuft vorerst nur mit dem Mikrofon.",
-            )
+            egui::RichText::new(format!(
+                "{h} — das Gespräch läuft dann nur mit dem Mikrofon."
+            ))
             .font(schrift(12.0))
             .color(f.text_faint),
         );

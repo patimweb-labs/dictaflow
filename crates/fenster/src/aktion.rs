@@ -39,6 +39,7 @@ pub enum Aktion {
     ZielApp(Option<(String, String)>),
     FokusZurueck(bool),
     Ton(bool),
+    EchoFiltern(bool),
     BeimAnmelden(bool),
     EinfuegenArt(Einfuegen),
     EnterDanach(bool),

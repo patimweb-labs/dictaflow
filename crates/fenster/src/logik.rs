@@ -411,7 +411,10 @@ impl App {
             }
             return;
         }
-        match Aufnahme::starten(self.m.einstellungen.mikrofon.as_deref()) {
+        match Aufnahme::starten(
+            self.m.einstellungen.mikrofon.as_deref(),
+            self.m.einstellungen.echo_filtern,
+        ) {
             Ok(a) => {
                 self.take += 1;
                 self.aufnahme = Some(a);
@@ -1459,6 +1462,10 @@ impl App {
             }
             Aktion::Ton(an) => {
                 self.m.einstellungen.ton = an;
+                self.sichern();
+            }
+            Aktion::EchoFiltern(an) => {
+                self.m.einstellungen.echo_filtern = an;
                 self.sichern();
             }
             Aktion::BeimAnmelden(an) => match system::beim_anmelden_setzen(an) {

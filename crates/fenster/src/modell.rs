@@ -247,6 +247,8 @@ pub struct Modell {
     pub gespraech_titel_bearbeiten: bool,
     /// „Mein Mikrofon als ‚Ich‘“ in der Startansicht.
     pub gespraech_mikrofon_ich: bool,
+    /// Warum der Systemton nicht verfügbar ist (z. B. macOS < 14.2).
+    pub systemton_hinweis: Option<String>,
 }
 
 impl Modell {
@@ -295,6 +297,7 @@ impl Modell {
             gespraech: GespraechZustand::Start,
             gespraech_titel_bearbeiten: false,
             gespraech_mikrofon_ich: true,
+            systemton_hinweis: dictaflow_kern::system::systemton_hinweis().map(str::to_string),
         }
     }
 

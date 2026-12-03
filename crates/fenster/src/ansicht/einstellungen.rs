@@ -276,6 +276,17 @@ fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 a.push(Aktion::Ton(an));
             }
         });
+        zeile(ui, f, true, "Ton der Boxen herausfiltern", |ui| {
+            let mut an = m.einstellungen.echo_filtern;
+            if schalter(ui, f, &mut an, true, "Ton der Boxen herausfiltern")
+                .on_hover_text(
+                    "Entfernt aus dem Diktat, was aus den Lautsprechern kommt. Mit Kopfhörer unnötig.",
+                )
+                .changed()
+            {
+                a.push(Aktion::EchoFiltern(an));
+            }
+        });
         zeile(
             ui,
             f,

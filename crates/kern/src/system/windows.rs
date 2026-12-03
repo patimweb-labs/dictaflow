@@ -928,7 +928,7 @@ pub(crate) fn systemton_hinweis() -> Option<&'static str> {
 /// wird also, was der Rechner abspielt.
 pub(crate) fn systemton_oeffnen(
     geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
-) -> Result<cpal::Stream, String> {
+) -> Result<super::SystemtonStrom, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
     let host = cpal::default_host();
     let device = host
@@ -976,7 +976,7 @@ pub(crate) fn systemton_oeffnen(
     strom
         .play()
         .map_err(|e| format!("Der Systemton ließ sich nicht starten ({e})."))?;
-    Ok(strom)
+    Ok(super::SystemtonStrom::Cpal(strom))
 }
 
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).

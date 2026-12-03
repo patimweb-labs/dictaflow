@@ -4,6 +4,7 @@
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
 use dictaflow_domain::ptt::Ereignis;
 
+#[cfg(not(target_os = "macos"))]
 use cpal::traits::StreamTrait;
 use cpal::{FromSample, Sample, SizedSample};
 use std::sync::mpsc::Sender;
@@ -318,7 +319,6 @@ pub(crate) struct SystemtonPuffer {
 
 /// Mischt `daten` auf Mono, filtert NaN/Inf, rechnet auf 16 kHz um und hängt
 /// unter der Sperre an `p` an. Genutzt von den Audio-Callbacks der Plattform.
-#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(crate) fn systemton_anhaengen<T>(daten: &[T], p: &Arc<Mutex<SystemtonPuffer>>, kanaele: usize)
 where
     T: Sample + SizedSample,
@@ -346,9 +346,32 @@ where
 }
 
 /// Warum der Systemton nicht verfügbar ist; `None` heißt: verfügbar. Auf dem
-/// Mac folgt er erst in Etappe 1b, dort meldet die Schnittstelle das ehrlich.
+/// Mac braucht er macOS 14.2 (Core-Audio-Prozess-Taps); davor meldet die
+/// Schnittstelle das ehrlich.
 pub fn systemton_hinweis() -> Option<&'static str> {
     plattform::systemton_hinweis()
+}
+
+/// Ein laufender Systemton-Strom — auf Windows/Linux ein cpal-Strom, auf dem
+/// Mac ein Core-Audio-Prozess-Tap. Beide kennen nur „anhalten“.
+pub(crate) enum SystemtonStrom {
+    #[cfg(not(target_os = "macos"))]
+    Cpal(cpal::Stream),
+    #[cfg(target_os = "macos")]
+    Mac(mac::ProzessTap),
+}
+
+impl SystemtonStrom {
+    fn anhalten(&self) {
+        match self {
+            #[cfg(not(target_os = "macos"))]
+            SystemtonStrom::Cpal(s) => {
+                let _ = s.pause();
+            }
+            #[cfg(target_os = "macos")]
+            SystemtonStrom::Mac(p) => p.anhalten(),
+        }
+    }
 }
 
 /// Eine laufende Aufnahme des Systemtons (das, was der Rechner abspielt).
@@ -376,7 +399,7 @@ impl Systemton {
             .spawn(move || match plattform::systemton_oeffnen(&g) {
                 Ok(strom) => {
                     let _ = warten.recv();
-                    let _ = strom.pause();
+                    strom.anhalten();
                     drop(strom);
                 }
                 Err(f) => {
