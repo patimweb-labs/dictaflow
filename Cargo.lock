@@ -1020,7 +1020,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "dictaflow-domain"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -1028,7 +1028,7 @@ dependencies = [
 
 [[package]]
 name = "dictaflow-erkennung"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "dictaflow-domain",
  "sherpa-onnx",
@@ -1037,7 +1037,7 @@ dependencies = [
 
 [[package]]
 name = "dictaflow-fenster"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "arboard",
  "dictaflow-domain",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "dictaflow-kern"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "anyhow",
  "arboard",
@@ -1086,7 +1086,7 @@ dependencies = [
 
 [[package]]
 name = "dictaflow-oberflaeche"
-version = "0.2.5"
+version = "0.2.6"
 dependencies = [
  "egui",
  "egui_extras",

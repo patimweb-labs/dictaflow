@@ -4,6 +4,7 @@
 
 pub mod einstellungen;
 pub mod katalog;
+pub mod pausen;
 pub mod ptt;
 pub mod text;
 pub mod verlauf;
