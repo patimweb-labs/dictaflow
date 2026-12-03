@@ -3,6 +3,7 @@
 //! und Linux kommen als Daten herein (`Motor`).
 
 pub mod einstellungen;
+pub mod gespraech;
 pub mod katalog;
 pub mod pausen;
 pub mod ptt;

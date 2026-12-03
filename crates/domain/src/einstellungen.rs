@@ -265,6 +265,11 @@ fn behalten_tage() -> Option<u32> {
     Some(2)
 }
 
+/// Voreinstellung für Gespräche: 30 Tage, `None` = nie löschen.
+fn gespraeche_tage() -> Option<u32> {
+    Some(30)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Einstellungen {
@@ -291,6 +296,9 @@ pub struct Einstellungen {
     /// Nach wie vielen Tagen Verlaufseinträge gelöscht werden; `None` = nie.
     #[serde(default = "behalten_tage")]
     pub verlauf_behalten_tage: Option<u32>,
+    /// Nach wie vielen Tagen Gespräche gelöscht werden; `None` oder `Some(0)` = nie.
+    #[serde(default = "gespraeche_tage")]
+    pub gespraeche_behalten_tage: Option<u32>,
     pub anzeige_beim_diktieren: bool,
     /// `dark`, `light`, `mono` oder `system`.
     pub thema: String,
@@ -313,6 +321,7 @@ impl Default for Einstellungen {
             aufnahmen_behalten: true,
             aufnahmen_behalten_tage: Some(2),
             verlauf_behalten_tage: Some(2),
+            gespraeche_behalten_tage: Some(30),
             anzeige_beim_diktieren: true,
             thema: "system".into(),
         }
@@ -364,6 +373,7 @@ mod tests {
         // Alte Dateien ohne die neuen Felder bekommen die Voreinstellung.
         assert_eq!(e.aufnahmen_behalten_tage, Some(2));
         assert_eq!(e.verlauf_behalten_tage, Some(2));
+        assert_eq!(e.gespraeche_behalten_tage, Some(30));
     }
 
     #[test]
