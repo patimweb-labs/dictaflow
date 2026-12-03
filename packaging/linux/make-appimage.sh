@@ -2,7 +2,9 @@
 # Baut das AppImage. Vom Repo-Wurzelverzeichnis nach `cargo build --release -p
 # dictaflow-fenster` ausführen. Die Spracherkennung (sherpa-onnx) ist statisch
 # eingelinkt, das AppImage trägt also nur das Binary, die Desktop-Datei und die
-# Icons; X11/Wayland, ALSA und DBus kommen vom Host.
+# Icons; X11/Wayland, ALSA und DBus kommen vom Host. Auch libpipewire-0.3.so.0
+# kommt vom Host: cpal bindet sein PipeWire-Backend (Systemton der Gespräche)
+# fest ein (DT_NEEDED, kein dlopen) — ohne PipeWire startet das Binary nicht.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

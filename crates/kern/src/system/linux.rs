@@ -238,9 +238,10 @@ pub(crate) fn systemton_hinweis() -> Option<&'static str> {
 /// PipeWire-Backend von cpal (Feature `pipewire`) stellt den Standard-Sink als
 /// Eingabegerät namens `default_sink` bereit; einen Eingangsstrom darauf zu
 /// öffnen setzt `STREAM_CAPTURE_SINK` und nimmt auf, was der Rechner abspielt
-/// (Loopback). Unter Flatpak braucht es dazu `--socket=pulseaudio` und ggf.
-/// `--filesystem=xdg-run/pipewire-0`; die Wahl ist in `docs` bzw. im Bericht
-/// zur Etappe 1a begründet.
+/// (Loopback). Unter Flatpak braucht es dazu `--socket=pulseaudio` und
+/// `--filesystem=xdg-run/pipewire-0` (beides im Flatpak-Manifest
+/// `packaging/linux/com.patimweb.DictaFlow.yml` gesetzt); die Wahl ist in
+/// `docs` bzw. im Bericht zur Etappe 1a begründet.
 pub(crate) fn systemton_oeffnen(
     geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
 ) -> Result<cpal::Stream, String> {

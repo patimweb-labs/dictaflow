@@ -22,7 +22,7 @@ use dictaflow_domain::pausen;
 use crate::aec::Echounterdruecker;
 use crate::aufnahme::{Umrechner, TARGET_RATE};
 use crate::protokoll;
-use crate::system::Systemton;
+use crate::system::{mikrofon_host, Systemton};
 
 /// Eine Spur des Mitschnitts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -142,7 +142,7 @@ fn name(d: &cpal::Device) -> Option<String> {
 }
 
 fn suchen(name: &str) -> Option<cpal::Device> {
-    cpal::default_host()
+    mikrofon_host()
         .input_devices()
         .ok()?
         .find(|d| self::name(d).as_deref() == Some(name))
@@ -164,7 +164,7 @@ fn oeffnen(geraet: Option<&str>, geteilt: &Arc<Mutex<Kanal>>) -> Result<cpal::St
     let ersatz = gewaehlt.is_none() && geraet.is_some();
     let device = match gewaehlt {
         Some(d) => d,
-        None => cpal::default_host().default_input_device().context(
+        None => mikrofon_host().default_input_device().context(
             "Kein Mikrofon gefunden. Schließ eins an oder wähle ein anderes Eingabegerät.",
         )?,
     };

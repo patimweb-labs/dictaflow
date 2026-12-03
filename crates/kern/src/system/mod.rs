@@ -29,6 +29,31 @@ use windows as plattform;
 mod leiste;
 pub use leiste::{Leiste, LeistenBefehl};
 
+/// Der cpal-Host für das Mikrofon (Diktat **und** Gesprächs-Mikrofonspur).
+///
+/// Unter Linux bevorzugt [`cpal::default_host`] mit dem Feature `pipewire` das
+/// PipeWire-Backend — damit liefe das Mikrofon über PipeWire und hieße anders
+/// als bisher (ALSA). Deshalb hier ausdrücklich der ALSA-Host; nur der
+/// Systemton (`system::linux::systemton_oeffnen`) nutzt PipeWire. Überall
+/// sonst ist der Standard-Host richtig (CoreAudio auf macOS, WASAPI unter
+/// Windows).
+pub fn mikrofon_host() -> cpal::Host {
+    #[cfg(target_os = "linux")]
+    {
+        // ALSA ist in cpal fest eingebaut (kein Feature-Flag, kein Daemon
+        // nötig) und war vor dem PipeWire-Feature der Standard-Host.
+        match cpal::host_from_id(cpal::HostId::Alsa) {
+            Ok(host) => host,
+            // Letzter Ausweg, falls ALSA wider Erwarten nicht greift.
+            Err(_) => cpal::default_host(),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        cpal::default_host()
+    }
+}
+
 /// Was mit dem Text passiert ist — damit die Oberfläche Wahres sagt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Zustellung {

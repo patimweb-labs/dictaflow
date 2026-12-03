@@ -12,6 +12,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
 
 use crate::protokoll;
+use crate::system::mikrofon_host;
 
 pub const TARGET_RATE: u32 = 16_000;
 /// Längste Aufnahme. 20 Minuten sind ~77 MB `f32` — genug für jedes Diktat.
@@ -68,7 +69,7 @@ const WARTEN_AUF_GERAET: std::time::Duration = std::time::Duration::from_millis(
 
 /// Die Eingabegeräte, nach Namen sortiert.
 pub fn geraete() -> Vec<String> {
-    let mut namen: Vec<String> = cpal::default_host()
+    let mut namen: Vec<String> = mikrofon_host()
         .input_devices()
         .map(|g| g.filter_map(|d| name(&d)).collect())
         .unwrap_or_default();
@@ -78,7 +79,7 @@ pub fn geraete() -> Vec<String> {
 }
 
 pub fn standardgeraet() -> Option<String> {
-    cpal::default_host()
+    mikrofon_host()
         .default_input_device()
         .and_then(|d| name(&d))
 }
@@ -215,7 +216,7 @@ pub fn pegel(proben: &[f32]) -> f32 {
 /// Sucht ein Eingabegerät nach Namen, immer frisch beim Host: nach einem
 /// Gerätewechsel sind alte Handles ungültig.
 fn suchen(name: &str) -> Option<cpal::Device> {
-    cpal::default_host()
+    mikrofon_host()
         .input_devices()
         .ok()?
         .find(|d| self::name(d).as_deref() == Some(name))
@@ -255,7 +256,7 @@ fn versuchen(geraet: Option<&str>, geteilt: &Arc<Mutex<Geteilt>>) -> Result<cpal
     let ersatz = gewaehlt.is_none() && geraet.is_some();
     let device = match gewaehlt {
         Some(d) => d,
-        None => cpal::default_host().default_input_device().context(
+        None => mikrofon_host().default_input_device().context(
             "Kein Mikrofon gefunden. Schließ eins an oder wähle ein anderes Eingabegerät.",
         )?,
     };

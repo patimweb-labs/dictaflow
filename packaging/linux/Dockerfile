@@ -4,8 +4,10 @@
 # The speech engine links prebuilt static sherpa-onnx libraries that its build
 # script downloads from GitHub, so no C++ build step or cmake is needed — the
 # toolchain only has to provide the native libs eframe (glow, x11, wayland),
-# cpal (ALSA), arboard, rfd (xdg-portal) and ashpd (zbus) depend on, plus
-# Xvfb and mesa software rendering for the headless end-to-end run.
+# cpal (ALSA + PipeWire-Systemton), arboard, rfd (xdg-portal) and ashpd (zbus)
+# depend on, plus Xvfb and mesa software rendering for the headless end-to-end
+# run. Das PipeWire-Backend von cpal baut pipewire-sys/libspa-sys über bindgen;
+# dafür braucht es libpipewire-0.3-dev, libspa-0.2-dev und libclang.
 #
 # `BASE` can be overridden (e.g. to a locally cached image) when Docker Hub is
 # rate-limited; the default tracks a recent Debian from the public ECR mirror.
@@ -18,6 +20,8 @@ RUN rustup component add clippy rustfmt
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential pkg-config ca-certificates \
         libasound2-dev \
+        libpipewire-0.3-dev libspa-0.2-dev \
+        libclang-dev clang \
         libxkbcommon-dev libxkbcommon-x11-dev \
         libwayland-dev \
         libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
