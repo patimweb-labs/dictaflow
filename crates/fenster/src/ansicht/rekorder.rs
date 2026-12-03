@@ -18,7 +18,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     ui.painter().hline(
         rect.x_range(),
         rect.bottom() - 0.5,
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
     );
     let innen = rect.shrink2(vec2(36.0, 0.0));
     let bild = m.bildschirm();
@@ -51,9 +51,9 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         let uhr = egui::RichText::new(m.uhr())
             .font(thema::schrift(thema::FONT_SIZE_UHR))
             .color(if aufnahme {
-                f.text_normal
+                f.text_default
             } else {
-                f.text_blass
+                f.text_faint
             });
         ui.label(uhr);
         ui.horizontal(|ui| {
@@ -61,7 +61,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             ui.add_space(0.0);
             if aufnahme {
                 let (p, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
-                bausteine::punkt(ui, p.center() + vec2(0.0, 6.0), 8.0, f.glut_normal, false);
+                bausteine::punkt(ui, p.center() + vec2(0.0, 6.0), 8.0, f.akzent_normal, false);
             }
             let text = match bild {
                 Bildschirm::Aufnahme if m.ptt_gehalten => "Hört zu – loslassen zum Einfügen",
@@ -78,7 +78,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 ui.label(
                     egui::RichText::new(text)
                         .font(schrift(thema::FONT_SIZE_MD))
-                        .color(f.text_leise),
+                        .color(f.text_muted),
                 );
             });
         });
@@ -174,7 +174,7 @@ fn sprachchip(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                     }
                 });
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new("Erkannt wird automatisch — die Auswahl zeigt nur die Fehlerrate (WER) für deine Sprache.").font(schrift(11.0)).color(f.text_blass)).wrap());
+            ui.add(egui::Label::new(egui::RichText::new("Erkannt wird automatisch — die Auswahl zeigt nur die Fehlerrate (WER) für deine Sprache.").font(schrift(11.0)).color(f.text_faint)).wrap());
         });
         if !offen {
             a.push(Aktion::Schliessen);
@@ -211,7 +211,7 @@ fn mikrofonchip(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 ui.label(
                     egui::RichText::new("Kein Eingabegerät gefunden")
                         .font(schrift(12.0))
-                        .color(f.text_blass),
+                        .color(f.text_faint),
                 );
                 return;
             }
@@ -254,14 +254,14 @@ fn tastenhinweis(ui: &mut Ui, m: &Modell, f: &Farben) {
     ui.label(
         egui::RichText::new("oder")
             .font(schrift(12.0))
-            .color(f.text_blass),
+            .color(f.text_faint),
     );
     taste(ui, f, kuerzel);
     if m.einstellungen.ptt_an && m.ptt_freigabe && m.plattform.waehlt_taste() {
         ui.label(
             egui::RichText::new("· überall:")
                 .font(schrift(12.0))
-                .color(f.text_blass),
+                .color(f.text_faint),
         );
         taste(
             ui,

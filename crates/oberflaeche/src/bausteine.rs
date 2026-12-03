@@ -50,7 +50,7 @@ pub fn ueberschrift(ui: &mut Ui, f: &Farben, text: &str) -> Response {
     let job = gesperrt(
         text,
         schrift_halbfett(thema::FONT_SIZE_XS),
-        f.text_blass,
+        f.text_faint,
         0.9,
     );
     ui.label(job)
@@ -79,7 +79,7 @@ pub fn pille(
     icon: Option<Icon>,
     text: &str,
 ) -> Response {
-    let galley = text_mass(ui, text, schrift_mittel(thema::FONT_SIZE_SM), f.text_leise);
+    let galley = text_mass(ui, text, schrift_mittel(thema::FONT_SIZE_SM), f.text_muted);
     let mut breite = 20.0 + galley.size().x;
     if punkt_farbe.is_some() {
         breite += 7.0 + 7.0;
@@ -89,11 +89,11 @@ pub fn pille(
     }
     let (rect, r) = ui.allocate_exact_size(vec2(breite, thema::SIZE_PILLE), Sense::click());
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(255), f.bg_flaeche);
+    p.rect_filled(rect, CornerRadius::same(255), f.bg_raised);
     p.rect_stroke(
         rect,
         CornerRadius::same(255),
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
         StrokeKind::Inside,
     );
     let mut x = rect.left() + 10.0;
@@ -105,14 +105,14 @@ pub fn pille(
         i.malen(
             ui,
             Rect::from_center_size(pos2(x + 6.5, rect.center().y), vec2(13.0, 13.0)),
-            f.text_normal,
+            f.text_default,
         );
         x += 20.0;
     }
     ui.painter().galley(
         pos2(x, rect.center().y - galley.size().y / 2.0),
         galley,
-        f.text_leise,
+        f.text_muted,
     );
     klickbar(r, true, text)
 }
@@ -134,12 +134,12 @@ pub fn chip(
         text,
         schrift_mittel(thema::FONT_SIZE_SM),
         if warnung {
-            f.glut_normal
+            f.akzent_normal
         } else {
-            f.text_normal
+            f.text_default
         },
     );
-    let neben = zusatz.map(|z| text_mass(ui, z, schrift(11.0), f.text_blass));
+    let neben = zusatz.map(|z| text_mass(ui, z, schrift(11.0), f.text_faint));
     let breite = 10.0
         + 12.0
         + 6.0
@@ -154,32 +154,32 @@ pub fn chip(
     let (rect, r) = ui.allocate_exact_size(vec2(breite, thema::SIZE_CHIP), sense);
     let p = ui.painter();
     let flaeche = if klick && r.hovered() {
-        f.bg_flaeche
+        f.bg_raised
     } else {
-        f.bg_flaeche_2
+        f.bg_hover
     };
     p.rect_filled(rect, CornerRadius::same(255), flaeche);
     p.rect_stroke(
         rect,
         CornerRadius::same(255),
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
         StrokeKind::Inside,
     );
     let mut x = rect.left() + 10.0;
     icon.malen(
         ui,
         Rect::from_center_size(pos2(x + 6.0, rect.center().y), vec2(12.0, 12.0)),
-        f.text_leise,
+        f.text_muted,
     );
     x += 18.0;
     let y = rect.center().y - haupt.size().y / 2.0;
     let hb = haupt.size().x;
-    ui.painter().galley(pos2(x, y), haupt, f.text_normal);
+    ui.painter().galley(pos2(x, y), haupt, f.text_default);
     if let Some(g) = neben {
         ui.painter().galley(
             pos2(x + hb + 6.0, rect.center().y - g.size().y / 2.0),
             g,
-            f.text_blass,
+            f.text_faint,
         );
     }
     if klick {
@@ -191,17 +191,17 @@ pub fn chip(
 
 /// Tastenkappe („Leertaste“, „⌘R“).
 pub fn taste(ui: &mut Ui, f: &Farben, text: &str) -> Response {
-    let g = text_mass(ui, text, schrift(11.0), f.text_leise);
+    let g = text_mass(ui, text, schrift(11.0), f.text_muted);
     let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 12.0, 20.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(5), f.bg_flaeche_2);
+    p.rect_filled(rect, CornerRadius::same(5), f.bg_hover);
     p.rect_stroke(
         rect,
         CornerRadius::same(5),
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
         StrokeKind::Inside,
     );
-    p.galley(rect.center() - g.size() / 2.0, g, f.text_leise);
+    p.galley(rect.center() - g.size() / 2.0, g, f.text_muted);
     r
 }
 
@@ -234,9 +234,9 @@ pub fn knopf(
     };
     let haupt = matches!(art, Knopfart::Haupt | Knopfart::HauptGross);
     let schriftfarbe = if haupt {
-        f.text_auf_haupt
+        f.text_on_accent
     } else {
-        f.text_normal
+        f.text_default
     };
     let g = text_mass(ui, text, schrift_mittel(groesse), schriftfarbe);
     let icon_b = if icon.is_some() { groesse + 6.0 } else { 0.0 };
@@ -264,15 +264,15 @@ pub fn knopf(
         p.rect_filled(rect, ecke, mit_alpha(f.haupt_normal, alpha));
     } else {
         let flaeche = if gedrueckt || (aktiv && r.hovered()) {
-            f.bg_flaeche_2
+            f.bg_hover
         } else {
-            f.bg_flaeche
+            f.bg_raised
         };
         p.rect_filled(rect, ecke, mit_alpha(flaeche, alpha));
         p.rect_stroke(
             rect,
             ecke,
-            Stroke::new(thema::SIZE_RAND, mit_alpha(f.linie_stark, alpha)),
+            Stroke::new(thema::SIZE_RAND, mit_alpha(f.border_strong, alpha)),
             StrokeKind::Inside,
         );
     }
@@ -298,12 +298,12 @@ pub fn knopf(
 
 /// Schlichter Textknopf („Abbrechen“, „Verwalten …“).
 pub fn textknopf(ui: &mut Ui, f: &Farben, text: &str, groesse: f32) -> Response {
-    let g = text_mass(ui, text, schrift_mittel(groesse), f.text_leise);
+    let g = text_mass(ui, text, schrift_mittel(groesse), f.text_muted);
     let (rect, r) = ui.allocate_exact_size(g.size() + vec2(0.0, 4.0), Sense::click());
     let farbe = if r.hovered() {
-        f.text_normal
+        f.text_default
     } else {
-        f.text_leise
+        f.text_muted
     };
     ui.painter().galley(
         pos2(rect.left(), rect.center().y - g.size().y / 2.0),
@@ -324,11 +324,11 @@ pub fn iconknopf(
 ) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
     let farbe = if r.hovered() && gefahr {
-        f.glut_normal
+        f.akzent_normal
     } else if r.hovered() {
-        f.text_normal
+        f.text_default
     } else {
-        f.text_blass
+        f.text_faint
     };
     icon.malen(
         ui,
@@ -351,17 +351,13 @@ pub fn abzeichen(ui: &mut Ui, text: &str, farbe: Color32, flaeche: Color32) -> R
 }
 
 pub fn statchip(ui: &mut Ui, f: &Farben, text: &str, heiss: bool) -> Response {
-    let farbe = if heiss { f.signal_normal } else { f.text_leise };
+    let farbe = if heiss { f.ok_normal } else { f.text_muted };
     let g = text_mass(ui, text, schrift(11.0), farbe);
     let (rect, r) = ui.allocate_exact_size(g.size() + vec2(16.0, 6.0), Sense::hover());
     ui.painter().rect_filled(
         rect,
         CornerRadius::same(6),
-        if heiss {
-            f.signal_sanft
-        } else {
-            f.bg_flaeche_2
-        },
+        if heiss { f.ok_sanft } else { f.bg_hover },
     );
     ui.painter()
         .galley(rect.center() - g.size() / 2.0, g, farbe);
@@ -371,22 +367,22 @@ pub fn statchip(ui: &mut Ui, f: &Farben, text: &str, heiss: bool) -> Response {
 pub fn fortschritt(ui: &mut Ui, f: &Farben, anteil: f32, breite: f32, hoehe: f32) -> Response {
     let (rect, r) = ui.allocate_exact_size(vec2(breite, hoehe), Sense::hover());
     let ecke = CornerRadius::same(255);
-    ui.painter().rect_filled(rect, ecke, f.bg_flaeche_2);
+    ui.painter().rect_filled(rect, ecke, f.bg_hover);
     ui.painter().rect_stroke(
         rect,
         ecke,
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
         StrokeKind::Inside,
     );
     let w = (anteil.clamp(0.0, 1.0) * rect.width()).max(hoehe);
     let voll = Rect::from_min_size(rect.min, vec2(w, hoehe));
     // Geglättete Grundform in der Endfarbe, darüber der Verlauf leicht eingezogen.
-    ui.painter().rect_filled(voll, ecke, f.glut_normal);
+    ui.painter().rect_filled(voll, ecke, f.akzent_normal);
     verlauf_waagerecht(
         ui,
         voll.shrink(0.5),
-        f.glut_hell,
-        f.glut_normal,
+        f.akzent_hell,
+        f.akzent_normal,
         (hoehe / 2.0 - 0.5).max(0.5),
     );
     r
@@ -462,7 +458,7 @@ pub fn schalter(ui: &mut Ui, f: &Farben, an: &mut bool, aktiv: bool, name: &str)
     }
     let t = ui.ctx().animate_bool_with_time(r.id, *an, 0.12);
     let alpha = if aktiv { 1.0 } else { 0.4 };
-    let spur = mischen(f.linie_stark, f.glut_normal, t);
+    let spur = mischen(f.border_strong, f.akzent_normal, t);
     ui.painter()
         .rect_filled(rect, CornerRadius::same(255), mit_alpha(spur, alpha));
     let x = rect.left() + 9.0 + t * (rect.width() - 18.0);
@@ -474,7 +470,7 @@ pub fn schalter(ui: &mut Ui, f: &Farben, an: &mut bool, aktiv: bool, name: &str)
     ui.painter().circle_filled(
         pos2(x, rect.center().y),
         7.0,
-        mit_alpha(f.bg_flaeche, alpha.max(0.8)),
+        mit_alpha(f.bg_raised, alpha.max(0.8)),
     );
     r.widget_info(|| WidgetInfo::selected(Role::Switch, aktiv, *an, name));
     if aktiv {
@@ -492,14 +488,14 @@ pub fn radio(ui: &Ui, mitte: Pos2, gewaehlt: bool, f: &Farben) {
         Stroke::new(
             1.5,
             if gewaehlt {
-                f.glut_normal
+                f.akzent_normal
             } else {
-                f.linie_stark
+                f.border_strong
             },
         ),
     );
     if gewaehlt {
-        ui.painter().circle_filled(mitte, 4.0, f.glut_normal);
+        ui.painter().circle_filled(mitte, 4.0, f.akzent_normal);
     }
 }
 
@@ -522,7 +518,7 @@ pub fn schimmer(ui: &mut Ui, f: &Farben, anteil: f32, zeit: f64) {
     let (rect, _) = ui.allocate_exact_size(vec2(breite, 18.0), Sense::hover());
     let balken = Rect::from_min_size(rect.min, vec2(breite * anteil, 18.0));
     ui.painter()
-        .rect_filled(balken, CornerRadius::same(6), f.bg_flaeche_2);
+        .rect_filled(balken, CornerRadius::same(6), f.bg_hover);
     let phase = ((zeit / 1.4).fract() as f32) * 2.8 - 1.2;
     let x = balken.left() + phase * breite;
     let glanz =
@@ -532,7 +528,7 @@ pub fn schimmer(ui: &mut Ui, f: &Farben, anteil: f32, zeit: f64) {
         let mitte = glanz.center().x;
         for (px, farbe) in [
             (glanz.left(), Color32::TRANSPARENT),
-            (mitte, f.glut_sanft),
+            (mitte, f.akzent_sanft),
             (glanz.right(), Color32::TRANSPARENT),
         ] {
             m.colored_vertex(pos2(px, glanz.top()), farbe);
@@ -549,7 +545,7 @@ pub fn schimmer(ui: &mut Ui, f: &Farben, anteil: f32, zeit: f64) {
 
 // MARK: Aufnahmeknopf, Welle, Orb
 
-/// Kreis mit radialem Verlauf (Glutkugel). `licht` ist der hellste Punkt
+/// Kreis mit radialem Verlauf (Akzentkugel). `licht` ist der hellste Punkt
 /// relativ zur Kreismitte (−1…1).
 pub fn kugel(ui: &Ui, mitte: Pos2, radius: f32, farben: [Color32; 3], licht: Vec2, aussen: f32) {
     let mut m = Mesh::default();
@@ -598,7 +594,7 @@ pub fn kugel(ui: &Ui, mitte: Pos2, radius: f32, farben: [Color32; 3], licht: Vec
     ui.painter().add(Shape::mesh(m));
 }
 
-/// Weicher Schein unter einem Kreis (Schatten der Glutkugel): ein radialer
+/// Weicher Schein unter einem Kreis (Schatten der Akzentkugel): ein radialer
 /// Verlauf als ein Mesh, Deckkraft fällt weich (Gauß-ähnlich) nach außen ab —
 /// keine gestapelten Kreise, die Ringe und Körnung zeigen.
 pub fn schein(ui: &Ui, mitte: Pos2, radius: f32, farbe: Color32, weite: f32) {
@@ -661,7 +657,7 @@ pub fn aufnahmeknopf(
             ui.painter().circle_stroke(
                 c,
                 rad * s - 0.75,
-                Stroke::new(1.5, mit_alpha(f.glut_normal, a.clamp(0.0, 1.0))),
+                Stroke::new(1.5, mit_alpha(f.akzent_normal, a.clamp(0.0, 1.0))),
             );
         };
         ring(1.10 + pegel * 0.45, 0.18 + pegel * 0.7);
@@ -675,13 +671,13 @@ pub fn aufnahmeknopf(
         ui,
         c + vec2(0.0, 12.0),
         rad * 0.85,
-        mit_alpha(f.glut_schein, alpha),
+        mit_alpha(f.akzent_schein, alpha),
         30.0,
     );
     let farben = if aktiv {
-        [f.glut_hell, f.glut_normal, f.glut_tief]
+        [f.akzent_hell, f.akzent_normal, f.akzent_tief]
     } else {
-        [f.text_blass, f.text_blass, f.text_leise]
+        [f.text_faint, f.text_faint, f.text_muted]
     };
     kugel(
         ui,
@@ -741,7 +737,7 @@ pub fn welle(ui: &mut Ui, f: &Farben, pegel: &[f32], art: Wellenart) {
         let r = Rect::from_center_size(pos2(x + b / 2.0, rect.center().y), vec2(b, h));
         let farbe = match art {
             Wellenart::Aufnahme if w > 0.04 => None,
-            Wellenart::Gedaempft => Some(mit_alpha(f.text_blass, 0.5)),
+            Wellenart::Gedaempft => Some(mit_alpha(f.text_faint, 0.5)),
             _ => Some(f.balken_ruhe),
         };
         match farbe {
@@ -750,21 +746,21 @@ pub fn welle(ui: &mut Ui, f: &Farben, pegel: &[f32], art: Wellenart) {
             }
             None => {
                 // Geglättete Kapsel als Grund, darüber der senkrechte Verlauf
-                // (oben hell, unten Glut), um einen halben Pixel eingezogen.
+                // (oben hell, unten Akzent), um einen halben Pixel eingezogen.
                 ui.painter()
-                    .rect_filled(r, CornerRadius::same(255), f.glut_normal);
+                    .rect_filled(r, CornerRadius::same(255), f.akzent_normal);
                 let r = r.shrink2(vec2(0.5, b / 2.0));
                 let mut m = Mesh::default();
-                m.colored_vertex(r.left_top(), f.glut_hell);
-                m.colored_vertex(r.right_top(), f.glut_hell);
-                m.colored_vertex(r.left_bottom(), f.glut_normal);
-                m.colored_vertex(r.right_bottom(), f.glut_normal);
+                m.colored_vertex(r.left_top(), f.akzent_hell);
+                m.colored_vertex(r.right_top(), f.akzent_hell);
+                m.colored_vertex(r.left_bottom(), f.akzent_normal);
+                m.colored_vertex(r.right_bottom(), f.akzent_normal);
                 m.add_triangle(0, 1, 2);
                 m.add_triangle(1, 2, 3);
                 ui.painter().add(Shape::mesh(m));
                 let rad = b / 2.0;
                 ui.painter()
-                    .circle_filled(pos2(r.center().x, r.top()), rad, f.glut_hell);
+                    .circle_filled(pos2(r.center().x, r.top()), rad, f.akzent_hell);
             }
         }
     }
@@ -779,7 +775,7 @@ pub fn funke(ui: &mut Ui, f: &Farben, werte: &[f32]) -> Response {
         ui.painter().rect_filled(
             Rect::from_center_size(pos2(x, rect.center().y), vec2(2.0, h)),
             CornerRadius::same(1),
-            mit_alpha(f.text_blass, 0.6),
+            mit_alpha(f.text_faint, 0.6),
         );
     }
     r
@@ -790,14 +786,14 @@ pub fn orb(ui: &mut Ui, f: &Farben) {
     let (rect, _) = ui.allocate_exact_size(vec2(120.0, 120.0), Sense::hover());
     let c = rect.center();
     ui.painter()
-        .circle_stroke(c, 57.5, Stroke::new(1.0, f.linie_stark));
+        .circle_stroke(c, 57.5, Stroke::new(1.0, f.border_strong));
     ui.painter()
-        .circle_stroke(c, 43.5, Stroke::new(1.0, f.linie_normal));
+        .circle_stroke(c, 43.5, Stroke::new(1.0, f.border_subtle));
     kugel(
         ui,
         c,
         30.0,
-        [f.glut_hell, f.glut_normal, f.glut_tief],
+        [f.akzent_hell, f.akzent_normal, f.akzent_tief],
         vec2(-0.16, -0.28),
         38.0,
     );
@@ -868,8 +864,8 @@ pub fn popover(
         .constrain(true)
         .show(ctx, |ui| {
             egui::Frame::new()
-                .fill(f.bg_flaeche)
-                .stroke(Stroke::new(thema::SIZE_RAND, f.linie_stark))
+                .fill(f.bg_raised)
+                .stroke(Stroke::new(thema::SIZE_RAND, f.border_strong))
                 .corner_radius(CornerRadius::same(thema::RADIUS_KARTE as u8))
                 .shadow(egui::Shadow {
                     offset: [0, 10],
@@ -911,13 +907,13 @@ pub fn menuezeile(
     );
     if r.hovered() && aktiv {
         ui.painter()
-            .rect_filled(rect, CornerRadius::same(6), f.bg_flaeche_2);
+            .rect_filled(rect, CornerRadius::same(6), f.bg_hover);
     }
     if gewaehlt {
         Icon::Haken.malen(
             ui,
             Rect::from_center_size(pos2(rect.left() + 14.0, rect.center().y), vec2(12.0, 12.0)),
-            f.glut_normal,
+            f.akzent_normal,
         );
     }
     let alpha = if aktiv { 1.0 } else { 0.4 };
@@ -925,7 +921,7 @@ pub fn menuezeile(
         titel.to_string(),
         TextFormat {
             font_id: schrift(thema::FONT_SIZE_MD),
-            color: mit_alpha(f.text_normal, alpha),
+            color: mit_alpha(f.text_default, alpha),
             ..Default::default()
         },
     );
@@ -936,17 +932,17 @@ pub fn menuezeile(
     ui.painter().galley(
         pos2(rect.left() + 28.0, rect.center().y - g.size().y / 2.0),
         g,
-        f.text_normal,
+        f.text_default,
     );
     if let Some(z) = zusatz {
-        let g = text_mass(ui, z, schrift(11.0), f.text_blass);
+        let g = text_mass(ui, z, schrift(11.0), f.text_faint);
         ui.painter().galley(
             pos2(
                 rect.right() - 8.0 - g.size().x,
                 rect.center().y - g.size().y / 2.0,
             ),
             g,
-            f.text_blass,
+            f.text_faint,
         );
     }
     klickbar(r, aktiv, titel)
@@ -957,6 +953,6 @@ pub fn linie(ui: &mut Ui, f: &Farben, abstand: f32) {
     ui.add_space(abstand);
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
     ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, f.linie_normal);
+        .rect_filled(rect, CornerRadius::ZERO, f.border_subtle);
     ui.add_space(abstand);
 }

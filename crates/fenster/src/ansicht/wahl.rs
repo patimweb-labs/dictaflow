@@ -39,7 +39,7 @@ pub fn modellwahl(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             ui.label(
                 egui::RichText::new("Wechseln geht, sobald Aufnahme oder Laden fertig sind.")
                     .font(schrift(11.0))
-                    .color(f.text_blass),
+                    .color(f.text_faint),
             );
         });
     }
@@ -50,7 +50,7 @@ pub fn modellwahl(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         ui.label(
             egui::RichText::new(ort)
                 .font(schrift(11.0))
-                .color(f.text_blass),
+                .color(f.text_faint),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(10.0);
@@ -71,7 +71,7 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
     let beschreibung = ui.painter().layout(
         k.beschreibung.into(),
         schrift(11.5),
-        f.text_leise,
+        f.text_muted,
         breite - 47.0 - 120.0,
     );
     let extra = (beschreibung.size().y - 15.0).max(0.0);
@@ -87,24 +87,24 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
     let p = ui.painter();
     let ecke = CornerRadius::same(9);
     if gewaehlt {
-        p.rect_filled(rect, ecke, f.bg_flaeche_2);
+        p.rect_filled(rect, ecke, f.bg_hover);
         p.rect_stroke(
             rect,
             ecke,
-            Stroke::new(thema::SIZE_RAND, f.linie_normal),
+            Stroke::new(thema::SIZE_RAND, f.border_subtle),
             egui::StrokeKind::Inside,
         );
     } else if r.hovered() && aktiv {
-        p.rect_filled(rect, ecke, bausteine::mit_alpha(f.bg_flaeche_2, 0.6));
+        p.rect_filled(rect, ecke, bausteine::mit_alpha(f.bg_hover, 0.6));
     }
     radio(ui, pos2(rect.left() + 18.0, rect.top() + 19.0), gewaehlt, f);
     let x = rect.left() + 37.0;
     let titel = ui
         .painter()
-        .layout_no_wrap(k.titel.into(), schrift_halbfett(13.0), f.text_normal);
+        .layout_no_wrap(k.titel.into(), schrift_halbfett(13.0), f.text_default);
     let tb = titel.size().x;
     ui.painter()
-        .galley(pos2(x, rect.top() + 10.0), titel, f.text_normal);
+        .galley(pos2(x, rect.top() + 10.0), titel, f.text_default);
     let mut kind = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(Rect::from_min_size(
@@ -114,7 +114,7 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     if katalog::ist_empfohlen(m.motor, k) {
-        abzeichen(&mut kind, "Empfohlen", f.glut_normal, f.glut_sanft);
+        abzeichen(&mut kind, "Empfohlen", f.akzent_normal, f.akzent_sanft);
     }
     // Rechts: Fortschritt, „Geladen“ oder Größe.
     let rechts = pos2(rect.right() - 10.0, rect.top() + 18.0);
@@ -125,7 +125,7 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
             egui::Align2::RIGHT_CENTER,
             t,
             schrift(10.5),
-            f.bernstein_normal,
+            f.warnung_normal,
         );
     } else if installiert {
         let mut k2 = ui.new_child(
@@ -136,21 +136,21 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
                 ))
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
-        abzeichen(&mut k2, "Geladen", f.signal_normal, f.signal_sanft);
+        abzeichen(&mut k2, "Geladen", f.ok_normal, f.ok_sanft);
     } else {
         let t = format!("{} MB", k.megabytes());
-        let g = ui.painter().layout_no_wrap(t, schrift(10.5), f.text_blass);
+        let g = ui.painter().layout_no_wrap(t, schrift(10.5), f.text_faint);
         let gx = rechts.x - g.size().x;
         ui.painter()
-            .galley(pos2(gx, rechts.y - g.size().y / 2.0), g, f.text_blass);
+            .galley(pos2(gx, rechts.y - g.size().y / 2.0), g, f.text_faint);
         Icon::Laden.malen(
             ui,
             Rect::from_center_size(pos2(gx - 9.0, rechts.y), vec2(11.0, 11.0)),
-            f.text_blass,
+            f.text_faint,
         );
     }
     ui.painter()
-        .galley(pos2(x, rect.top() + 32.0), beschreibung, f.text_leise);
+        .galley(pos2(x, rect.top() + 32.0), beschreibung, f.text_muted);
     // Genauigkeit und Tempo als kleine Balken rechts (grob, nach Benchmarks).
     if breite > 330.0 {
         for (i, (name, wert)) in [("Genauigkeit", k.genauigkeit), ("Tempo", k.tempo)]
@@ -161,16 +161,16 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
             let rechts = rect.right() - 10.0;
             let spur = Rect::from_min_max(pos2(rechts - 44.0, y), pos2(rechts, y + 4.0));
             ui.painter()
-                .rect_filled(spur, CornerRadius::same(2), f.bg_flaeche_2);
+                .rect_filled(spur, CornerRadius::same(2), f.bg_hover);
             let voll = Rect::from_min_size(spur.min, vec2(spur.width() * wert as f32 / 5.0, 4.0));
             ui.painter()
-                .rect_filled(voll, CornerRadius::same(2), f.glut_normal);
+                .rect_filled(voll, CornerRadius::same(2), f.akzent_normal);
             ui.painter().text(
                 pos2(spur.left() - 6.0, y + 2.0),
                 egui::Align2::RIGHT_CENTER,
                 name,
                 schrift(9.5),
-                f.text_blass,
+                f.text_faint,
             );
         }
     }
@@ -217,7 +217,7 @@ pub fn aufklapp(
 ) -> Option<usize> {
     let g = ui
         .painter()
-        .layout_no_wrap(aktuell.to_string(), schrift(12.5), f.text_normal);
+        .layout_no_wrap(aktuell.to_string(), schrift(12.5), f.text_default);
     let breite = g.size().x + 12.0 + 8.0 + 12.0 + 10.0;
     let (rect, r) = ui.allocate_exact_size(
         vec2(breite, 26.0),
@@ -230,27 +230,30 @@ pub fn aufklapp(
     let alpha = if aktiv { 1.0 } else { 0.4 };
     let ecke = CornerRadius::same(7);
     let flaeche = if aktiv && r.hovered() {
-        f.bg_flaeche_2
+        f.bg_hover
     } else {
-        f.bg_flaeche
+        f.bg_raised
     };
     ui.painter()
         .rect_filled(rect, ecke, bausteine::mit_alpha(flaeche, alpha));
     ui.painter().rect_stroke(
         rect,
         ecke,
-        Stroke::new(thema::SIZE_RAND, bausteine::mit_alpha(f.linie_stark, alpha)),
+        Stroke::new(
+            thema::SIZE_RAND,
+            bausteine::mit_alpha(f.border_strong, alpha),
+        ),
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(
         pos2(rect.left() + 10.0, rect.center().y - g.size().y / 2.0),
         g,
-        bausteine::mit_alpha(f.text_normal, alpha),
+        bausteine::mit_alpha(f.text_default, alpha),
     );
     Icon::Auswahl.malen(
         ui,
         Rect::from_center_size(pos2(rect.right() - 14.0, rect.center().y), vec2(11.0, 11.0)),
-        bausteine::mit_alpha(f.text_blass, alpha),
+        bausteine::mit_alpha(f.text_faint, alpha),
     );
     let wert = aktuell.to_string();
     let n = name.to_string();
@@ -267,8 +270,8 @@ pub fn aufklapp(
         .gap(4.0)
         .frame(
             egui::Frame::new()
-                .fill(f.bg_flaeche)
-                .stroke(Stroke::new(thema::SIZE_RAND, f.linie_stark))
+                .fill(f.bg_raised)
+                .stroke(Stroke::new(thema::SIZE_RAND, f.border_strong))
                 .corner_radius(CornerRadius::same(thema::RADIUS_KARTE as u8))
                 .shadow(egui::Shadow {
                     offset: [0, 8],
@@ -324,9 +327,9 @@ pub fn tastenkappe(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, akt
         m.einstellungen.ptt_taste.kurz_fuer(m.plattform.kennung())
     };
     let farbe = if m.taste_aufnehmen {
-        f.glut_normal
+        f.akzent_normal
     } else {
-        f.text_normal
+        f.text_default
     };
     let g = ui.painter().layout_no_wrap(text, schrift(12.5), farbe);
     let (rect, r) = ui.allocate_exact_size(
@@ -342,14 +345,7 @@ pub fn tastenkappe(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, akt
     ui.painter().rect_filled(
         rect,
         ecke,
-        bausteine::mit_alpha(
-            if r.hovered() {
-                f.bg_flaeche
-            } else {
-                f.bg_flaeche_2
-            },
-            alpha,
-        ),
+        bausteine::mit_alpha(if r.hovered() { f.bg_raised } else { f.bg_hover }, alpha),
     );
     ui.painter().rect_stroke(
         rect,
@@ -358,9 +354,9 @@ pub fn tastenkappe(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, akt
             thema::SIZE_RAND,
             bausteine::mit_alpha(
                 if m.taste_aufnehmen {
-                    f.glut_normal
+                    f.akzent_normal
                 } else {
-                    f.linie_stark
+                    f.border_strong
                 },
                 alpha,
             ),
@@ -393,7 +389,7 @@ pub fn tastenwahl(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, akti
         ui.label(
             egui::RichText::new("Jetzt Taste oder Maustaste drücken …")
                 .font(schrift(12.0))
-                .color(f.glut_normal),
+                .color(f.akzent_normal),
         );
         ui.ctx().request_repaint();
         return;

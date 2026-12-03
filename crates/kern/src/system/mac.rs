@@ -870,9 +870,9 @@ impl Anzeige {
     ) {
         self.flaeche.setFillColor(&farbe(f.flaeche));
         self.flaeche.setBorderColor(&farbe(f.rand));
-        let p = if erkennt { f.bernstein } else { f.glut };
+        let p = if erkennt { f.warnung } else { f.akzent };
         self.punkt.setFillColor(&farbe(p));
-        let mut s = f.glut;
+        let mut s = f.akzent;
         s[3] *= 0.18 * (1.0 - 0.5 * puls);
         self.schein.setFillColor(&farbe(s));
         self.titel.setStringValue(&NSString::from_str(titel));

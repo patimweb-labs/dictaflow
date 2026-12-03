@@ -1,5 +1,5 @@
 //! Erzeugt `tokens.rs` aus `tokens/*.tokens.json` (AGENTS.md §2.6): Im Code
-//! stehen danach nur Namen wie `f.text_normal` oder `SIZE_KOPF`, nie ein Wert.
+//! stehen danach nur Namen wie `f.text_default` oder `SIZE_KOPF`, nie ein Wert.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;

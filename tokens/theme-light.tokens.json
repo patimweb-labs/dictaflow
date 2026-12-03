@@ -2,77 +2,74 @@
   "color": {
     "$type": "color",
     "bg": {
-      "seite": {
-        "$value": "{color.warm.75}"
+      "canvas": {
+        "$value": "{color.neutral.50}"
       },
-      "fenster": {
-        "$value": "{color.warm.25}"
+      "panel": {
+        "$value": "{color.neutral.0}"
       },
-      "seitenleiste": {
-        "$value": "{color.warm.100}"
+      "raised": {
+        "$value": "{color.neutral.100}"
       },
-      "flaeche": {
-        "$value": "{color.warm.0}"
-      },
-      "flaeche-2": {
-        "$value": "{color.warm.50}"
+      "hover": {
+        "$value": "{color.neutral.50}"
       }
     },
-    "linie": {
-      "normal": {
-        "$value": "#14121E17"
+    "border": {
+      "subtle": {
+        "$value": "{color.neutral.200}"
       },
-      "stark": {
-        "$value": "#14121E29"
+      "strong": {
+        "$value": "{color.neutral.400}"
       }
     },
     "text": {
-      "normal": {
-        "$value": "{color.tinte.900}"
+      "default": {
+        "$value": "{color.neutral.900}"
       },
-      "leise": {
-        "$value": "{color.tinte.700}"
+      "muted": {
+        "$value": "{color.neutral.500}"
       },
-      "blass": {
-        "$value": "{color.tinte.500}"
+      "faint": {
+        "$value": "{color.neutral.400}"
       },
-      "auf-haupt": {
-        "$value": "{color.warm.25}"
+      "on-accent": {
+        "$value": "{color.neutral.0}"
       }
     },
     "haupt": {
       "normal": {
-        "$value": "{color.tinte.900}"
+        "$value": "{color.neutral.900}"
       }
     },
-    "glut": {
+    "akzent": {
       "normal": {
-        "$value": "{color.glut.500}"
+        "$value": "{color.tuerkis.700}"
       },
       "hell": {
-        "$value": "{color.glut.400}"
+        "$value": "{color.tuerkis.800}"
       },
       "tief": {
-        "$value": "{color.glut.700}"
+        "$value": "{color.tuerkis.900}"
       },
       "sanft": {
-        "$value": "#FF5B2E1F"
+        "$value": "#0A6E6329"
       },
       "schein": {
-        "$value": "#FF5B2E59"
+        "$value": "#0A6E6359"
       }
     },
-    "signal": {
+    "ok": {
       "normal": {
-        "$value": "{color.signal.hell}"
+        "$value": "{color.ok.strong}"
       },
       "sanft": {
-        "$value": "#14B87A24"
+        "$value": "#4F7A2E24"
       }
     },
-    "bernstein": {
+    "warnung": {
       "normal": {
-        "$value": "{color.bernstein.500}"
+        "$value": "{color.warn.strong}"
       }
     },
     "balken": {

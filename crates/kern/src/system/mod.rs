@@ -230,8 +230,8 @@ pub struct AnzeigeFarben {
     pub titel: [f32; 4],
     pub text: [f32; 4],
     pub leer: [f32; 4],
-    pub glut: [f32; 4],
-    pub bernstein: [f32; 4],
+    pub akzent: [f32; 4],
+    pub warnung: [f32; 4],
 }
 
 /// Die kleine Anzeige beim Diktieren in andere Apps, als natives,

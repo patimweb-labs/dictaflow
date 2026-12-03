@@ -38,26 +38,26 @@ pub fn zeichnen(ctx: &egui::Context, m: &Modell) {
         p.rect_filled(
             r,
             CornerRadius::same(18),
-            bausteine::mit_alpha(f.bg_seite, 0.94),
+            bausteine::mit_alpha(f.bg_canvas, 0.94),
         );
         p.rect_stroke(
             r,
             CornerRadius::same(18),
-            Stroke::new(thema::SIZE_RAND, f.linie_stark),
+            Stroke::new(thema::SIZE_RAND, f.border_strong),
             egui::StrokeKind::Inside,
         );
         // Pulsierender Punkt.
         let puls = ((m.zeit * std::f64::consts::PI / 0.7).sin() * 0.5 + 0.5) as f32;
         let c = pos2(r.left() + 16.0 + 13.0, r.top() + 14.0 + 13.0);
         let farbe = if m.erkennt {
-            f.bernstein_normal
+            f.warnung_normal
         } else {
-            f.glut_normal
+            f.akzent_normal
         };
         p.circle_filled(
             c,
             13.0 * (0.9 + 0.25 * puls),
-            bausteine::mit_alpha(f.glut_normal, 0.18 * (1.0 - 0.5 * puls)),
+            bausteine::mit_alpha(f.akzent_normal, 0.18 * (1.0 - 0.5 * puls)),
         );
         p.circle_filled(c, 5.0, farbe);
         let x = c.x + 13.0 + 12.0;
@@ -71,12 +71,12 @@ pub fn zeichnen(ctx: &egui::Context, m: &Modell) {
             egui::Align2::LEFT_TOP,
             titel,
             schrift_halbfett(11.0),
-            f.text_leise,
+            f.text_muted,
         );
         let (text, farbe) = if m.transkript.is_empty() {
-            ("Sprich einfach los.".to_string(), f.text_blass)
+            ("Sprich einfach los.".to_string(), f.text_faint)
         } else {
-            (m.transkript.clone(), f.text_normal)
+            (m.transkript.clone(), f.text_default)
         };
         let mut job =
             egui::text::LayoutJob::simple(text, schrift(14.0), farbe, r.right() - x - 16.0);

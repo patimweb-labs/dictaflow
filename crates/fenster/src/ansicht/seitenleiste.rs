@@ -42,7 +42,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     k.label(bausteine::gesperrt(
         "DictaFlow",
         schrift_halbfett(thema::FONT_SIZE_LG),
-        f.text_normal,
+        f.text_default,
         -0.1,
     ));
 
@@ -57,7 +57,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             ui.label(
                 egui::RichText::new(m.verlauf.eintraege.len().to_string())
                     .font(schrift_halbfett(11.0))
-                    .color(bausteine::mit_alpha(f.text_blass, 0.8)),
+                    .color(bausteine::mit_alpha(f.text_faint, 0.8)),
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_space(14.0);
@@ -117,21 +117,21 @@ fn leer(ui: &mut Ui, f: &Farben) {
     Icon::Welle.malen(
         ui,
         Rect::from_center_size(c - vec2(0.0, 28.0), vec2(22.0, 22.0)),
-        f.text_blass,
+        f.text_faint,
     );
     ui.painter().text(
         c,
         egui::Align2::CENTER_CENTER,
         "Noch keine Diktate",
         schrift_mittel(12.5),
-        f.text_leise,
+        f.text_muted,
     );
     ui.painter().text(
         c + vec2(0.0, 19.0),
         egui::Align2::CENTER_CENTER,
         "Was du diktierst, landet hier.",
         schrift(11.5),
-        f.text_blass,
+        f.text_faint,
     );
 }
 
@@ -139,7 +139,7 @@ fn zeile(ui: &mut Ui, m: &Modell, f: &Farben, e: &Eintrag, a: &mut Vec<Aktion>) 
     let breite = ui.available_width() - 20.0;
     let aktiv = !m.beschaeftigt();
     let text = e.text.replace('\n', " ");
-    let mut job = bausteine::gesperrt(&text, schrift(thema::FONT_SIZE_MD), f.text_normal, 0.0);
+    let mut job = bausteine::gesperrt(&text, schrift(thema::FONT_SIZE_MD), f.text_default, 0.0);
     job.wrap.max_width = breite - 20.0 - 18.0;
     job.wrap.max_rows = 2;
     let galley = ui.painter().layout_job(job);
@@ -158,19 +158,19 @@ fn zeile(ui: &mut Ui, m: &Modell, f: &Farben, e: &Eintrag, a: &mut Vec<Aktion>) 
         let ueber = ui.rect_contains_pointer(rect);
         let ecke = CornerRadius::same(9);
         if gewaehlt {
-            ui.painter().rect_filled(rect, ecke, f.bg_flaeche);
+            ui.painter().rect_filled(rect, ecke, f.bg_raised);
             ui.painter().rect_stroke(
                 rect,
                 ecke,
-                Stroke::new(thema::SIZE_RAND, f.linie_normal),
+                Stroke::new(thema::SIZE_RAND, f.border_subtle),
                 egui::StrokeKind::Inside,
             );
         } else if ueber {
             ui.painter()
-                .rect_filled(rect, ecke, bausteine::mit_alpha(f.bg_flaeche, 0.5));
+                .rect_filled(rect, ecke, bausteine::mit_alpha(f.bg_raised, 0.5));
         }
         ui.painter()
-            .galley(rect.min + vec2(10.0, 9.0), galley.clone(), f.text_normal);
+            .galley(rect.min + vec2(10.0, 9.0), galley.clone(), f.text_default);
         let y = rect.top() + 9.0 + galley.size().y + 5.0;
         let mut k = ui.new_child(
             egui::UiBuilder::new()
@@ -186,7 +186,7 @@ fn zeile(ui: &mut Ui, m: &Modell, f: &Farben, e: &Eintrag, a: &mut Vec<Aktion>) 
             egui::Align2::LEFT_CENTER,
             dauer(e.seconds),
             schrift(10.5),
-            f.text_blass,
+            f.text_faint,
         );
         let jetzt = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -197,7 +197,7 @@ fn zeile(ui: &mut Ui, m: &Modell, f: &Farben, e: &Eintrag, a: &mut Vec<Aktion>) 
             egui::Align2::RIGHT_CENTER,
             zeitpunkt(e.unix_sekunden(), jetzt, crate::zeit::ortsversatz()),
             schrift(10.5),
-            f.text_blass,
+            f.text_faint,
         );
         let r = bausteine::klickbar(r, aktiv, &text);
         if r.clicked() {
@@ -221,16 +221,16 @@ fn zeile(ui: &mut Ui, m: &Modell, f: &Farben, e: &Eintrag, a: &mut Vec<Aktion>) 
             );
             let mut kk = ui.new_child(egui::UiBuilder::new().max_rect(pk));
             let ueber_pk = kk.rect_contains_pointer(pk);
-            kk.painter().circle_filled(pk.center(), 11.0, f.bg_flaeche);
+            kk.painter().circle_filled(pk.center(), 11.0, f.bg_raised);
             kk.painter().circle_stroke(
                 pk.center(),
                 10.5,
                 Stroke::new(
                     1.0,
                     if ueber_pk {
-                        bausteine::mit_alpha(f.glut_normal, 0.3)
+                        bausteine::mit_alpha(f.akzent_normal, 0.3)
                     } else {
-                        f.linie_normal
+                        f.border_subtle
                     },
                 ),
             );
@@ -246,29 +246,29 @@ fn modellkarte(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let (status, farbe) = match (&m.status, m.bildschirm()) {
         (MotorStatus::Download { anteil, .. }, _) => (
             format!("Wird geladen · {} %", (anteil * 100.0) as u32),
-            f.bernstein_normal,
+            f.warnung_normal,
         ),
-        (MotorStatus::StartFehler(_), _) => ("Ließ sich nicht laden".into(), f.glut_normal),
+        (MotorStatus::StartFehler(_), _) => ("Ließ sich nicht laden".into(), f.akzent_normal),
         (_, Bildschirm::KeinModell) => (
             format!("Nicht geladen · {} MB", k.megabytes()),
-            f.text_blass,
+            f.text_faint,
         ),
         (MotorStatus::Startet { seit_s, .. }, _) => {
-            (format!("Startet … {seit_s} s"), f.bernstein_normal)
+            (format!("Startet … {seit_s} s"), f.warnung_normal)
         }
-        (MotorStatus::Pruefen, _) => ("Wird geprüft …".into(), f.bernstein_normal),
-        _ => (format!("Bereit · {}", k.sprachen_text), f.signal_normal),
+        (MotorStatus::Pruefen, _) => ("Wird geprüft …".into(), f.warnung_normal),
+        _ => (format!("Bereit · {}", k.sprachen_text), f.ok_normal),
     };
     let rand = 12.0;
     let breite = ui.available_width() - 2.0 * rand;
     let oben = ui.cursor().min + vec2(rand, rand);
     let karte = Rect::from_min_size(oben, vec2(breite, 112.0 - 2.0 * rand));
     let p = ui.painter();
-    p.rect_filled(karte, CornerRadius::same(12), f.bg_flaeche);
+    p.rect_filled(karte, CornerRadius::same(12), f.bg_raised);
     p.rect_stroke(
         karte,
         CornerRadius::same(12),
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
         egui::StrokeKind::Inside,
     );
     // Obere Hälfte: Modell, klickbar.
@@ -283,19 +283,19 @@ fn modellkarte(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 sw: 0,
                 se: 0,
             },
-            f.bg_flaeche_2,
+            f.bg_hover,
         );
     }
     let symbol = Rect::from_min_size(kopf.min + vec2(10.0, 10.0), vec2(30.0, 30.0));
     ui.painter()
-        .rect_filled(symbol, CornerRadius::same(7), f.bg_flaeche_2);
-    Icon::Welle.malen(ui, symbol.shrink(8.0), f.glut_normal);
+        .rect_filled(symbol, CornerRadius::same(7), f.bg_hover);
+    Icon::Welle.malen(ui, symbol.shrink(8.0), f.akzent_normal);
     ui.painter().text(
         pos2(symbol.right() + 10.0, kopf.top() + 17.0),
         egui::Align2::LEFT_CENTER,
         k.titel,
         schrift_halbfett(13.0),
-        f.text_normal,
+        f.text_default,
     );
     bausteine::punkt(
         ui,
@@ -309,12 +309,12 @@ fn modellkarte(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         egui::Align2::LEFT_CENTER,
         status,
         schrift(11.5),
-        f.text_blass,
+        f.text_faint,
     );
     Icon::Auswahl.malen(
         ui,
         Rect::from_center_size(pos2(kopf.right() - 18.0, kopf.center().y), vec2(12.0, 12.0)),
-        f.text_blass,
+        f.text_faint,
     );
     let r = bausteine::klickbar(r, true, "Modell wechseln").on_hover_text("Modell wechseln");
     if r.clicked() {
@@ -334,7 +334,7 @@ fn modellkarte(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     ui.painter().hline(
         (karte.left() + 10.0)..=(karte.right() - 10.0),
         kopf.bottom(),
-        Stroke::new(1.0, f.linie_normal),
+        Stroke::new(1.0, f.border_subtle),
     );
     // Untere Hälfte: Aufnahmen, Einstellungen.
     let fuss = Rect::from_min_max(
@@ -359,12 +359,12 @@ fn modellkarte(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
 fn fussknopf(ui: &mut Ui, f: &Farben, icon: Icon, text: &str) -> egui::Response {
     let g = ui
         .painter()
-        .layout_no_wrap(text.to_string(), schrift(12.0), f.text_leise);
+        .layout_no_wrap(text.to_string(), schrift(12.0), f.text_muted);
     let (rect, r) = ui.allocate_exact_size(vec2(g.size().x + 22.0, 24.0), Sense::click());
     let farbe = if r.hovered() {
-        f.text_normal
+        f.text_default
     } else {
-        f.text_leise
+        f.text_muted
     };
     icon.malen(
         ui,

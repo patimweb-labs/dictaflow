@@ -2,41 +2,38 @@
   "color": {
     "$type": "color",
     "bg": {
-      "seite": {
+      "canvas": {
         "$value": "{color.grau.100}"
       },
-      "fenster": {
+      "panel": {
         "$value": "{color.grau.50}"
       },
-      "seitenleiste": {
-        "$value": "{color.grau.100}"
-      },
-      "flaeche": {
+      "raised": {
         "$value": "{color.grau.0}"
       },
-      "flaeche-2": {
+      "hover": {
         "$value": "{color.grau.50}"
       }
     },
-    "linie": {
-      "normal": {
+    "border": {
+      "subtle": {
         "$value": "#00000017"
       },
-      "stark": {
+      "strong": {
         "$value": "#00000029"
       }
     },
     "text": {
-      "normal": {
+      "default": {
         "$value": "{color.grau.900}"
       },
-      "leise": {
+      "muted": {
         "$value": "{color.grau.600}"
       },
-      "blass": {
+      "faint": {
         "$value": "{color.grau.500}"
       },
-      "auf-haupt": {
+      "on-accent": {
         "$value": "{color.grau.0}"
       }
     },
@@ -45,7 +42,7 @@
         "$value": "{color.grau.900}"
       }
     },
-    "glut": {
+    "akzent": {
       "normal": {
         "$value": "{color.grau.900}"
       },
@@ -62,7 +59,7 @@
         "$value": "#00000033"
       }
     },
-    "signal": {
+    "ok": {
       "normal": {
         "$value": "{color.grau.700}"
       },
@@ -70,7 +67,7 @@
         "$value": "#0000001A"
       }
     },
-    "bernstein": {
+    "warnung": {
       "normal": {
         "$value": "{color.grau.600}"
       }

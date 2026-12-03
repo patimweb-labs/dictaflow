@@ -22,12 +22,12 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         bausteine::ueberschrift(ui, f, "TRANSKRIPT");
         if m.live {
             let (p, _) = ui.allocate_exact_size(vec2(6.0, 6.0), Sense::hover());
-            bausteine::punkt(ui, p.center(), 6.0, f.glut_normal, false);
+            bausteine::punkt(ui, p.center(), 6.0, f.akzent_normal, false);
             ui.add_space(-5.0);
             ui.label(bausteine::gesperrt(
                 "LIVE",
                 schrift_halbfett(11.0),
-                f.glut_normal,
+                f.akzent_normal,
                 0.8,
             ));
         }
@@ -35,7 +35,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             ui.label(
                 egui::RichText::new("· Bearbeiten — Änderungen landen im Verlauf")
                     .font(schrift(11.0))
-                    .color(f.text_blass),
+                    .color(f.text_faint),
             );
         }
         if let Some(s) = m
@@ -79,14 +79,14 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     u.painter().rect_filled(
         papier.translate(vec2(0.0, 1.0)),
         ecke,
-        bausteine::mit_alpha(f.linie_normal, 0.5),
+        bausteine::mit_alpha(f.border_subtle, 0.5),
     );
-    u.painter().rect_filled(papier, ecke, f.bg_flaeche);
+    u.painter().rect_filled(papier, ecke, f.bg_raised);
     if hervor {
         u.painter().rect_stroke(
             papier.expand(2.5),
             CornerRadius::same(thema::RADIUS_PAPIER as u8 + 2),
-            Stroke::new(5.0, f.glut_sanft),
+            Stroke::new(5.0, f.akzent_sanft),
             egui::StrokeKind::Middle,
         );
     }
@@ -96,9 +96,9 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         Stroke::new(
             if hervor { 1.5 } else { 1.0 },
             if hervor {
-                f.glut_normal
+                f.akzent_normal
             } else {
-                f.linie_normal
+                f.border_subtle
             },
         ),
         egui::StrokeKind::Inside,
@@ -115,7 +115,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             text_rect.size(),
             egui::TextEdit::multiline(&mut text)
                 .font(thema::schrift(thema::FONT_SIZE_TEXT))
-                .text_color(f.text_normal)
+                .text_color(f.text_default)
                 .frame(egui::Frame::NONE)
                 .desired_width(text_rect.width()),
         );
@@ -130,7 +130,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 let mut job = egui::text::LayoutJob::default();
                 let format = egui::TextFormat {
                     font_id: thema::schrift(thema::FONT_SIZE_TEXT),
-                    color: f.text_normal,
+                    color: f.text_default,
                     line_height: Some(thema::FONT_SIZE_TEXT + 12.0),
                     ..Default::default()
                 };
@@ -138,7 +138,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 job.wrap.max_width = ui.available_width();
                 let antwort = ui.add(egui::Label::new(job).selectable(!m.live));
                 if m.live {
-                    // Blinkende Glut-Schreibmarke am Ende des Textes.
+                    // Blinkende Akzent-Schreibmarke am Ende des Textes.
                     let galley = ui.painter().layout_job({
                         let mut j = egui::text::LayoutJob::default();
                         j.append(
@@ -161,7 +161,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                             ui.painter().rect_filled(
                                 Rect::from_center_size(pos2(x + 5.0, y), vec2(10.0, 24.0)),
                                 CornerRadius::same(1),
-                                f.glut_normal,
+                                f.akzent_normal,
                             );
                         }
                     }
@@ -172,18 +172,18 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     }
     if m.ziehen {
         u.painter()
-            .rect_filled(papier, ecke, bausteine::mit_alpha(f.bg_flaeche, 0.92));
+            .rect_filled(papier, ecke, bausteine::mit_alpha(f.bg_raised, 0.92));
         Icon::Datei.malen(
             u,
             Rect::from_center_size(papier.center() - vec2(0.0, 16.0), vec2(26.0, 26.0)),
-            f.glut_normal,
+            f.akzent_normal,
         );
         u.painter().text(
             papier.center() + vec2(0.0, 16.0),
             egui::Align2::CENTER_CENTER,
             "Loslassen zum Transkribieren",
             thema::schrift_mittel(14.0),
-            f.text_normal,
+            f.text_default,
         );
     }
 
@@ -223,31 +223,31 @@ fn leer(ui: &mut Ui, f: &Farben, papier: Rect) {
     let punkte: Vec<_> = ecken.to_vec();
     ui.painter().add(egui::Shape::dashed_line(
         &punkte,
-        Stroke::new(1.5, f.linie_stark),
+        Stroke::new(1.5, f.border_strong),
         4.0,
         3.0,
     ));
-    Icon::Laden.malen(ui, feld.shrink(14.0), f.text_blass);
+    Icon::Laden.malen(ui, feld.shrink(14.0), f.text_faint);
     ui.painter().text(
         c + vec2(0.0, 6.0),
         egui::Align2::CENTER_CENTER,
         "Sprich einfach los.",
         thema::schrift(26.0),
-        f.text_leise,
+        f.text_muted,
     );
     ui.painter().text(
         c + vec2(0.0, 34.0),
         egui::Align2::CENTER_CENTER,
         "Oder zieh eine Audiodatei hierher.",
         schrift(13.0),
-        f.text_blass,
+        f.text_faint,
     );
 }
 
 fn gerippe(ui: &mut Ui, m: &Modell, f: &Farben) {
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-        drehen(ui, r.center(), 6.0, f.glut_normal, m.zeit);
+        drehen(ui, r.center(), 6.0, f.akzent_normal, m.zeit);
         ui.add_space(8.0);
         let ort = if m.modell().motor == dictaflow_domain::katalog::Motor::Phonon {
             "auf der Neural Engine"
@@ -257,7 +257,7 @@ fn gerippe(ui: &mut Ui, m: &Modell, f: &Farben) {
         ui.label(
             egui::RichText::new(format!("Dekodiere {ort} …"))
                 .font(schrift(12.0))
-                .color(f.text_blass),
+                .color(f.text_faint),
         );
     });
     ui.add_space(14.0);
