@@ -109,6 +109,15 @@ pub fn freigabe_anfragen() {
     plattform::freigabe_anfragen()
 }
 
+/// Hat DictaFlow die Mikrofonfreigabe des Systems? `None`, wo es keine gibt
+/// oder noch nicht gefragt wurde. Nur macOS kennt sie.
+pub fn mikrofon_erlaubt() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    return mac::mikrofon_erlaubt();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
 /// Öffnet die Mikrofon-Einstellungen des Systems.
 pub fn mikrofon_einstellungen() {
     plattform::mikrofon_einstellungen()

@@ -44,6 +44,8 @@ struct Geteilt {
     fehler: Option<String>,
     /// Nach dem Beenden kommen späte Puffer nicht mehr hinein.
     beendet: bool,
+    /// Das gewählte Mikrofon fehlte; aufgenommen wird mit diesem (einmalig abzuholen).
+    ersatz: Option<String>,
 }
 
 /// Eine laufende Aufnahme. Das Mikrofon wird in einem eigenen Thread geöffnet
@@ -54,11 +56,21 @@ pub struct Aufnahme {
     stopp: std::sync::mpsc::Sender<()>,
 }
 
+/// Der Anzeigename eines Geräts (cpal 0.18: über die Beschreibung).
+fn name(d: &cpal::Device) -> Option<String> {
+    d.description().ok().map(|b| b.name().to_string())
+}
+
+/// Wie lange auf das gewählte Mikrofon gewartet wird, wenn es gerade fehlt:
+/// macOS meldet USB-Geräte beim Umschalten des Ausgangs kurz ab und wieder an
+/// (Sennheiser Profile beim Wechsel auf einen USB-DAC, Protokoll 2026-12-03).
+const WARTEN_AUF_GERAET: std::time::Duration = std::time::Duration::from_millis(2_000);
+
 /// Die Eingabegeräte, nach Namen sortiert.
 pub fn geraete() -> Vec<String> {
     let mut namen: Vec<String> = cpal::default_host()
         .input_devices()
-        .map(|g| g.filter_map(|d| d.name().ok()).collect())
+        .map(|g| g.filter_map(|d| name(&d)).collect())
         .unwrap_or_default();
     namen.sort();
     namen.dedup();
@@ -68,7 +80,7 @@ pub fn geraete() -> Vec<String> {
 pub fn standardgeraet() -> Option<String> {
     cpal::default_host()
         .default_input_device()
-        .and_then(|d| d.name().ok())
+        .and_then(|d| name(&d))
 }
 
 impl Aufnahme {
@@ -82,6 +94,7 @@ impl Aufnahme {
             unterbrechung: None,
             fehler: None,
             beendet: false,
+            ersatz: None,
         }));
         let (stopp, warten) = std::sync::mpsc::channel::<()>();
         let g = Arc::clone(&geteilt);
@@ -106,6 +119,12 @@ impl Aufnahme {
             })
             .context("Audio-Thread startet nicht")?;
         Ok(Self { geteilt, stopp })
+    }
+
+    /// Fehlte das gewählte Mikrofon, und mit welchem wird stattdessen
+    /// aufgenommen? Einmalig abholen.
+    pub fn ersatz(&self) -> Option<String> {
+        self.geteilt.lock().ok().and_then(|mut g| g.ersatz.take())
     }
 
     /// Ließ sich das Mikrofon nicht öffnen? Einmalig abholen.
@@ -193,30 +212,66 @@ pub fn pegel(proben: &[f32]) -> f32 {
     ((db + 62.0) / 60.0).clamp(0.0, 1.0)
 }
 
-/// Wählt das Gerät, baut den Strom und startet ihn (im Audio-Thread).
+/// Sucht ein Eingabegerät nach Namen, immer frisch beim Host: nach einem
+/// Gerätewechsel sind alte Handles ungültig.
+fn suchen(name: &str) -> Option<cpal::Device> {
+    cpal::default_host()
+        .input_devices()
+        .ok()?
+        .find(|d| self::name(d).as_deref() == Some(name))
+}
+
+/// Wählt das Gerät, baut den Strom und startet ihn (im Audio-Thread). Fehlt
+/// das gewählte Gerät, wird kurz gewartet (es kann gerade neu angemeldet
+/// werden); erst danach wird das Standardgerät genommen und das gemeldet.
+/// Meldet das Gerät beim Öffnen „nicht mehr verfügbar“, wird es einmal frisch
+/// gesucht und neu geöffnet.
 fn oeffnen(geraet: Option<&str>, geteilt: &Arc<Mutex<Geteilt>>) -> Result<cpal::Stream> {
-    let host = cpal::default_host();
-    let gewaehlt = geraet.and_then(|name| {
-        host.input_devices()
-            .ok()?
-            .find(|d| d.name().map(|n| n == name).unwrap_or(false))
-    });
+    match versuchen(geraet, geteilt) {
+        Ok(strom) => Ok(strom),
+        Err(f) if f.to_string().contains("nicht mehr verfügbar") => {
+            protokoll!("aufnahme: {f:#}, öffne neu");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            versuchen(geraet, geteilt)
+        }
+        Err(f) => Err(f),
+    }
+}
+
+fn versuchen(geraet: Option<&str>, geteilt: &Arc<Mutex<Geteilt>>) -> Result<cpal::Stream> {
+    let mut gewaehlt = geraet.and_then(suchen);
     if gewaehlt.is_none() {
-        if let Some(name) = geraet {
-            protokoll!("aufnahme: {name} fehlt, nehme Standardgerät");
+        if let Some(gesucht) = geraet {
+            let bis = std::time::Instant::now() + WARTEN_AUF_GERAET;
+            while gewaehlt.is_none() && std::time::Instant::now() < bis {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                gewaehlt = suchen(gesucht);
+            }
+            if gewaehlt.is_some() {
+                protokoll!("aufnahme: {gesucht} war kurz weg, wieder da");
+            }
         }
     }
+    let ersatz = gewaehlt.is_none() && geraet.is_some();
     let device = match gewaehlt {
         Some(d) => d,
-        None => host.default_input_device().context(
+        None => cpal::default_host().default_input_device().context(
             "Kein Mikrofon gefunden. Schließ eins an oder wähle ein anderes Eingabegerät.",
         )?,
     };
-    let name = device.name().unwrap_or_else(|_| "Mikrofon".into());
+    let name = self::name(&device).unwrap_or_else(|| "Mikrofon".into());
+    if ersatz {
+        if let Some(gesucht) = geraet {
+            protokoll!("aufnahme: {gesucht} fehlt, nehme {name}");
+        }
+        if let Ok(mut g) = geteilt.lock() {
+            g.ersatz = Some(name.clone());
+        }
+    }
     let config = device
         .default_input_config()
         .context("Das Mikrofon meldet kein nutzbares Format.")?;
-    let rate = config.sample_rate().0;
+    let rate = config.sample_rate();
     let kanaele = config.channels() as usize;
     if let Ok(mut g) = geteilt.lock() {
         g.umrechner = Some(Umrechner::neu(rate, TARGET_RATE));
@@ -236,24 +291,38 @@ fn strom_bauen(
     kanaele: usize,
 ) -> Result<cpal::Stream> {
     let fehler_ziel = Arc::clone(&geteilt);
-    let bei_fehler = move |f: cpal::StreamError| {
+    let bei_fehler = move |f: cpal::Error| {
         protokoll!("aufnahme: Stromfehler {f}");
-        if let Ok(mut g) = fehler_ziel.lock() {
-            g.unterbrechung.get_or_insert(Unterbrechung::GeraetWeg);
+        // Ein Aussetzer (Xrun) beendet nichts; Gerät weg oder umkonfiguriert schon.
+        if matches!(
+            f.kind(),
+            cpal::ErrorKind::DeviceNotAvailable
+                | cpal::ErrorKind::DeviceChanged
+                | cpal::ErrorKind::StreamInvalidated
+        ) {
+            if let Ok(mut g) = fehler_ziel.lock() {
+                g.unterbrechung.get_or_insert(Unterbrechung::GeraetWeg);
+            }
         }
     };
-    let sc: cpal::StreamConfig = config.clone().into();
+    let sc: cpal::StreamConfig = (*config).into();
     macro_rules! bauen {
         ($t:ty) => {{
             let ziel = Arc::clone(&geteilt);
             device
                 .build_input_stream(
-                    &sc,
+                    sc.clone(),
                     move |d: &[$t], _| anhaengen(d, &ziel, kanaele),
                     bei_fehler,
                     None,
                 )
-                .map_err(|e| anyhow::anyhow!("Das Mikrofon ließ sich nicht öffnen ({e})."))
+                .map_err(|e| {
+                    if e.kind() == cpal::ErrorKind::DeviceNotAvailable {
+                        anyhow::anyhow!("Das Mikrofon ist nicht mehr verfügbar ({e}).")
+                    } else {
+                        anyhow::anyhow!("Das Mikrofon ließ sich nicht öffnen ({e}).")
+                    }
+                })
         }};
     }
     match config.sample_format() {

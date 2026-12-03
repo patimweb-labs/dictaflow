@@ -11,7 +11,7 @@ description = "DictaFlow: Geräte und Dateien — Aufnahme, Download, Speichern,
 dictaflow-domain.workspace = true
 anyhow.workspace = true
 serde_json.workspace = true
-cpal = "0.15"
+cpal = "0.18"
 sha2 = "0.10"
 hound = "3.5"
 uuid = { version = "1", features = ["v4"] }
