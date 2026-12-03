@@ -133,6 +133,55 @@ impl Gespraech {
 /// „fast gleich“ gelten (Echo).
 pub const ECHO_SCHWELLE: f32 = 0.8;
 
+/// Liegen zwei aufeinanderfolgende Abschnitte desselben Sprechers so eng
+/// beieinander, bilden sie eine Blase; ab dieser Lücke beginnt eine neue.
+pub const BLASEN_LUECKE_MS: u64 = 1_500;
+
+/// Eine Sprechblase: ein oder mehrere aufeinanderfolgende Abschnitte desselben
+/// Sprechers, die eng beieinander liegen. Die Ansicht zeichnet nur — welche
+/// Abschnitte zusammengehören, entscheidet [`blasen`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blase {
+    pub sprecher_id: String,
+    /// Beginn des ersten Abschnitts.
+    pub start_ms: u64,
+    /// Ende des letzten Abschnitts.
+    pub ende_ms: u64,
+    /// Texte der Abschnitte, mit Leerzeichen verbunden.
+    pub text: String,
+}
+
+/// Fasst nach Startzeit geordnete Abschnitte zu Blasen zusammen: aufeinander-
+/// folgende Abschnitte desselben Sprechers nur dann in einer Blase, wenn die
+/// Lücke zum vorigen Abschnitt unter [`BLASEN_LUECKE_MS`] liegt. Sprecherwechsel
+/// oder eine längere Pause beginnen eine neue Blase mit eigener Zeit.
+pub fn blasen(abschnitte: &[Abschnitt]) -> Vec<Blase> {
+    let mut aus: Vec<Blase> = Vec::new();
+    for a in abschnitte {
+        match aus.last_mut() {
+            Some(b)
+                if b.sprecher_id == a.sprecher_id
+                    && a.start_ms.saturating_sub(b.ende_ms) < BLASEN_LUECKE_MS =>
+            {
+                b.ende_ms = a.ende_ms;
+                if !a.text.is_empty() {
+                    if !b.text.is_empty() {
+                        b.text.push(' ');
+                    }
+                    b.text.push_str(&a.text);
+                }
+            }
+            _ => aus.push(Blase {
+                sprecher_id: a.sprecher_id.clone(),
+                start_ms: a.start_ms,
+                ende_ms: a.ende_ms,
+                text: a.text.clone(),
+            }),
+        }
+    }
+    aus
+}
+
 /// Normalisierte Wortähnlichkeit zweier Texte, 0…1. Gezählt werden Wörter
 /// (kleingeschrieben, Satzzeichen abgetrennt); das Maß ist der Sørensen-Dice-
 /// Koeffizient über Wort-Häufigkeiten: `2 · |A ∩ B| / (|A| + |B|)`.
@@ -299,5 +348,46 @@ mod tests {
         assert!(s[0].ist_ich);
         assert_eq!(s[1].id, ANDERE);
         assert!(!s[1].ist_ich);
+    }
+
+    #[test]
+    fn blasen_fasst_eng_aufeinanderfolgende_abschnitte_zusammen() {
+        // Derselbe Sprecher, Lücke < 1,5 s: eine Blase mit verbundenem Text.
+        let abschnitte = vec![
+            a(ICH, 0, 1_000, "Ja,"),
+            a(ICH, 2_000, 3_500, "Donnerstag passt."),
+        ];
+        let b = blasen(&abschnitte);
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].sprecher_id, ICH);
+        assert_eq!(b[0].start_ms, 0);
+        assert_eq!(b[0].ende_ms, 3_500);
+        assert_eq!(b[0].text, "Ja, Donnerstag passt.");
+    }
+
+    #[test]
+    fn blasen_trennt_nach_langer_pause() {
+        // Derselbe Sprecher, Lücke ≥ 1,5 s: zwei Blasen mit eigener Zeit.
+        let abschnitte = vec![a(ICH, 0, 1_000, "Ja."), a(ICH, 2_600, 4_000, "Später.")];
+        let b = blasen(&abschnitte);
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].start_ms, 0);
+        assert_eq!(b[0].ende_ms, 1_000);
+        assert_eq!(b[1].start_ms, 2_600);
+        assert_eq!(b[1].ende_ms, 4_000);
+    }
+
+    #[test]
+    fn blasen_trennt_bei_sprecherwechsel() {
+        let abschnitte = vec![a(ICH, 0, 1_000, "Hallo"), a(ANDERE, 1_200, 2_000, "Hi")];
+        let b = blasen(&abschnitte);
+        assert_eq!(b.len(), 2);
+        assert_eq!(b[0].sprecher_id, ICH);
+        assert_eq!(b[1].sprecher_id, ANDERE);
+    }
+
+    #[test]
+    fn blasen_leer_ist_leer() {
+        assert!(blasen(&[]).is_empty());
     }
 }

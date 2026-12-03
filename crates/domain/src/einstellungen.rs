@@ -278,6 +278,9 @@ pub struct Einstellungen {
     pub sprache: String,
     /// Name des Eingabegeräts; `None` heißt Systemvorgabe.
     pub mikrofon: Option<String>,
+    /// Eingabegerät für den Gesprächs-Mitschnitt; `None` heißt: das
+    /// Diktat-Mikrofon (Vorgabe). `Some(name)` wählt ein eigenes Gerät.
+    pub gespraech_mikrofon: Option<String>,
     pub ptt_an: bool,
     pub ptt_taste: Taste,
     pub einfuegen: Einfuegen,
@@ -310,6 +313,7 @@ impl Default for Einstellungen {
             modell: String::new(),
             sprache: "de".into(),
             mikrofon: None,
+            gespraech_mikrofon: None,
             ptt_an: false,
             ptt_taste: Taste::WahlRechts,
             einfuegen: Einfuegen::Automatisch,
@@ -374,6 +378,7 @@ mod tests {
         assert_eq!(e.aufnahmen_behalten_tage, Some(2));
         assert_eq!(e.verlauf_behalten_tage, Some(2));
         assert_eq!(e.gespraeche_behalten_tage, Some(30));
+        assert!(e.gespraech_mikrofon.is_none());
     }
 
     #[test]
