@@ -106,7 +106,7 @@ pub fn laden(
         }
     }
 
-    let agent = ureq::AgentBuilder::new()
+    let agent = crate::system::http_agent()
         .user_agent(concat!("DictaFlow/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(std::time::Duration::from_secs(20))
         .timeout_read(std::time::Duration::from_secs(60))
