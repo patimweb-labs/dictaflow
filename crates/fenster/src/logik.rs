@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dictaflow_domain::katalog::{self, Modell as KModell};
+use dictaflow_domain::pausen;
 use dictaflow_domain::ptt::{Abbruch as PttAbbruch, Befehl, Ereignis, Ptt};
 use dictaflow_domain::text;
 use dictaflow_domain::verlauf::{Eintrag, APPLE_EPOCHE};
@@ -24,8 +25,6 @@ use crate::modell::{Modell, MotorStatus, Offen, Plattform, Problem, ProblemAktio
 
 /// Unter so vielen Proben (0,3 s) ist eine Aufnahme ein Versehen.
 const MINDESTPROBEN: usize = 4_800;
-/// Live-Abschnitt: ab dieser Länge wird er festgeschrieben und ein neuer beginnt.
-const ABSCHNITT_S: usize = 18;
 const AUFNAHMEN_GRENZE: usize = 50;
 
 pub enum Nachricht {
@@ -56,8 +55,14 @@ pub enum Nachricht {
     },
     Live {
         take: u64,
+        start: usize,
         text: String,
+    },
+    Abschnitt {
+        take: u64,
+        start: usize,
         ende: usize,
+        ergebnis: Result<String, String>,
     },
     Zugestellt(Zustellung),
     Datei(Result<(String, f64, f64), String>),
@@ -65,11 +70,22 @@ pub enum Nachricht {
 
 #[derive(Default)]
 struct Live {
+    /// Probenindex, an dem der offene Abschnitt beginnt (letzter Festpunkt).
     start: usize,
+    /// Fester Text aller abgeschlossenen Abschnitte.
     fest: String,
+    /// Live-Text des offenen Abschnitts (ab `start`).
     frisch: String,
+    /// Eine Erkennung (live oder Abschnitt) läuft gerade.
     beschaeftigt: bool,
+    /// Zuletzt wurde hier eine Live-Erkennung angestoßen.
     letzte: Option<Instant>,
+    /// Zuletzt wurden hier Pausen geprüft.
+    pause_geprueft: Option<Instant>,
+    /// Eine Abschnitts-Erkennung ist fehlgeschlagen: dann nichts mehr
+    /// festschreiben, bis die Aufnahme endet (beim Beenden wird der Rest
+    /// einschließlich dieses Abschnitts erkannt).
+    fehler: bool,
     stumm_geprueft: bool,
 }
 
@@ -450,6 +466,9 @@ impl App {
         self.m.erkennt = true;
         self.m.transkript.clear();
         let take = self.take;
+        // Nur der offene Rest ab dem letzten Festpunkt wird erkannt; die
+        // festgeschriebenen Abschnitte stehen schon in `live.fest`.
+        let rest_start = self.live.start.min(proben.len());
         let tx = self.tx.clone();
         let wecken = self.wecker();
         let sekunden = proben.len() as f64 / TARGET_RATE as f64;
@@ -459,7 +478,7 @@ impl App {
             .name("erkennen".into())
             .spawn(move || {
                 let t = Instant::now();
-                let ergebnis = e.erkennen(&proben).map_err(|f| f.to_string());
+                let ergebnis = e.erkennen(&proben[rest_start..]).map_err(|f| f.to_string());
                 let ms = t.elapsed().as_secs_f64() * 1000.0;
                 let _ = tx.send(Nachricht::Erkannt {
                     take,
@@ -546,24 +565,71 @@ impl App {
             );
             return;
         }
-        let faellig = self
-            .live
-            .letzte
-            .is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
-        if self.live.beschaeftigt || !faellig || anzahl < self.live.start + 8_000 {
+        if self.live.beschaeftigt {
             return;
         }
         let Some(e) = self.erkenner.clone() else {
             return;
         };
+        // Erst prüfen, ob sich ein Abschnitt an einer Sprechpause festschreiben
+        // lässt: dann wird genau dieser Abschnitt einmal endgültig erkannt.
+        let pause_faellig = self
+            .live
+            .pause_geprueft
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(250));
+        if pause_faellig && anzahl >= self.live.start + 8_000 {
+            self.live.pause_geprueft = Some(Instant::now());
+            if !self.live.fehler {
+                let stueck = a.stueck(self.live.start);
+                if let Some(bei) = pausen::schnitt(&stueck) {
+                    let abschnitt = stueck[..bei].to_vec();
+                    let start = self.live.start;
+                    let ende = self.live.start + bei;
+                    let take = self.take;
+                    let tx = self.tx.clone();
+                    let wecken = self.wecker();
+                    let e = e.clone();
+                    let gestartet = std::thread::Builder::new()
+                        .name("abschnitt".into())
+                        .spawn(move || {
+                            let t = Instant::now();
+                            let ergebnis = e.erkennen(&abschnitt).map_err(|f| f.to_string());
+                            protokoll!(
+                                "abschnitt: {:.1} s Audio in {} ms ({})",
+                                abschnitt.len() as f64 / TARGET_RATE as f64,
+                                t.elapsed().as_millis(),
+                                if ergebnis.is_ok() { "ok" } else { "fehler" }
+                            );
+                            let _ = tx.send(Nachricht::Abschnitt {
+                                take,
+                                start,
+                                ende,
+                                ergebnis,
+                            });
+                            wecken();
+                        })
+                        .is_ok();
+                    if gestartet {
+                        self.live.beschaeftigt = true;
+                        return;
+                    }
+                }
+            }
+        }
+        // Sonst der gewohnte Live-Takt.
+        let faellig = self
+            .live
+            .letzte
+            .is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+        if !faellig || anzahl < self.live.start + 8_000 {
+            return;
+        }
         let stueck = a.stueck(self.live.start);
-        let ende = self.live.start + stueck.len();
-        self.live.beschaeftigt = true;
-        self.live.letzte = Some(Instant::now());
+        let start = self.live.start;
         let take = self.take;
         let tx = self.tx.clone();
         let wecken = self.wecker();
-        std::thread::Builder::new()
+        let gestartet = std::thread::Builder::new()
             .name("live".into())
             .spawn(move || {
                 let t = Instant::now();
@@ -573,10 +639,14 @@ impl App {
                     stueck.len() as f64 / TARGET_RATE as f64,
                     t.elapsed().as_millis()
                 );
-                let _ = tx.send(Nachricht::Live { take, text, ende });
+                let _ = tx.send(Nachricht::Live { take, start, text });
                 wecken();
             })
-            .ok();
+            .is_ok();
+        if gestartet {
+            self.live.beschaeftigt = true;
+            self.live.letzte = Some(Instant::now());
+        }
     }
 
     // MARK: Nachrichten
@@ -633,19 +703,48 @@ impl App {
                     Err(f) => self.m.status = MotorStatus::StartFehler(f),
                 }
             }
-            Nachricht::Live { take, text, ende } => {
+            Nachricht::Live { take, start, text } => {
                 if take != self.take || self.aufnahme.is_none() {
                     return;
                 }
                 self.live.beschaeftigt = false;
-                self.live.frisch = text;
-                let ganz = text::verbinden(&self.live.fest, &self.live.frisch);
-                if ende - self.live.start >= ABSCHNITT_S * TARGET_RATE as usize {
-                    self.live.fest = ganz.clone();
-                    self.live.frisch.clear();
-                    self.live.start = ende;
+                // Ein Live-Ergebnis von einem überholten Start (der Abschnitt
+                // wurde inzwischen festgeschrieben) wird verworfen.
+                if start != self.live.start {
+                    return;
                 }
-                self.m.transkript = ganz;
+                self.live.frisch = text;
+                self.m.transkript = text::verbinden(&self.live.fest, &self.live.frisch);
+            }
+            Nachricht::Abschnitt {
+                take,
+                start,
+                ende,
+                ergebnis,
+            } => {
+                if take != self.take || self.aufnahme.is_none() {
+                    return;
+                }
+                self.live.beschaeftigt = false;
+                if start != self.live.start {
+                    return; // veraltet
+                }
+                match ergebnis {
+                    Ok(text) => {
+                        self.live.fest = text::verbinden(&self.live.fest, &text);
+                        self.live.start = ende;
+                        self.live.frisch.clear();
+                        // Der Rest wird im nächsten Takt sofort neu erkannt.
+                        self.live.letzte = None;
+                        self.m.transkript = self.live.fest.clone();
+                    }
+                    Err(f) => {
+                        // Nicht festschreiben: beim Beenden wird dieser
+                        // Abschnitt mit erkannt (nie Text verlieren).
+                        protokoll!("abschnitt: Fehler, bleibt offen: {f}");
+                        self.live.fehler = true;
+                    }
+                }
             }
             Nachricht::Erkannt {
                 take,
@@ -671,39 +770,49 @@ impl App {
                 self.m.erkennt = false;
                 self.ptt_take = false;
                 match ergebnis {
-                    Ok(t) if t.trim().is_empty() => {
-                        if !ptt {
-                            self.hinweis("Nichts erkannt");
-                        }
-                    }
                     Ok(t) => {
-                        let faktor = sekunden * 1000.0 / ms.max(1.0);
-                        self.m.statistik = Some(Statistik {
-                            audio_s: sekunden,
-                            dekodier_ms: ms,
-                            faktor,
-                        });
-                        self.m.transkript = t.clone();
-                        let jetzt = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_secs_f64())
-                            .unwrap_or(0.0);
-                        let id = speicher::neue_id();
-                        self.m.verlauf.hinzufuegen(Eintrag {
-                            id: id.clone(),
-                            text: t.clone(),
-                            seconds: sekunden,
-                            factor: faktor,
-                            date: jetzt - APPLE_EPOCHE,
-                            spark,
-                        });
-                        self.m.aktueller_eintrag = Some(id);
-                        speicher::verlauf_sichern(&self.m.verlauf);
-                        if ptt {
-                            self.zustellen(t);
+                        let ganz = text::verbinden(&self.live.fest, &t);
+                        if ganz.trim().is_empty() {
+                            if !ptt {
+                                self.hinweis("Nichts erkannt");
+                            }
+                        } else {
+                            let faktor = sekunden * 1000.0 / ms.max(1.0);
+                            self.m.statistik = Some(Statistik {
+                                audio_s: sekunden,
+                                dekodier_ms: ms,
+                                faktor,
+                            });
+                            self.m.transkript = ganz.clone();
+                            let jetzt = std::time::SystemTime::now()
+                                .duration_since(std::time::UNIX_EPOCH)
+                                .map(|d| d.as_secs_f64())
+                                .unwrap_or(0.0);
+                            let id = speicher::neue_id();
+                            self.m.verlauf.hinzufuegen(Eintrag {
+                                id: id.clone(),
+                                text: ganz.clone(),
+                                seconds: sekunden,
+                                factor: faktor,
+                                date: jetzt - APPLE_EPOCHE,
+                                spark,
+                            });
+                            self.m.aktueller_eintrag = Some(id);
+                            speicher::verlauf_sichern(&self.m.verlauf);
+                            if ptt {
+                                self.zustellen(ganz);
+                            }
                         }
                     }
-                    Err(f) => self.problem(f, None),
+                    Err(f) => {
+                        // Der festgeschriebene Teil bleibt erhalten.
+                        if self.live.fest.trim().is_empty() {
+                            self.problem(f, None);
+                        } else {
+                            self.m.transkript = self.live.fest.clone();
+                            self.problem(f, None);
+                        }
+                    }
                 }
             }
             Nachricht::Zugestellt(z) => match z {
