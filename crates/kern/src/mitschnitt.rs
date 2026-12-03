@@ -2,7 +2,7 @@
 //! (das gewählte Mikrofon, wie beim Diktat) und „System“ (der Ton, den der
 //! Rechner abspielt). Das Mikrofon wird mit AEC3 um das Echo des Systemtons
 //! bereinigt (siehe [`crate::aec`]); beide Spuren werden an Sprechpausen in
-//! [`Segment`]e geschnitten (`domain::pausen`).
+//! [`Segment`]e geschnitten (`domain::pausen::gespraech_schnitt`).
 //!
 //! Der Mitschnitt kennt keine Erkennung: er liefert fertige Audio-Abschnitte
 //! über [`Mitschnitt::takt`] bzw. [`Mitschnitt::beenden`] nach außen; die
@@ -417,32 +417,36 @@ impl Mitschnitt {
             }
         }
         if self.mikro_fertig.len() > self.mikro_offen {
-            let proben = self.mikro_fertig[self.mikro_offen..].to_vec();
-            let start_ms = self.mikro_pos_ms + (self.mikro_offen * 1000 / RATE) as u64;
-            let ende_ms = start_ms + (proben.len() * 1000 / RATE) as u64;
-            aus.push(Segment {
-                spur: Spur::Mikro,
-                start_ms,
-                ende_ms,
-                proben,
-            });
+            let rest = &self.mikro_fertig[self.mikro_offen..];
+            if let Some(s) = pausen::gespraech_trimmen(rest) {
+                let basis = self.mikro_pos_ms + (self.mikro_offen * 1000 / RATE) as u64;
+                aus.push(Segment {
+                    spur: Spur::Mikro,
+                    start_ms: basis + (s.von * 1000 / RATE) as u64,
+                    ende_ms: basis + (s.bis * 1000 / RATE) as u64,
+                    proben: rest[s.von..s.bis].to_vec(),
+                });
+            }
         }
         if self.system_fertig.len() > self.system_offen {
-            let proben = self.system_fertig[self.system_offen..].to_vec();
-            let start_ms = self.system_pos_ms + (self.system_offen * 1000 / RATE) as u64;
-            let ende_ms = start_ms + (proben.len() * 1000 / RATE) as u64;
-            aus.push(Segment {
-                spur: Spur::System,
-                start_ms,
-                ende_ms,
-                proben,
-            });
+            let rest = &self.system_fertig[self.system_offen..];
+            if let Some(s) = pausen::gespraech_trimmen(rest) {
+                let basis = self.system_pos_ms + (self.system_offen * 1000 / RATE) as u64;
+                aus.push(Segment {
+                    spur: Spur::System,
+                    start_ms: basis + (s.von * 1000 / RATE) as u64,
+                    ende_ms: basis + (s.bis * 1000 / RATE) as u64,
+                    proben: rest[s.von..s.bis].to_vec(),
+                });
+            }
         }
         aus
     }
 }
 
 /// Schneidet am Pausenpunkt einen fertigen Abschnitt ab und räumt den Puffer.
+/// Nutzt die Gesprächs-Regeln aus `domain::pausen::gespraech_schnitt`: erst an
+/// einer Pause ≥ 700 ms (Satz-/Sprecherwechsel), nicht an jeder Atempause.
 fn schneiden(
     puffer: &mut Vec<f32>,
     offen: &mut usize,
@@ -451,23 +455,21 @@ fn schneiden(
     segmente: &mut Vec<Segment>,
 ) {
     const RATE: usize = TARGET_RATE as usize;
-    // Erst ab einem halben Sekunde neuen Materials lohnt der Blick (wie beim
-    // Diktat; `pausen::schnitt` braucht ohnehin ≥ 4 s Sprache).
+    // Erst ab einem halben Sekunde neuen Materials lohnt der Blick.
     if puffer.len() < *offen + RATE / 2 {
         return;
     }
     let stueck = &puffer[*offen..];
-    if let Some(bei) = pausen::schnitt(stueck) {
-        let proben = stueck[..bei].to_vec();
-        let start_ms = *pos_ms + (*offen * 1000 / RATE) as u64;
-        let ende_ms = *pos_ms + ((*offen + bei) * 1000 / RATE) as u64;
+    if let Some(s) = pausen::gespraech_schnitt(stueck) {
+        let proben = stueck[s.von..s.bis].to_vec();
+        let basis = *pos_ms + (*offen * 1000 / RATE) as u64;
         segmente.push(Segment {
             spur,
-            start_ms,
-            ende_ms,
+            start_ms: basis + (s.von * 1000 / RATE) as u64,
+            ende_ms: basis + (s.bis * 1000 / RATE) as u64,
             proben,
         });
-        let fertig = *offen + bei;
+        let fertig = *offen + s.bis;
         puffer.drain(..fertig);
         *pos_ms += (fertig * 1000 / RATE) as u64;
         *offen = 0;

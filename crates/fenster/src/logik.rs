@@ -983,7 +983,15 @@ impl App {
             .name("gespraech-erkennen".into())
             .spawn(move || {
                 while let Ok((lauf, segment)) = rx.recv() {
+                    let t = std::time::Instant::now();
                     let ergebnis = e.erkennen(&segment.proben).map_err(|f| f.to_string());
+                    let ms = t.elapsed().as_millis();
+                    // Nur Zahlen ins Protokoll — nie erkannter Text.
+                    let laenge_s = segment.ende_ms.saturating_sub(segment.start_ms) as f64 / 1000.0;
+                    protokoll!(
+                        "gespraech: {} {laenge_s:.1} s in {ms} ms",
+                        segment.spur.sprecher_id()
+                    );
                     let _ = antwort.send(Nachricht::GespraechAbschnitt {
                         lauf,
                         sprecher_id: segment.spur.sprecher_id().to_string(),
@@ -1010,7 +1018,8 @@ impl App {
             self.hinweis("Auf dem Mac läuft der Mitschnitt nur mit dem Mikrofon.");
             return;
         }
-        match Mitschnitt::starten(self.m.einstellungen.mikrofon.as_deref(), mikrofon_ich, true) {
+        let mikro = self.m.gespraech_mikrofon().map(str::to_string);
+        match Mitschnitt::starten(mikro.as_deref(), mikrofon_ich, true) {
             Ok(mi) => {
                 self.gespraech_lauf += 1;
                 self.gespraech_arbeiter_starten();
@@ -1551,6 +1560,10 @@ impl App {
             }
             Aktion::GespraechStarten => self.gespraech_starten(self.m.gespraech_mikrofon_ich),
             Aktion::GespraechMikrofonIch(an) => self.m.gespraech_mikrofon_ich = an,
+            Aktion::GespraechMikrofon(name) => {
+                self.m.einstellungen.gespraech_mikrofon = name;
+                self.sichern();
+            }
             Aktion::GespraechBeenden => self.gespraech_beenden(),
             Aktion::GespraechOeffnen(id) => {
                 if self.mitschnitt.is_some() {

@@ -211,14 +211,28 @@ fn gespraech_bsp() -> Gespraech {
                 start_ms: 6_000,
                 ende_ms: 9_800,
                 sprecher_id: ICH.into(),
-                text: "Ja, Donnerstag passt. QA braucht aber noch einen halben Tag für die Filial-Tests."
-                    .into(),
+                text: "Ja, Donnerstag passt.".into(),
+            },
+            // Lücke 0,3 s < 1,5 s: gehört zur selben Blase.
+            Abschnitt {
+                start_ms: 10_100,
+                ende_ms: 13_500,
+                sprecher_id: ICH.into(),
+                text: "QA braucht aber noch einen halben Tag für die Filial-Tests.".into(),
+            },
+            // Lücke 6,5 s ≥ 1,5 s: neue Blase desselben Sprechers.
+            Abschnitt {
+                start_ms: 20_000,
+                ende_ms: 23_000,
+                sprecher_id: ICH.into(),
+                text: "Und die Doku kommt am Freitag.".into(),
             },
             Abschnitt {
-                start_ms: 10_200,
-                ende_ms: 16_000,
+                start_ms: 24_000,
+                ende_ms: 28_000,
                 sprecher_id: ANDERE.into(),
-                text: "Das bekommen wir hin. Ich plane die Tests für Mittwochnachmittag ein.".into(),
+                text: "Das bekommen wir hin. Ich plane die Tests für Mittwochnachmittag ein."
+                    .into(),
             },
         ],
         sprecher: gespraech::standard_sprecher(),

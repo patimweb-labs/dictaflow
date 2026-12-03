@@ -58,6 +58,7 @@ pub enum Aktion {
     GespraechNeu,
     GespraechStarten,
     GespraechMikrofonIch(bool),
+    GespraechMikrofon(Option<String>),
     GespraechBeenden,
     GespraechOeffnen(String),
     GespraechTitel(String),

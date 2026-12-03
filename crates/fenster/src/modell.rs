@@ -359,6 +359,15 @@ impl Modell {
         }
     }
 
+    /// Das Mikrofon für den Gesprächs-Mitschnitt: die eigene Einstellung, oder
+    /// als Vorgabe das Diktat-Mikrofon ([`Self::mikrofon`]).
+    pub fn gespraech_mikrofon(&self) -> Option<&str> {
+        match &self.einstellungen.gespraech_mikrofon {
+            Some(name) if self.geraete.iter().any(|g| g == name) => Some(name),
+            _ => self.mikrofon(),
+        }
+    }
+
     pub fn download_anteil(&self) -> f32 {
         match &self.status {
             MotorStatus::Download { anteil, .. } => *anteil,

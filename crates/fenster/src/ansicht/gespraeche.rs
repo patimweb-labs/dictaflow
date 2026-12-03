@@ -1,7 +1,7 @@
 //! Der Gesprächs-Bereich: Startansicht, laufendes Gespräch und beendetes
 //! Gespräch. Reine Darstellung — jede Entscheidung kommt als [`Aktion`] zurück.
 
-use dictaflow_domain::gespraech::{Gespraech, ICH};
+use dictaflow_domain::gespraech::{self, Gespraech, ICH};
 use dictaflow_oberflaeche::bausteine::{self, knopf, schalter, Knopfart};
 use dictaflow_oberflaeche::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, Layout, Margin, Rect, Sense, Stroke, Ui,
@@ -109,7 +109,7 @@ fn start(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                             .color(f.text_default),
                     );
                     let mikroname = m
-                        .mikrofon()
+                        .gespraech_mikrofon()
                         .map(str::to_string)
                         .unwrap_or_else(|| "Kein Mikrofon".into());
                     ui.label(
@@ -117,6 +117,48 @@ fn start(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                             .font(schrift(12.0))
                             .color(f.text_faint),
                     );
+                });
+            });
+        });
+
+    ui.add_space(12.0);
+
+    // Eingabegerät für den Mitschnitt (Vorgabe: das Diktat-Mikrofon).
+    egui::Frame::new()
+        .fill(f.bg_raised)
+        .stroke(Stroke::new(thema::SIZE_RAND, f.border_subtle))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing = vec2(12.0, 0.0);
+                ui.label(
+                    egui::RichText::new("Mikrofon")
+                        .font(schrift(14.0))
+                        .color(f.text_default),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let mut namen: Vec<&str> = vec!["Wie beim Diktat"];
+                    namen.extend(m.geraete.iter().map(String::as_str));
+                    let aktuell = match &m.einstellungen.gespraech_mikrofon {
+                        Some(name) if m.geraete.iter().any(|g| g == name) => name.as_str(),
+                        _ => "Wie beim Diktat",
+                    };
+                    if let Some(i) = crate::ansicht::wahl::aufklapp(
+                        ui,
+                        f,
+                        "Mikrofon für Gespräch",
+                        aktuell,
+                        &namen,
+                        !m.beschaeftigt(),
+                    ) {
+                        a.push(Aktion::GespraechMikrofon(if i == 0 {
+                            None
+                        } else {
+                            Some(namen[i].to_string())
+                        }));
+                    }
                 });
             });
         });
@@ -355,6 +397,13 @@ fn kopfband(
         teilnehmer_chip(ui, f, &name, f.person(s.farbe_index));
     }
 
+    // Während eines laufenden Gesprächs: das gewählte Mikrofon als Chip.
+    if gesehen.is_none() {
+        if let Some(name) = m.gespraech_mikrofon() {
+            mikrofon_chip(ui, f, name);
+        }
+    }
+
     // Rechts: Aktionen.
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
@@ -442,6 +491,36 @@ fn teilnehmer_chip(ui: &mut Ui, f: &Farben, name: &str, farbe: Color32) {
     );
 }
 
+/// Mikrofon-Chip im laufenden Gespräch: Mikrofon-Symbol + Gerätename.
+fn mikrofon_chip(ui: &mut Ui, f: &Farben, name: &str) {
+    let g = ui
+        .painter()
+        .layout_no_wrap(name.to_string(), schrift_mittel(12.5), f.text_default);
+    let breite = 16.0 + 13.0 + 6.0 + g.size().x + 12.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(breite, 30.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(255), f.bg_hover);
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(255),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
+        egui::StrokeKind::Inside,
+    );
+    Icon::Mikrofon.malen(
+        ui,
+        Rect::from_center_size(pos2(rect.left() + 16.0, rect.center().y), vec2(13.0, 13.0)),
+        f.text_muted,
+    );
+    p.galley(
+        pos2(
+            rect.left() + 16.0 + 13.0 + 6.0,
+            rect.center().y - g.size().y / 2.0,
+        ),
+        g,
+        f.text_default,
+    );
+}
+
 fn chat(
     ui: &mut Ui,
     f: &Farben,
@@ -491,23 +570,23 @@ fn chat(
         .stick_to_bottom(true)
         .show(&mut cu, |ui| {
             ui.set_width(ui.available_width());
-            for abs in &g.abschnitte {
-                let name = g.sprecher_name(&abs.sprecher_id);
+            for b in gespraech::blasen(&g.abschnitte) {
+                let name = g.sprecher_name(&b.sprecher_id);
                 let farbe_index = g
                     .sprecher
                     .iter()
-                    .find(|x| x.id == abs.sprecher_id)
+                    .find(|x| x.id == b.sprecher_id)
                     .map(|x| x.farbe_index)
                     .unwrap_or(0);
-                let ist_ich = abs.sprecher_id == ICH;
+                let ist_ich = b.sprecher_id == ICH;
                 blase(
                     ui,
                     f,
                     &name,
                     farbe_index,
                     ist_ich,
-                    abs.start_ms,
-                    Some(&abs.text),
+                    b.start_ms,
+                    Some(&b.text),
                 );
             }
             for o in offen {
