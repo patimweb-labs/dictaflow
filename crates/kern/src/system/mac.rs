@@ -56,6 +56,22 @@ pub fn freigabe_anfragen() {
     }
 }
 
+/// Hat DictaFlow die Mikrofonfreigabe? `None`: noch nicht gefragt.
+/// AVCaptureDevice `authorizationStatusForMediaType:` mit `AVMediaTypeAudio`
+/// („soun“): 0 offen, 1 eingeschränkt, 2 verweigert, 3 erlaubt.
+pub fn mikrofon_erlaubt() -> Option<bool> {
+    #[link(name = "AVFoundation", kind = "framework")]
+    extern "C" {}
+    let klasse = objc2::runtime::AnyClass::get(c"AVCaptureDevice")?;
+    let art = NSString::from_str("soun");
+    let status: isize = unsafe { objc2::msg_send![klasse, authorizationStatusForMediaType: &*art] };
+    match status {
+        3 => Some(true),
+        1 | 2 => Some(false),
+        _ => None,
+    }
+}
+
 pub fn mikrofon_einstellungen() {
     let _ = std::process::Command::new("open")
         .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")

@@ -461,6 +461,13 @@ impl App {
 
     /// Pegel, Uhr, Unterbrechungen und das Live-Transkript, jedes Bild.
     fn aufnahme_takt(&mut self) {
+        // Fehlte das gewählte Mikrofon, sagen, womit stattdessen aufgenommen wird.
+        if let Some(name) = self.aufnahme.as_ref().and_then(|a| a.ersatz()) {
+            let gewaehlt = self.m.einstellungen.mikrofon.clone().unwrap_or_default();
+            self.hinweis(&format!(
+                "{gewaehlt} ist gerade nicht da, aufgenommen wird mit {name}"
+            ));
+        }
         let Some(a) = &self.aufnahme else { return };
         if let Some(f) = a.fehler() {
             self.verwerfen(true);
@@ -501,10 +508,13 @@ impl App {
         }
         if pruefen && a.stumm() {
             self.verwerfen(true);
-            let text = if self.m.plattform == Plattform::Mac {
+            // Nur Nullen heißt auf dem Mac oft „keine Freigabe“, aber nicht
+            // immer: während macOS Audiogeräte neu anmeldet, kommt auch mit
+            // Freigabe kurz nichts an. Deshalb die Freigabe wirklich fragen.
+            let text = if dictaflow_kern::system::mikrofon_erlaubt() == Some(false) {
                 "Vom Mikrofon kommt nichts an. Erlaube DictaFlow in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon."
             } else {
-                "Vom Mikrofon kommt nichts an. Ist es stummgeschaltet oder ein anderes Eingabegerät gewählt?"
+                "Vom Mikrofon kommt nur Stille. Wurde gerade ein Audiogerät gewechselt? Dann einfach nochmal aufnehmen, sonst prüfen, ob es stummgeschaltet ist."
             };
             self.problem(text, Some(ProblemAktion::MikrofonEinstellungen));
             return;
