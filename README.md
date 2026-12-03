@@ -66,6 +66,8 @@ subscription and no word limit.
 - **History** of all dictations to copy, edit and save, with automatic cleanup
   (e.g. after 2 days) so nothing piles up.
 - **Transcribe files:** drop an audio file into the window.
+- **Transcribe conversations:** write a call or meeting as a chat — your
+  microphone as "You", the system audio as "Others", with timestamps.
 - **Runs in the background** with an icon in the menu bar / system tray,
   optionally from login. Sound on start and stop.
 - **25 languages**, detected automatically.
@@ -82,6 +84,15 @@ subscription and no word limit.
 | ![DictaFlow light](docs/bilder/dictaflow-light.png) | ![Download a model once](docs/bilder/start.png) |
 
 The app is German-first; screenshots show the German interface.
+
+## Transcribe conversations
+
+For calls and meetings, DictaFlow writes a live transcript: your microphone is
+"You", the system audio is "Others" — shown as a chat with timestamps.
+Everything runs locally, and only text is saved, never audio. Please tell
+everyone in the meeting that it is being transcribed. On macOS, system-audio
+capture follows in a later update; for now the Mac transcribes your microphone
+(and says so).
 
 ## Models
 

@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.3.0" date="2026-12-04">
+      <description><p>New: transcribe conversations (calls and meetings) locally. Your microphone is transcribed as “you”, the system audio as “others” — shown as a chat with timestamps. Everything stays on the device and only text is saved.</p></description>
+    </release>
     <release version="0.2.6" date="2026-12-03">
       <description><p>Faster after you let go: finished sentences are recognized while you speak, so even long dictations are ready within about two seconds.</p></description>
     </release>
