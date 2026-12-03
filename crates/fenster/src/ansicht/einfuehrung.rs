@@ -32,7 +32,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                     egui::Label::new(
                         egui::RichText::new(untertitel(m))
                             .font(schrift(14.0))
-                            .color(f.text_leise)
+                            .color(f.text_muted)
                             .line_height(Some(20.0)),
                     )
                     .wrap(),
@@ -57,20 +57,20 @@ fn ueberschrift(ui: &mut Ui, m: &Modell, f: &Farben, breite: f32) {
     let mut job = egui::text::LayoutJob::default();
     let normal = egui::TextFormat {
         font_id: font.clone(),
-        color: f.text_normal,
+        color: f.text_default,
         line_height: Some(40.0),
         ..Default::default()
     };
-    let glut = egui::TextFormat {
-        color: f.glut_normal,
+    let akzent = egui::TextFormat {
+        color: f.akzent_normal,
         ..normal.clone()
     };
     if matches!(m.status, MotorStatus::StartFehler(_)) {
         job.append("Das Modell ", 0.0, normal);
-        job.append("startet nicht.", 0.0, glut);
+        job.append("startet nicht.", 0.0, akzent);
     } else {
         job.append("Dein Diktat bleibt ", 0.0, normal);
-        job.append(&format!("auf {}", ort(m)), 0.0, glut);
+        job.append(&format!("auf {}", ort(m)), 0.0, akzent);
     }
     job.wrap.max_width = breite;
     job.halign = egui::Align::Center;
@@ -97,7 +97,7 @@ fn inhalt(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             ui.label(
                 egui::RichText::new(grund)
                     .font(schrift(11.0))
-                    .color(f.text_blass),
+                    .color(f.text_faint),
             );
             ui.add_space(14.0);
             ui.horizontal(|ui| {
@@ -121,7 +121,7 @@ fn inhalt(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                     ui.label(
                         egui::RichText::new(format!("{} · {text}", m.modell().titel))
                             .font(schrift(11.0))
-                            .color(f.text_blass),
+                            .color(f.text_faint),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if knopf(ui, f, Knopfart::GeistKlein, None, "Abbrechen", true).clicked() {
@@ -155,27 +155,27 @@ fn inhalt(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
 
 fn warten(ui: &mut Ui, m: &Modell, f: &Farben, text: &str, zusatz: Option<&str>) {
     let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-    drehen(ui, r.center(), 6.0, f.glut_normal, m.zeit);
+    drehen(ui, r.center(), 6.0, f.akzent_normal, m.zeit);
     ui.add_space(10.0);
     ui.label(
         egui::RichText::new(text)
             .font(schrift(11.0))
-            .color(f.text_blass),
+            .color(f.text_faint),
     );
     if let Some(z) = zusatz {
         ui.add_space(10.0);
         ui.label(
             egui::RichText::new(z)
                 .font(schrift(12.0))
-                .color(f.text_blass),
+                .color(f.text_faint),
         );
     }
 }
 
 fn waehler(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     egui::Frame::new()
-        .fill(f.bg_flaeche)
-        .stroke(egui::Stroke::new(thema::SIZE_RAND, f.linie_normal))
+        .fill(f.bg_raised)
+        .stroke(egui::Stroke::new(thema::SIZE_RAND, f.border_subtle))
         .corner_radius(egui::CornerRadius::same(12))
         .inner_margin(egui::Margin::same(6))
         .show(ui, |ui| {
@@ -192,7 +192,7 @@ fn waehler(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             egui::Label::new(
                 egui::RichText::new(text)
                     .font(schrift(12.0))
-                    .color(f.glut_normal),
+                    .color(f.akzent_normal),
             )
             .wrap(),
         );
@@ -216,7 +216,7 @@ fn waehler(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     ui.label(
         egui::RichText::new(quelle)
             .font(schrift(11.0))
-            .color(f.text_blass),
+            .color(f.text_faint),
     );
     let _ = bausteine::linie;
 }

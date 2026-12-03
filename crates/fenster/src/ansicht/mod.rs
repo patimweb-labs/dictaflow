@@ -26,7 +26,7 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
         .show_separator_line(false)
         .frame(
             egui::Frame::new()
-                .fill(f.bg_seitenleiste)
+                .fill(f.bg_canvas)
                 .inner_margin(Margin::ZERO),
         )
         .show(wurzel, |ui| {
@@ -36,13 +36,13 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
             ui.painter().vline(
                 r.right() - 0.5,
                 r.y_range(),
-                Stroke::new(thema::SIZE_RAND, f.linie_normal),
+                Stroke::new(thema::SIZE_RAND, f.border_subtle),
             );
         });
     egui::CentralPanel::default()
         .frame(
             egui::Frame::new()
-                .fill(f.bg_fenster)
+                .fill(f.bg_panel)
                 .inner_margin(Margin::ZERO),
         )
         .show(wurzel, |ui| {
@@ -103,22 +103,24 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
 /// Kurze Bestätigung unten rechts („In die Zwischenablage kopiert“).
 fn hinweis(ui: &egui::Ui, f: &Farben, flaeche: egui::Rect, text: &str) {
     use dictaflow_oberflaeche::icons::Icon;
-    let g =
-        ui.painter()
-            .layout_no_wrap(text.to_string(), thema::schrift_mittel(12.5), f.text_normal);
+    let g = ui.painter().layout_no_wrap(
+        text.to_string(),
+        thema::schrift_mittel(12.5),
+        f.text_default,
+    );
     let groesse = vec2(14.0 + 13.0 + 7.0 + g.size().x + 14.0, 34.0);
     let rect = egui::Rect::from_min_size(flaeche.max - groesse - vec2(36.0, 25.0), groesse);
     let p = ui.painter();
     p.rect_filled(
         rect.translate(vec2(0.0, 4.0)).expand(2.0),
         CornerRadius::same(255),
-        f.linie_normal,
+        f.border_subtle,
     );
-    p.rect_filled(rect, CornerRadius::same(255), f.bg_flaeche);
+    p.rect_filled(rect, CornerRadius::same(255), f.bg_raised);
     p.rect_stroke(
         rect,
         CornerRadius::same(255),
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
         egui::StrokeKind::Inside,
     );
     Icon::Erledigt.malen(
@@ -127,12 +129,12 @@ fn hinweis(ui: &egui::Ui, f: &Farben, flaeche: egui::Rect, text: &str) {
             egui::pos2(rect.left() + 20.5, rect.center().y),
             vec2(13.0, 13.0),
         ),
-        f.signal_normal,
+        f.ok_normal,
     );
     p.galley(
         egui::pos2(rect.left() + 34.0, rect.center().y - g.size().y / 2.0),
         g,
-        f.text_normal,
+        f.text_default,
     );
 }
 
@@ -151,8 +153,8 @@ fn bestaetigen(
         .backdrop_color(egui::Color32::from_black_alpha(60))
         .frame(
             egui::Frame::new()
-                .fill(f.bg_flaeche)
-                .stroke(Stroke::new(thema::SIZE_RAND, f.linie_stark))
+                .fill(f.bg_raised)
+                .stroke(Stroke::new(thema::SIZE_RAND, f.border_strong))
                 .corner_radius(CornerRadius::same(thema::RADIUS_KARTE as u8))
                 .inner_margin(Margin::same(20)),
         )
@@ -161,13 +163,13 @@ fn bestaetigen(
             ui.label(
                 egui::RichText::new(titel)
                     .font(thema::schrift_halbfett(thema::FONT_SIZE_XL))
-                    .color(f.text_normal),
+                    .color(f.text_default),
             );
             ui.add_space(6.0);
             ui.label(
                 egui::RichText::new(text)
                     .font(thema::schrift(thema::FONT_SIZE_MD))
-                    .color(f.text_leise),
+                    .color(f.text_muted),
             );
             ui.add_space(16.0);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

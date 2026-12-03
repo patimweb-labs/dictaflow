@@ -1404,16 +1404,16 @@ impl App {
                 a as f32 / 255.0,
             ]
         };
-        let mut flaeche = rgba(f.bg_seite);
+        let mut flaeche = rgba(f.bg_canvas);
         flaeche[3] = 0.94;
         let farben = system::AnzeigeFarben {
             flaeche,
-            rand: rgba(f.linie_stark),
-            titel: rgba(f.text_leise),
-            text: rgba(f.text_normal),
-            leer: rgba(f.text_blass),
-            glut: rgba(f.glut_normal),
-            bernstein: rgba(f.bernstein_normal),
+            rand: rgba(f.border_strong),
+            titel: rgba(f.text_muted),
+            text: rgba(f.text_default),
+            leer: rgba(f.text_faint),
+            akzent: rgba(f.akzent_normal),
+            warnung: rgba(f.warnung_normal),
         };
         let titel = if self.m.erkennt {
             "Wird eingefügt …"

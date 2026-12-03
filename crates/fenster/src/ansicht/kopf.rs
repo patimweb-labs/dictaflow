@@ -19,7 +19,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     ui.painter().hline(
         rect.x_range(),
         rect.bottom() - 0.5,
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
     );
     if zug.drag_started() {
         a.push(Aktion::Fenster(FensterBefehl::Ziehen));
@@ -53,21 +53,17 @@ fn fensterknoepfe(ui: &mut Ui, f: &Farben, a: &mut Vec<Aktion>) {
         (Icon::Minimieren, FensterBefehl::Minimieren, "Minimieren"),
     ] {
         let (rect, r) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-        let flaeche = if r.hovered() {
-            f.bg_flaeche_2
-        } else {
-            f.bg_flaeche
-        };
+        let flaeche = if r.hovered() { f.bg_hover } else { f.bg_raised };
         ui.painter().circle_filled(rect.center(), 12.0, flaeche);
         ui.painter().circle_stroke(
             rect.center(),
             11.5,
-            Stroke::new(thema::SIZE_RAND, f.linie_normal),
+            Stroke::new(thema::SIZE_RAND, f.border_subtle),
         );
         icon.malen(
             ui,
             Rect::from_center_size(rect.center(), vec2(12.0, 12.0)),
-            f.text_leise,
+            f.text_muted,
         );
         if bausteine::klickbar(r, true, name).clicked() {
             a.push(Aktion::Fenster(befehl));
@@ -79,19 +75,19 @@ fn motor_pille(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let titel = m.modell().titel;
     let (farbe, text) = match (&m.status, m.bildschirm()) {
         (MotorStatus::Download { anteil, .. }, _) => (
-            f.bernstein_normal,
+            f.warnung_normal,
             format!("Lädt {} %", (anteil * 100.0) as u32),
         ),
-        (MotorStatus::StartFehler(_), _) => (f.glut_normal, format!("{titel} · Fehler")),
-        (_, Bildschirm::KeinModell) => (f.text_blass, "Kein Modell".into()),
+        (MotorStatus::StartFehler(_), _) => (f.akzent_normal, format!("{titel} · Fehler")),
+        (_, Bildschirm::KeinModell) => (f.text_faint, "Kein Modell".into()),
         (MotorStatus::Startet { seit_s, .. }, _) => {
-            (f.bernstein_normal, format!("{titel} · lädt {seit_s} s"))
+            (f.warnung_normal, format!("{titel} · lädt {seit_s} s"))
         }
-        (_, Bildschirm::Vorbereiten) => (f.bernstein_normal, format!("{titel} · prüft")),
-        (_, Bildschirm::Aufnahme) => (f.glut_normal, "Hört zu".into()),
-        (_, Bildschirm::Erkennt) => (f.bernstein_normal, "Dekodiert …".into()),
+        (_, Bildschirm::Vorbereiten) => (f.warnung_normal, format!("{titel} · prüft")),
+        (_, Bildschirm::Aufnahme) => (f.akzent_normal, "Hört zu".into()),
+        (_, Bildschirm::Erkennt) => (f.warnung_normal, "Dekodiert …".into()),
         _ => (
-            f.signal_normal,
+            f.ok_normal,
             format!("{titel} · {}", m.modell().motor.rechenort()),
         ),
     };
@@ -131,13 +127,13 @@ fn ptt_text(m: &Modell) -> String {
 fn ptt_pille(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let e = &m.einstellungen;
     let farbe = if !e.ptt_an {
-        f.text_blass
+        f.text_faint
     } else if m.ptt_gehalten {
-        f.glut_normal
+        f.akzent_normal
     } else if m.ptt_freigabe {
-        f.signal_normal
+        f.ok_normal
     } else {
-        f.bernstein_normal
+        f.warnung_normal
     };
     let r = pille(ui, f, Some(farbe), Some(Icon::Tastatur), &ptt_text(m))
         .on_hover_text("Push-to-Talk: Taste halten, sprechen, loslassen");
@@ -163,7 +159,7 @@ fn zeile(ui: &mut Ui, f: &Farben, titel: &str, inhalt: impl FnOnce(&mut Ui)) {
         ui.label(
             egui::RichText::new(titel)
                 .font(schrift(12.5))
-                .color(f.text_leise),
+                .color(f.text_muted),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), inhalt);
     });
@@ -178,13 +174,13 @@ fn ptt_schnell(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             ui.label(
                 egui::RichText::new("Push-to-Talk")
                     .font(schrift_halbfett(13.0))
-                    .color(f.text_normal),
+                    .color(f.text_default),
             );
             ui.add_space(2.0);
             ui.label(
                 egui::RichText::new("Diktieren in jede App")
                     .font(schrift(11.5))
-                    .color(f.text_blass),
+                    .color(f.text_faint),
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -234,16 +230,16 @@ fn ptt_schnell(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         egui::Label::new(
             egui::RichText::new(text)
                 .font(schrift(11.5))
-                .color(f.text_blass),
+                .color(f.text_faint),
         )
         .wrap(),
     );
     bausteine::linie(ui, f, 12.0);
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 20.0), Sense::click());
     let farbe = if r.hovered() {
-        f.text_normal
+        f.text_default
     } else {
-        f.text_leise
+        f.text_muted
     };
     ui.painter().text(
         rect.left_center(),
@@ -266,8 +262,8 @@ fn ptt_schnell(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
 /// Hinweis, wenn Push-to-Talk an ist, das System es aber noch nicht erlaubt.
 pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     egui::Frame::new()
-        .fill(bausteine::mit_alpha(f.bernstein_normal, 0.10))
-        .stroke(Stroke::new(thema::SIZE_RAND, bausteine::mit_alpha(f.bernstein_normal, 0.25)))
+        .fill(bausteine::mit_alpha(f.warnung_normal, 0.10))
+        .stroke(Stroke::new(thema::SIZE_RAND, bausteine::mit_alpha(f.warnung_normal, 0.25)))
         .corner_radius(CornerRadius::same(9))
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
@@ -278,9 +274,9 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
                 "Dein Desktop bietet keine globale Taste an. Leg in den Systemeinstellungen ein Tastenkürzel auf „dictaflow --toggle“."
             };
             ui.horizontal_top(|ui| {
-                Icon::Hinweis.malen(ui, Rect::from_min_size(ui.cursor().min + vec2(0.0, 2.0), vec2(12.0, 12.0)), f.bernstein_normal);
+                Icon::Hinweis.malen(ui, Rect::from_min_size(ui.cursor().min + vec2(0.0, 2.0), vec2(12.0, 12.0)), f.warnung_normal);
                 ui.add_space(19.0);
-                ui.add(egui::Label::new(egui::RichText::new(text).font(schrift(12.0)).color(f.text_leise)).wrap());
+                ui.add(egui::Label::new(egui::RichText::new(text).font(schrift(12.0)).color(f.text_muted)).wrap());
             });
             if m.plattform == Plattform::Mac {
                 ui.add_space(8.0);
@@ -307,10 +303,10 @@ pub fn banner(ui: &mut Ui, f: &Farben, p: &Problem, a: &mut Vec<Aktion>) {
     ui.horizontal(|ui| {
         ui.add_space(28.0);
         egui::Frame::new()
-            .fill(f.glut_sanft)
+            .fill(f.akzent_sanft)
             .stroke(Stroke::new(
                 thema::SIZE_RAND,
-                bausteine::mit_alpha(f.glut_normal, 0.25),
+                bausteine::mit_alpha(f.akzent_normal, 0.25),
             ))
             .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin {
@@ -324,14 +320,14 @@ pub fn banner(ui: &mut Ui, f: &Farben, p: &Problem, a: &mut Vec<Aktion>) {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
                     let (r, _) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::hover());
-                    Icon::Hinweis.malen(ui, r, f.glut_normal);
+                    Icon::Hinweis.malen(ui, r, f.akzent_normal);
                     let rest = ui.available_width() - 150.0;
                     ui.add_sized(
                         vec2(rest.max(100.0), 0.0),
                         egui::Label::new(
                             egui::RichText::new(&p.text)
                                 .font(schrift(12.5))
-                                .color(f.text_normal),
+                                .color(f.text_default),
                         )
                         .wrap(),
                     );

@@ -1,82 +1,118 @@
 {
   "color": {
     "$type": "color",
-    "warm": {
-      "0": {
-        "$value": "#FFFFFF"
-      },
-      "25": {
-        "$value": "#FBFAF7"
-      },
-      "50": {
-        "$value": "#F6F3EE"
-      },
-      "75": {
-        "$value": "#F3F1EC"
-      },
-      "100": {
-        "$value": "#F1EEE8"
-      }
-    },
-    "nacht": {
+    "neutral": {
       "1000": {
-        "$value": "#07080B"
+        "$value": "#05070A"
       },
       "950": {
-        "$value": "#0B0C10"
+        "$value": "#090C10"
       },
       "900": {
-        "$value": "#0E1015"
+        "$value": "#0E1319"
       },
       "850": {
-        "$value": "#14161D"
+        "$value": "#131A22"
       },
       "800": {
-        "$value": "#181B23"
-      }
-    },
-    "tinte": {
-      "900": {
-        "$value": "#16151B"
+        "$value": "#18202A"
       },
       "700": {
-        "$value": "#5E5B66"
+        "$value": "#1F2831"
+      },
+      "600": {
+        "$value": "#2E3A46"
       },
       "500": {
-        "$value": "#94909C"
-      },
-      "dunkel-100": {
-        "$value": "#F1EFF6"
-      },
-      "dunkel-300": {
-        "$value": "#A3A0AE"
-      },
-      "dunkel-500": {
-        "$value": "#6B6876"
-      }
-    },
-    "glut": {
-      "500": {
-        "$value": "#FF5B2E"
+        "$value": "#3E4C5A"
       },
       "400": {
-        "$value": "#FF8A3D"
+        "$value": "#78838F"
+      },
+      "300": {
+        "$value": "#98A3AF"
+      },
+      "200": {
+        "$value": "#C9C3B7"
+      },
+      "100": {
+        "$value": "#E9E5DC"
+      },
+      "50": {
+        "$value": "#F6F2EA"
+      },
+      "0": {
+        "$value": "#FFFDF8"
+      }
+    },
+    "tuerkis": {
+      "900": {
+        "$value": "#062B27"
+      },
+      "800": {
+        "$value": "#0A4A43"
       },
       "700": {
-        "$value": "#E03A12"
-      }
-    },
-    "signal": {
-      "hell": {
-        "$value": "#14B87A"
+        "$value": "#0A6E63"
       },
-      "dunkel": {
-        "$value": "#3DDC97"
+      "600": {
+        "$value": "#0B8478"
+      },
+      "500": {
+        "$value": "#16B7A5"
+      },
+      "400": {
+        "$value": "#2EE6C8"
+      },
+      "300": {
+        "$value": "#7CF0DC"
       }
     },
-    "bernstein": {
+    "orange": {
+      "900": {
+        "$value": "#2E1700"
+      },
+      "800": {
+        "$value": "#6E3A00"
+      },
+      "700": {
+        "$value": "#8F4B00"
+      },
+      "600": {
+        "$value": "#B8640A"
+      },
       "500": {
-        "$value": "#E8A21A"
+        "$value": "#D97A12"
+      },
+      "400": {
+        "$value": "#F7931E"
+      },
+      "300": {
+        "$value": "#FFB24D"
+      }
+    },
+    "warn": {
+      "strong": {
+        "$value": "#A86A0E"
+      },
+      "default": {
+        "$value": "#F2A63B"
+      }
+    },
+    "error": {
+      "strong": {
+        "$value": "#A8321E"
+      },
+      "default": {
+        "$value": "#D9614A"
+      }
+    },
+    "ok": {
+      "strong": {
+        "$value": "#4F7A2E"
+      },
+      "default": {
+        "$value": "#86B26A"
       }
     },
     "grau": {

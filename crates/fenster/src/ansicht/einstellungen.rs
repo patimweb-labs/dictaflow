@@ -23,8 +23,8 @@ pub fn zeichnen(ctx: &egui::Context, m: &Modell, f: &Farben, reiter: Reiter, a: 
         .backdrop_color(egui::Color32::from_black_alpha(70))
         .frame(
             egui::Frame::new()
-                .fill(f.bg_fenster)
-                .stroke(Stroke::new(thema::SIZE_RAND, f.linie_stark))
+                .fill(f.bg_panel)
+                .stroke(Stroke::new(thema::SIZE_RAND, f.border_strong))
                 .corner_radius(CornerRadius::same(thema::RADIUS_PAPIER as u8))
                 .inner_margin(Margin::ZERO),
         )
@@ -71,19 +71,19 @@ fn leiste(ui: &mut Ui, m: &Modell, f: &Farben, aktiv: Reiter, a: &mut Vec<Aktion
             sw: 0,
             se: 0,
         },
-        f.bg_seitenleiste,
+        f.bg_canvas,
     );
     ui.painter().hline(
         rect.x_range(),
         rect.bottom() - 0.5,
-        Stroke::new(thema::SIZE_RAND, f.linie_normal),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
     );
     ui.painter().text(
         pos2(rect.center().x, rect.top() + 14.0),
         egui::Align2::CENTER_CENTER,
         "Einstellungen",
         schrift_halbfett(13.0),
-        f.text_normal,
+        f.text_default,
     );
     let breite = 92.0;
     let start = rect.center().x - breite * 2.0;
@@ -99,13 +99,13 @@ fn leiste(ui: &mut Ui, m: &Modell, f: &Farben, aktiv: Reiter, a: &mut Vec<Aktion
                 feld,
                 CornerRadius::same(8),
                 if an {
-                    f.bg_flaeche
+                    f.bg_raised
                 } else {
-                    bausteine::mit_alpha(f.bg_flaeche, 0.5)
+                    bausteine::mit_alpha(f.bg_raised, 0.5)
                 },
             );
         }
-        let farbe = if an { f.glut_normal } else { f.text_leise };
+        let farbe = if an { f.akzent_normal } else { f.text_muted };
         let icon = match r {
             Reiter::Allgemein => Icon::Einstellungen,
             Reiter::PushToTalk => Icon::Tastatur,
@@ -122,7 +122,7 @@ fn leiste(ui: &mut Ui, m: &Modell, f: &Farben, aktiv: Reiter, a: &mut Vec<Aktion
             egui::Align2::CENTER_CENTER,
             r.titel(),
             schrift_mittel(11.0),
-            if an { f.text_normal } else { f.text_leise },
+            if an { f.text_default } else { f.text_muted },
         );
         if bausteine::klickbar(resp, true, r.titel()).clicked() {
             a.push(Aktion::Oeffnen(Offen::Einstellungen(r)));
@@ -154,14 +154,14 @@ fn gruppe(
             ui.label(
                 egui::RichText::new(t)
                     .font(schrift_halbfett(12.0))
-                    .color(f.text_leise),
+                    .color(f.text_muted),
             );
         });
         ui.add_space(6.0);
     }
     egui::Frame::new()
-        .fill(f.bg_flaeche)
-        .stroke(Stroke::new(thema::SIZE_RAND, f.linie_normal))
+        .fill(f.bg_raised)
+        .stroke(Stroke::new(thema::SIZE_RAND, f.border_subtle))
         .corner_radius(CornerRadius::same(10))
         .inner_margin(Margin {
             left: 12,
@@ -182,7 +182,7 @@ fn gruppe(
                 egui::Label::new(
                     egui::RichText::new(t)
                         .font(schrift(11.5))
-                        .color(f.text_blass),
+                        .color(f.text_faint),
                 )
                 .wrap(),
             );
@@ -198,7 +198,7 @@ fn zeile(ui: &mut Ui, f: &Farben, trenner: bool, titel: &str, rechts: impl FnOnc
         ui.painter().hline(
             r.left()..=(r.left() + ui.available_width()),
             r.top(),
-            Stroke::new(1.0, f.linie_normal),
+            Stroke::new(1.0, f.border_subtle),
         );
     }
     ui.horizontal(|ui| {
@@ -206,7 +206,7 @@ fn zeile(ui: &mut Ui, f: &Farben, trenner: bool, titel: &str, rechts: impl FnOnc
         ui.label(
             egui::RichText::new(titel)
                 .font(schrift(thema::FONT_SIZE_MD))
-                .color(f.text_normal),
+                .color(f.text_default),
         );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
@@ -318,7 +318,7 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                     ui.label(
                         egui::RichText::new("Hinweis: Diese Taste sieht auch die App im Vordergrund (z. B. Maustaste 4 = Zurück im Browser).")
                             .font(schrift(11.5))
-                            .color(f.text_blass),
+                            .color(f.text_faint),
                     );
                 });
             }
@@ -328,14 +328,14 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         gruppe(ui, f, Some("Berechtigung"), None, |ui| {
             zeile(ui, f, false, "Bedienungshilfen", |ui| {
                 let (t, c) = if m.ptt_freigabe {
-                    ("Erlaubt", f.signal_normal)
+                    ("Erlaubt", f.ok_normal)
                 } else {
-                    ("Nicht erlaubt", f.bernstein_normal)
+                    ("Nicht erlaubt", f.warnung_normal)
                 };
                 ui.label(
                     egui::RichText::new(t)
                         .font(schrift(12.5))
-                        .color(f.text_leise),
+                        .color(f.text_muted),
                 );
                 let (p, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
                 bausteine::punkt(ui, p.center(), 7.0, c, false);
@@ -429,7 +429,7 @@ fn modelle(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 ui.painter().hline(
                     r.left()..=(r.left() + ui.available_width()),
                     r.top(),
-                    Stroke::new(1.0, f.linie_normal),
+                    Stroke::new(1.0, f.border_subtle),
                 );
             }
             modellzeile(ui, m, f, k, a);
@@ -470,20 +470,20 @@ fn modellzeile(
                 ui.label(
                     egui::RichText::new(k.titel)
                         .font(schrift_halbfett(13.0))
-                        .color(f.text_normal),
+                        .color(f.text_default),
                 );
                 if katalog::ist_empfohlen(m.motor, k) {
-                    abzeichen(ui, "Empfohlen", f.glut_normal, f.glut_sanft);
+                    abzeichen(ui, "Empfohlen", f.akzent_normal, f.akzent_sanft);
                 }
                 if aktiv {
-                    abzeichen(ui, "Aktiv", f.signal_normal, f.signal_sanft);
+                    abzeichen(ui, "Aktiv", f.ok_normal, f.ok_sanft);
                 }
             });
             ui.add_space(3.0);
             ui.label(
                 egui::RichText::new(format!("{} · {} MB", k.beschreibung, k.megabytes()))
                     .font(schrift(12.0))
-                    .color(f.text_leise),
+                    .color(f.text_muted),
             );
         });
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -533,7 +533,7 @@ fn modellzeile(
             ui.label(
                 egui::RichText::new(format!("{} %", (m.download_anteil() * 100.0) as u32))
                     .font(schrift(11.0))
-                    .color(f.text_blass),
+                    .color(f.text_faint),
             );
         });
     }
@@ -594,7 +594,7 @@ fn daten(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 if knopf(ui, f, Knopfart::GeistKlein, None, "Zeigen", true).clicked() {
                     a.push(Aktion::AufnahmenZeigen);
                 }
-                ui.label(egui::RichText::new(&m.aufnahmen_groesse).font(schrift(12.5)).color(f.text_blass));
+                ui.label(egui::RichText::new(&m.aufnahmen_groesse).font(schrift(12.5)).color(f.text_faint));
             });
         },
     );
@@ -628,7 +628,7 @@ fn daten(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 ui.label(
                     egui::RichText::new(format!("{} Einträge", m.verlauf.eintraege.len()))
                         .font(schrift(12.5))
-                        .color(f.text_blass),
+                        .color(f.text_faint),
                 );
             });
             zeile(ui, f, true, "Protokoll", |ui| {
