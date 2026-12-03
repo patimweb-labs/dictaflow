@@ -15,7 +15,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use dictaflow_domain::katalog::{Modell, PHONON_25, PHONON_25_ONNX};
+#[cfg(target_os = "macos")]
+use dictaflow_domain::katalog::PHONON_25;
+use dictaflow_domain::katalog::{Modell, PHONON_25_ONNX};
 use dictaflow_domain::pausen;
 use dictaflow_domain::text;
 use dictaflow_erkennung::Erkenner;
@@ -133,10 +135,11 @@ fn main() {
     dateien.sort();
 
     // (Name, Modell, Ordner) — ONNX immer, CoreML nur auf dem Mac.
-    let mut modelle_zu_messen: Vec<(&str, &'static Modell, &str)> =
-        vec![("onnx", &PHONON_25_ONNX, "sherpa-onnx-phonon-2.5-int8")];
-    #[cfg(target_os = "macos")]
-    modelle_zu_messen.push(("coreml", &PHONON_25, "Phonon-2.5-CoreML"));
+    let modelle_zu_messen: Vec<(&str, &'static Modell, &str)> = vec![
+        ("onnx", &PHONON_25_ONNX, "sherpa-onnx-phonon-2.5-int8"),
+        #[cfg(target_os = "macos")]
+        ("coreml", &PHONON_25, "Phonon-2.5-CoreML"),
+    ];
 
     for (name, k, ordner) in modelle_zu_messen {
         let e = match Erkenner::laden(k, &modelle.join(ordner), &mut |_, _| {}) {
