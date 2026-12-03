@@ -588,83 +588,37 @@ fn blase(
     let breite = (ui.available_width() * 0.75).min(640.0);
     let text_breite = (breite - 28.0 - 12.0 - 28.0).max(120.0);
 
-    let layout = if ist_ich {
-        Layout::right_to_left(Align::Min)
-    } else {
-        Layout::left_to_right(Align::Min)
-    };
-    ui.with_layout(layout, |ui| {
-        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        // Avatar: „Ich“ schreibt sich aus, andere zeigen ihren Anfangsbuchstaben.
-        let (ar, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-        ui.painter().circle_filled(ar.center(), 14.0, farbe);
-        if ist_ich {
-            ui.painter().text(
-                ar.center(),
-                Align2::CENTER_CENTER,
-                "Ich",
-                schrift_halbfett(11.0),
-                f.text_on_accent,
-            );
-        } else {
-            let initial: String = name
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().collect())
-                .unwrap_or_default();
-            ui.painter().text(
-                ar.center(),
-                Align2::CENTER_CENTER,
-                initial,
-                schrift_halbfett(12.0),
-                f.text_on_accent,
-            );
-        }
-        ui.add_space(12.0);
+    // Breite der Blase aus dem gesetzten Text, damit „Ich“ rechtsbündig sitzen
+    // kann, ohne dass ein Rechts-nach-links-Layout die ganze Höhe belegt
+    // (egui: with_layout/right_to_left füllt die restliche Fläche).
+    let schrift_text = schrift(15.0);
+    let text_w = ui
+        .fonts_mut(|fo| {
+            fo.layout(
+                inhalt.to_owned(),
+                schrift_text.clone(),
+                f.text_default,
+                text_breite,
+            )
+        })
+        .size()
+        .x;
+    let kopf = kopfzeile(f, name, farbe, start_ms, ist_ich);
+    let kopf_w = ui.fonts_mut(|fo| fo.layout_job(kopf.clone())).size().x;
+    let spalte = (text_w + 28.0).max(kopf_w);
 
-        ui.vertical(|ui| {
-            // Name + Zeit; bei „Ich“ rechtsbündig über der Blase.
-            if ist_ich {
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-                    ui.label(
-                        egui::RichText::new(name)
-                            .font(schrift_halbfett(12.0))
-                            .color(farbe),
-                    );
-                    ui.label(
-                        egui::RichText::new("·")
-                            .font(schrift(11.5))
-                            .color(f.text_faint),
-                    );
-                    ui.label(
-                        egui::RichText::new(zeit(start_ms))
-                            .font(schrift(11.5))
-                            .color(f.text_faint),
-                    );
-                });
-            } else {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
-                    ui.label(
-                        egui::RichText::new(name)
-                            .font(schrift_halbfett(12.0))
-                            .color(farbe),
-                    );
-                    ui.label(
-                        egui::RichText::new("·")
-                            .font(schrift(11.5))
-                            .color(f.text_faint),
-                    );
-                    ui.label(
-                        egui::RichText::new(zeit(start_ms))
-                            .font(schrift(11.5))
-                            .color(f.text_faint),
-                    );
-                });
-            }
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+        if ist_ich {
+            ui.add_space((ui.available_width() - spalte - 12.0 - 28.0).max(0.0));
+        } else {
+            avatar(ui, f, name, farbe, ist_ich);
+            ui.add_space(12.0);
+        }
+        let ausrichtung = if ist_ich { Align::Max } else { Align::Min };
+        ui.allocate_ui_with_layout(vec2(spalte, 0.0), Layout::top_down(ausrichtung), |ui| {
+            ui.label(kopf);
             ui.add_space(3.0);
-            // Blase.
             let ecke = if ist_ich {
                 CornerRadius {
                     nw: 14,
@@ -703,16 +657,71 @@ fn blase(
                 })
                 .show(ui, |ui| {
                     ui.set_max_width(text_breite);
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(inhalt)
-                                .font(schrift(15.0))
-                                .color(f.text_default),
-                        )
-                        .wrap(),
-                    );
+                    // Text in der Blase immer linksbündig, auch bei „Ich“.
+                    ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(inhalt)
+                                    .font(schrift_text.clone())
+                                    .color(f.text_default),
+                            )
+                            .wrap(),
+                        );
+                    });
                 });
         });
+        if ist_ich {
+            ui.add_space(12.0);
+            avatar(ui, f, name, farbe, ist_ich);
+        }
     });
     ui.add_space(12.0);
+}
+
+/// Avatar: „Ich“ schreibt sich aus, andere zeigen ihren Anfangsbuchstaben.
+fn avatar(ui: &mut Ui, f: &Farben, name: &str, farbe: egui::Color32, ist_ich: bool) {
+    let (ar, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+    ui.painter().circle_filled(ar.center(), 14.0, farbe);
+    let (zeichen, groesse) = if ist_ich {
+        ("Ich".to_owned(), 11.0)
+    } else {
+        let initial: String = name
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().collect())
+            .unwrap_or_default();
+        (initial, 12.0)
+    };
+    ui.painter().text(
+        ar.center(),
+        Align2::CENTER_CENTER,
+        zeichen,
+        schrift_halbfett(groesse),
+        f.text_on_accent,
+    );
+}
+
+/// „Andere · 00:01“ bzw. „00:06 · Ich“ als eine Zeile.
+fn kopfzeile(
+    f: &Farben,
+    name: &str,
+    farbe: egui::Color32,
+    start_ms: u64,
+    ist_ich: bool,
+) -> egui::text::LayoutJob {
+    use egui::text::{LayoutJob, TextFormat};
+    let mut job = LayoutJob::default();
+    let name_fmt = TextFormat::simple(schrift_halbfett(12.0), farbe);
+    let leise = TextFormat::simple(schrift(11.5), f.text_faint);
+    let zeit = zeit(start_ms);
+    if ist_ich {
+        job.append(&zeit, 0.0, leise.clone());
+        job.append(" · ", 0.0, leise);
+        job.append(name, 0.0, name_fmt);
+    } else {
+        job.append(name, 0.0, name_fmt);
+        job.append(" · ", 0.0, leise.clone());
+        job.append(&zeit, 0.0, leise);
+    }
+    job
 }
