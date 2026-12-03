@@ -396,6 +396,31 @@ pub const PARAKEET_V3: Modell = Modell {
     ],
 };
 
+/// Phonon-2.5 als sherpa-onnx-Modell (int8) — nur zum Messen, nicht im
+/// Download-Katalog veröffentlicht. Bauart wie Parakeet v3 (Transducer).
+pub const PHONON_25_ONNX: Modell = Modell {
+    id: "phonon-2.5-onnx",
+    motor: Motor::Onnx,
+    titel: "Phonon-2.5 ONNX",
+    beschreibung: "Phonon-2.5 als sherpa-onnx-Modell (zum Messen)",
+    repo: "",
+    ordner: "sherpa-onnx-phonon-2.5-int8",
+    sprachen: ALLE_SPRACHEN,
+    sprachen_text: "25 Sprachen",
+    empfohlen: false,
+    pruefsummen: false,
+    bauart: Bauart::Transducer,
+    genauigkeit: 4,
+    tempo: 4,
+    sprache_vorgeben: false,
+    dateien: &[
+        d("encoder.int8.onnx", 652_282_382),
+        d("decoder.int8.onnx", 11_845_274),
+        d("joiner.int8.onnx", 6_355_277),
+        d("tokens.txt", 93_939),
+    ],
+};
+
 pub const PARAKEET_V2: Modell = Modell {
     id: "parakeet-0.6b-v2",
     motor: Motor::Onnx,
@@ -554,6 +579,7 @@ pub fn alle(motor: Motor) -> &'static [Modell] {
             QWEN3,
             COHERE,
             PHONON_25_EN,
+            PHONON_25_ONNX,
         ],
         Motor::Onnx => &[
             PARAKEET_V3,
@@ -563,6 +589,7 @@ pub fn alle(motor: Motor) -> &'static [Modell] {
             QWEN3,
             COHERE,
             PARAKEET_V2,
+            PHONON_25_ONNX,
         ],
     }
 }
