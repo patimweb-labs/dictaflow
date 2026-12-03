@@ -35,6 +35,23 @@ pub enum Zustellung {
 /// Bringt `text` in die App mit dem Fokus — oder, wenn `ziel` gesetzt ist, in
 /// diese App (sie wird kurz nach vorn geholt; mit `zurueck` danach wieder die
 /// vorige). Blockiert (Tippen dauert) — nie auf dem Oberflächen-Thread aufrufen.
+/// Ein ureq-Agent mit funktionierendem TLS. Unter Windows nutzt ureq
+/// `native-tls` (schannel), und ureq 2 setzt den Connector dort nicht selbst:
+/// ohne `tls_connector` scheitert jede HTTPS-Anfrage mit „no TLS backend is
+/// configured“. macOS und Linux bringen rustls mit.
+pub fn http_agent() -> ureq::AgentBuilder {
+    let agent = ureq::AgentBuilder::new();
+    #[cfg(target_os = "windows")]
+    let agent = match native_tls::TlsConnector::new() {
+        Ok(tls) => agent.tls_connector(std::sync::Arc::new(tls)),
+        Err(fehler) => {
+            crate::protokoll::schreiben(&format!("TLS nicht verfügbar: {fehler}"));
+            agent
+        }
+    };
+    agent
+}
+
 pub fn zustellen(
     text: &str,
     art: Einfuegen,
@@ -244,5 +261,25 @@ impl Anzeige {
     pub fn verbergen(&mut self) {
         #[cfg(target_os = "macos")]
         self.innen.verbergen();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Fängt genau den Windows-Fehler „no TLS backend is configured“: ohne
+    /// TLS-Connector meldet ureq `UnknownScheme`. Fehlt das Netz, kommt eine
+    /// andere Fehlerart, und der Test besteht trotzdem.
+    #[test]
+    fn https_hat_ein_tls_backend() {
+        let agent = super::http_agent()
+            .timeout_connect(std::time::Duration::from_secs(10))
+            .build();
+        if let Err(ureq::Error::Transport(fehler)) = agent.head("https://huggingface.co").call() {
+            assert_ne!(
+                fehler.kind(),
+                ureq::ErrorKind::UnknownScheme,
+                "kein TLS-Backend: {fehler}"
+            );
+        }
     }
 }

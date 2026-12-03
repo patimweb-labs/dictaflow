@@ -31,6 +31,9 @@ ureq = "2"
 # native-tls (schannel) statt rustls/ring: ring lässt sich von macOS aus nicht
 # zuverlässig nach x86_64-pc-windows-msvc kreuzkompilieren.
 ureq = { version = "2", default-features = false, features = ["native-tls", "gzip"] }
+# ureq 2 setzt den native-tls-Connector nicht selbst; ohne ihn scheitert jede
+# HTTPS-Anfrage mit „no TLS backend is configured“ (siehe system::http).
+native-tls = "0.2"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
