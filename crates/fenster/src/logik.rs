@@ -149,10 +149,16 @@ pub struct App {
 impl App {
     pub fn neu(ctx: &egui::Context, plattform: Plattform) -> Self {
         dictaflow_oberflaeche::einrichten(ctx);
+        let erster_start = !dictaflow_kern::pfade::einstellungen().exists();
         let mut einstellungen = speicher::einstellungen_laden();
         let vorher = einstellungen.modell.clone();
         einstellungen.modell_bereinigen(MOTOR);
-        if einstellungen.modell != vorher {
+        if erster_start {
+            // Nur Windows kommt ohne Freigabe aus (Mac: Bedienungshilfen,
+            // Linux: Dialog des Desktops, der erst beim Einschalten kommt).
+            einstellungen.erster_start(plattform != Plattform::Windows);
+            speicher::einstellungen_sichern(&einstellungen);
+        } else if einstellungen.modell != vorher {
             speicher::einstellungen_sichern(&einstellungen);
         }
         let verlauf = speicher::verlauf_laden();

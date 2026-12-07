@@ -4,7 +4,7 @@
 //! unter macOS wird die Push-to-Talk-Taste vom Hook verschluckt, damit eine
 //! Modifikatortaste (Alt, Strg, Win) nichts im Vordergrund auslöst.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -22,9 +22,8 @@ use windows_sys::Win32::System::Threading::{
 use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
-    KEYEVENTF_UNICODE, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN,
-    VK_MBUTTON, VK_MENU, VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
-    VK_XBUTTON1, VK_XBUTTON2,
+    KEYEVENTF_UNICODE, VK_CONTROL, VK_ESCAPE, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU,
+    VK_RCONTROL, VK_RETURN, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, EnumWindows, GetForegroundWindow, GetMessageW, GetWindow,
@@ -396,15 +395,6 @@ fn vk_der_taste(t: Taste) -> Option<i32> {
     })
 }
 
-fn maus_vk(knopf: u16) -> Option<i32> {
-    Some(match knopf {
-        2 => VK_MBUTTON as i32,
-        3 => VK_XBUTTON1 as i32,
-        4 => VK_XBUTTON2 as i32,
-        _ => return None,
-    })
-}
-
 fn ist_modifikator_vk(vk: i32) -> bool {
     matches!(
         vk as u16,
@@ -454,20 +444,21 @@ fn modifikatoren_unten() -> u32 {
     m
 }
 
-fn taste_unten(t: Taste) -> bool {
-    match t {
-        Taste::Maus(b) => maus_vk(b).is_some_and(ist_unten),
-        t => vk_der_taste(t).is_some_and(ist_unten),
-    }
-}
-
 struct Kontext {
     taste: Taste,
     ziel: Sender<Ereignis>,
     wecken: Arc<dyn Fn() + Send + Sync>,
     start: Instant,
     unten: AtomicBool,
+    /// Zeit (ms ab `start`) des letzten „runter“ der eigenen Taste. Beim
+    /// Halten wiederholt die Tastatur das Ereignis (Typematik) — so bemerkt
+    /// der Wächter auch ein verlorenes Loslassen.
+    zuletzt_ms: AtomicU64,
 }
+
+/// So lange gilt eine gehaltene Taste ohne neues „runter“ noch als gehalten.
+/// Typematik: Verzögerung höchstens 1 s, dann ~30/s.
+const HALTEN_OHNE_WIEDERHOLUNG_MS: u64 = 2_000;
 
 static TASTEN_KONTEXT: Mutex<Option<Arc<Kontext>>> = Mutex::new(None);
 
@@ -579,6 +570,9 @@ fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32, ohne_strg: bool) -> bo
                 return false;
             }
             // Die eigene Taste: verschlucken, damit Alt/Strg/Win nichts auslösen.
+            if unten {
+                ctx.zuletzt_ms.store(ms, Ordering::SeqCst);
+            }
             if ist_modifikator_vk(vk) {
                 let mut andere_mod = modifikatoren_unten() & !vk_bit(vk);
                 if ohne_strg {
@@ -742,7 +736,7 @@ unsafe extern "system" fn maus_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
 }
 
 pub struct Tasten {
-    taste: Taste,
+    ctx: Arc<Kontext>,
     // Nur für das Aufräumen beim Loslassen (Drop von `Faden`).
     _faden: Faden,
 }
@@ -759,6 +753,7 @@ impl Tasten {
             wecken,
             start: Instant::now(),
             unten: AtomicBool::new(false),
+            zuletzt_ms: AtomicU64::new(0),
         });
         *TASTEN_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
@@ -793,14 +788,25 @@ impl Tasten {
             }
         });
         protokoll!("ptt: Hooks für {:?} aktiv", taste);
-        Some(Self {
-            taste,
-            _faden: faden,
-        })
+        Some(Self { ctx, _faden: faden })
     }
 
+    /// Ist die Taste gehalten? NICHT über `GetAsyncKeyState`: Die eigene Taste
+    /// wird verschluckt und kommt deshalb nie bei Windows an — für Windows
+    /// bleibt sie „oben“. Der Wächter beendete so jede Aufnahme nach ~0,8 s.
+    /// Stattdessen zählt, was der Haken gesehen hat; bei Tasten zusätzlich,
+    /// dass die Wiederholung beim Halten noch kommt (verlorenes Loslassen).
     pub fn unten(&self) -> Option<bool> {
-        Some(taste_unten(self.taste))
+        let ctx = &self.ctx;
+        let gehalten = ctx.unten.load(Ordering::SeqCst);
+        Some(match ctx.taste {
+            Taste::Maus(_) => gehalten,
+            _ => {
+                let jetzt = ctx.start.elapsed().as_millis() as u64;
+                let zuletzt = ctx.zuletzt_ms.load(Ordering::SeqCst);
+                gehalten && jetzt.saturating_sub(zuletzt) <= HALTEN_OHNE_WIEDERHOLUNG_MS
+            }
+        })
     }
 }
 
