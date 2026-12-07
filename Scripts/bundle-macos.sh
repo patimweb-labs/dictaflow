@@ -73,11 +73,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
-IDENTITY="DictaFlow Dev"
-security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY" || IDENTITY="VoiceForge Dev"
-if ! security find-identity -v -p codesigning 2>/dev/null | grep -q "$IDENTITY"; then
+# Immer dasselbe eigene Zertifikat „DictaFlow“ (selbst erstellt, 20 Jahre):
+# macOS erkennt die App dann an Kennung + Zertifikat statt an der Prüfsumme
+# der Datei, und die Freigaben (Bedienungshilfen, Mikrofon, Audioaufnahme)
+# bleiben über Updates erhalten. Die CI holt es aus den GitHub-Secrets
+# MACOS_ZERT_P12 / MACOS_ZERT_PASSWORT. „-p codesigning“ ohne „-v“: das
+# selbst erstellte Zertifikat gilt als nicht vertrauenswürdig, signiert aber.
+IDENTITY="${DICTAFLOW_SIGNATUR:-DictaFlow}"
+if ! security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
     IDENTITY="-"
-    echo "  Hinweis: ad-hoc signiert — macOS vergisst die Bedienungshilfen-Freigabe bei jedem Build."
+    echo "  Hinweis: ad-hoc signiert — macOS vergisst die Freigaben bei jedem Build."
 fi
 codesign --force --sign "$IDENTITY" "$APP/Contents/Frameworks/PhononCoreML.framework" 2>&1 | sed 's/^/  /'
 codesign --force --sign "$IDENTITY" "$APP/Contents/Frameworks/libPhononBruecke.dylib" 2>&1 | sed 's/^/  /'
