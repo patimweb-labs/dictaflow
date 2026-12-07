@@ -319,7 +319,7 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             }
         });
         // Portal-Fallback: nur wenn evdev nicht lesbar ist, vergibt der Desktop die Taste.
-        if m.plattform == Plattform::Linux && e.ptt_an && !m.ptt_freigabe {
+        if m.plattform == Plattform::Linux && e.ptt_an && !m.ptt_freigabe && e.linux_kurzbefehl {
             zeile(ui, f, true, "Taste", |ui| {
                 let text = match &m.portal {
                     PortalStand::Bereit { taste: Some(t) } => t.clone(),
@@ -333,6 +333,12 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                     .clicked()
                 {
                     a.push(Aktion::PortalNeuFragen);
+                }
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Nicht mehr nutzen", true)
+                    .on_hover_text("Zurück zur Freigabe für Tastatur und Maus")
+                    .clicked()
+                {
+                    a.push(Aktion::LinuxKurzbefehl(false));
                 }
                 ui.add_space(8.0);
                 ui.label(

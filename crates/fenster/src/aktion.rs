@@ -54,6 +54,8 @@ pub enum Aktion {
     /// Linux: den Dialog des Desktops für die Portal-Taste erneut öffnen
     /// (Fallback, wenn evdev nicht lesbar ist).
     PortalNeuFragen,
+    /// Linux: Kurzbefehl des Desktops statt Lesezugriff nutzen (an/aus).
+    LinuxKurzbefehl(bool),
     NeuStarten,
     DateiTranskribieren(std::path::PathBuf),
     DateiWaehlen,

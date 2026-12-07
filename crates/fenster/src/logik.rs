@@ -144,6 +144,8 @@ pub struct App {
     gespraech_lauf: u64,
     gespraech_tx: Option<Sender<(u64, Segment)>>,
     letzte_gespraech_sicherung: Instant,
+    /// Linux: Antwort der Passwortabfrage (pkexec läuft nebenher).
+    freigabe_rx: Option<Receiver<Result<(), String>>>,
 }
 
 impl App {
@@ -215,6 +217,7 @@ impl App {
             gespraech_lauf: 0,
             gespraech_tx: None,
             letzte_gespraech_sicherung: Instant::now(),
+            freigabe_rx: None,
         };
         app.leiste = system::Leiste::neu(app.wecker());
         app.m.leiste = app.leiste.is_some();
@@ -1195,6 +1198,7 @@ impl App {
     // MARK: Push-to-Talk
 
     fn tasten_pruefen(&mut self) {
+        system::kurzbefehl_erlauben(self.m.einstellungen.linux_kurzbefehl);
         let e = &self.m.einstellungen;
         let soll = e.ptt_an;
         let taste = e.ptt_taste;
@@ -1539,14 +1543,33 @@ impl App {
             }
             Aktion::FreigabeAnfragen => {
                 if self.m.plattform == Plattform::Linux {
-                    if system::freigabe_anfragen().is_ok() && !system::freigabe() {
-                        self.m.linux_freigabe = FreigabeStand::Neuanmeldung;
+                    // pkexec wartet auf die Passwortabfrage — nicht im
+                    // Fenster-Thread, sonst steht die Oberfläche so lange.
+                    if self.freigabe_rx.is_none() {
+                        let (tx, rx) = channel();
+                        let wecken = self.wecker();
+                        let gestartet =
+                            std::thread::Builder::new()
+                                .name("freigabe".into())
+                                .spawn(move || {
+                                    let _ = tx.send(system::freigabe_anfragen());
+                                    wecken();
+                                });
+                        if gestartet.is_ok() {
+                            self.freigabe_rx = Some(rx);
+                        }
                     }
                 } else {
                     let _ = system::freigabe_anfragen();
                 }
             }
             Aktion::PortalNeuFragen => system::portal_neu_fragen(),
+            Aktion::LinuxKurzbefehl(an) => {
+                self.m.einstellungen.linux_kurzbefehl = an;
+                self.sichern();
+                self.tasten = None;
+                self.tasten_pruefen();
+            }
             Aktion::NeuStarten => system::neu_starten(),
             Aktion::DateiTranskribieren(p) => self.datei_transkribieren(p),
             Aktion::DateiWaehlen => {
@@ -1819,6 +1842,15 @@ impl App {
                 if let Some(b) = self.ptt.verarbeiten(Ereignis::Waechter { unten, ms }) {
                     self.ptt_befehl(b);
                 }
+            }
+        }
+        // Linux: Antwort der Passwortabfrage für die Gruppe „input“.
+        if let Some(antwort) = self.freigabe_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.freigabe_rx = None;
+            match antwort {
+                Ok(()) if system::freigabe() => {}
+                Ok(()) => self.m.linux_freigabe = FreigabeStand::Neuanmeldung,
+                Err(f) => self.hinweis(&f),
             }
         }
         // Linux: der Portal-Dialog meldet sich sofort (das Portal weckt die

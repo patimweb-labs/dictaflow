@@ -319,6 +319,15 @@ pub fn freigabe() -> bool {
 /// Fragt nach der Freigabe bzw. öffnet die passende Systemeinstellung.
 /// Unter Linux: fügt den Nutzer der Gruppe „input“ hinzu (`pkexec`) und
 /// meldet `Err`, wenn das nicht klappt (z. B. abgebrochen).
+/// Linux: darf die Taste ohne Lesezugriff über das Desktop-Portal laufen?
+/// Sonst ohne Wirkung.
+pub fn kurzbefehl_erlauben(an: bool) {
+    #[cfg(target_os = "linux")]
+    linux::kurzbefehl_erlauben(an);
+    #[cfg(not(target_os = "linux"))]
+    let _ = an;
+}
+
 pub fn freigabe_anfragen() -> Result<(), String> {
     plattform::freigabe_anfragen()
 }

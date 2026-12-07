@@ -326,6 +326,15 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
                     )
                     .wrap(),
                 );
+                if m.plattform == Plattform::Linux && !m.einstellungen.linux_kurzbefehl {
+                    ui.add_space(4.0);
+                    if bausteine::textknopf(ui, f, "Ohne Freigabe: Kurzbefehl des Desktops nutzen", 11.5)
+                        .on_hover_text("Die Taste vergibt dann dein Desktop (KDE, GNOME 48+). Halten funktioniert dort nicht überall zuverlässig.")
+                        .clicked()
+                    {
+                        a.push(Aktion::LinuxKurzbefehl(true));
+                    }
+                }
             }
         });
 }

@@ -409,7 +409,7 @@ fn lauschen(
                     BTN_MITTE => Some(Taste::Maus(2)),
                     BTN_SEITE => Some(Taste::Maus(3)),
                     BTN_EXTRA => Some(Taste::Maus(4)),
-                    c if c < 0x100 => Some(Taste::Tastatur(c)),
+                    c if c < 0x100 => Some(Taste::aus_linux_code(c)),
                     _ => continue, // weitere Maustasten/Geräte interessieren nicht.
                 };
                 let _ = ziel.send(taste);

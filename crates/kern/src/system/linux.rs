@@ -400,7 +400,11 @@ impl Tasten {
             return evdev_tasten::Tasten::starten(taste, ziel, wecken)
                 .map(|evdev| Self { evdev: Some(evdev) });
         }
-        // Portal-Fallback: die Taste vergibt der Desktop im Dialog.
+        // Portal-Fallback: die Taste vergibt der Desktop im Dialog — nur wenn
+        // der Nutzer das ausdrücklich gewählt hat (sonst Freigabe-Karte).
+        if !KURZBEFEHL_ERLAUBT.load(Ordering::SeqCst) {
+            return Some(Self { evdev: None });
+        }
         *PORTAL_ZIEL.lock().ok()? = Some(PortalZiel { ziel, wecken });
         if !PORTAL_LAEUFT.load(Ordering::SeqCst) {
             portal_starten();
@@ -444,6 +448,12 @@ impl Lauscher {
 }
 
 /// „Erneut fragen“: alte Sitzung beenden, neue mit neuem Dialog.
+static KURZBEFEHL_ERLAUBT: AtomicBool = AtomicBool::new(false);
+
+pub fn kurzbefehl_erlauben(an: bool) {
+    KURZBEFEHL_ERLAUBT.store(an, Ordering::SeqCst);
+}
+
 pub fn portal_neu_fragen() {
     portal_starten();
 }

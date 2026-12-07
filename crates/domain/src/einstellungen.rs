@@ -174,24 +174,28 @@ impl Taste {
     /// Über „Aufnehmen …“ bleibt trotzdem jede Taste wählbar.
     pub fn vorschlaege(plattform: &str) -> Vec<Taste> {
         match plattform {
+            // Wo es einen benannten Wert gibt, diesen nehmen: so heißen
+            // gespeicherte Einstellungen, „Taste aufnehmen“ und die Liste
+            // gleich (keine Doppelungen), und die AltGr-Sonderbehandlung unter
+            // Windows (erfundene Strg) greift an `WahlRechts`.
             "windows" => vec![
-                Taste::Tastatur(0xA4), // Linke Alt-Taste
-                Taste::Tastatur(0xA5), // Rechte Alt-Taste (AltGr)
+                Taste::WahlLinks,      // Linke Alt-Taste
+                Taste::WahlRechts,     // Rechte Alt-Taste (AltGr)
                 Taste::Tastatur(0xA2), // Linke Strg-Taste
-                Taste::Tastatur(0xA3), // Rechte Strg-Taste
+                Taste::BefehlRechts,   // Rechte Strg-Taste
                 Taste::Tastatur(0x5B), // Linke Windows-Taste
-                Taste::Tastatur(0x5C), // Rechte Windows-Taste
+                Taste::Fn,             // Rechte Windows-Taste
                 Taste::Maus(2),
                 Taste::Maus(3),
                 Taste::Maus(4),
             ],
             "linux" => vec![
-                Taste::Tastatur(56),  // KEY_LEFTALT
-                Taste::Tastatur(100), // KEY_RIGHTALT (AltGr)
+                Taste::WahlLinks,     // KEY_LEFTALT
+                Taste::WahlRechts,    // KEY_RIGHTALT (AltGr)
                 Taste::Tastatur(29),  // KEY_LEFTCTRL
-                Taste::Tastatur(97),  // KEY_RIGHTCTRL
+                Taste::BefehlRechts,  // KEY_RIGHTCTRL
                 Taste::Tastatur(125), // KEY_LEFTMETA (Super)
-                Taste::Tastatur(126), // KEY_RIGHTMETA (Super)
+                Taste::Fn,            // KEY_RIGHTMETA (Super)
                 Taste::Maus(2),
                 Taste::Maus(3),
                 Taste::Maus(4),
@@ -231,6 +235,18 @@ impl Taste {
             61 => Taste::WahlRechts,
             63 => Taste::Fn,
             54 => Taste::BefehlRechts,
+            _ => Taste::Tastatur(c),
+        }
+    }
+
+    /// Aus einem evdev-Code (Linux, „Taste aufnehmen“); die benannten Tasten
+    /// bekommen ihren eigenen Wert wie bei [`Taste::aus_code`].
+    pub fn aus_linux_code(c: u16) -> Taste {
+        match c {
+            56 => Taste::WahlLinks,
+            100 => Taste::WahlRechts,
+            97 => Taste::BefehlRechts,
+            126 => Taste::Fn,
             _ => Taste::Tastatur(c),
         }
     }
@@ -457,6 +473,10 @@ pub struct Einstellungen {
     /// Eingabegerät für den Gesprächs-Mitschnitt; `None` heißt: das
     /// Diktat-Mikrofon (Vorgabe). `Some(name)` wählt ein eigenes Gerät.
     pub gespraech_mikrofon: Option<String>,
+    /// Linux ohne Lesezugriff auf Tastatur/Maus: die Taste stattdessen als
+    /// Kurzbefehl des Desktops (Portal) vergeben. Nur auf ausdrücklichen Wunsch,
+    /// sonst kämen Freigabe-Karte und Desktop-Dialog gleichzeitig.
+    pub linux_kurzbefehl: bool,
     pub ptt_an: bool,
     pub ptt_taste: Taste,
     pub einfuegen: Einfuegen,
@@ -492,6 +512,7 @@ impl Default for Einstellungen {
             sprache: "de".into(),
             mikrofon: None,
             gespraech_mikrofon: None,
+            linux_kurzbefehl: false,
             ptt_an: false,
             ptt_taste: Taste::WahlRechts,
             einfuegen: Einfuegen::Automatisch,
@@ -554,6 +575,18 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(Einstellungen::aus_json(&e.als_json()), Some(e));
+    }
+
+    #[test]
+    fn vorschlaege_nutzen_benannte_werte_wie_taste_aufnehmen() {
+        // Linux: was „Taste aufnehmen“ liefert, steht so auch in der Liste.
+        for c in [56u16, 100, 29, 97, 125, 126] {
+            let t = Taste::aus_linux_code(c);
+            assert!(Taste::vorschlaege("linux").contains(&t), "{c}");
+        }
+        // Windows: AltGr ist `WahlRechts` (dort hängt die AltGr-Behandlung).
+        assert!(Taste::vorschlaege("windows").contains(&Taste::WahlRechts));
+        assert!(!Taste::vorschlaege("windows").contains(&Taste::Tastatur(0xA5)));
     }
 
     #[test]
