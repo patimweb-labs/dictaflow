@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
 use dictaflow_domain::ptt::Ereignis;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -33,6 +34,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     LLKHF_UP, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MBUTTONDOWN, WM_MBUTTONUP,
     WM_QUIT, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOOLWINDOW,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{HHOOK, HOOKPROC};
 
 use super::Zustellung;
 use crate::protokoll;
@@ -706,12 +708,8 @@ impl Tasten {
         });
         *TASTEN_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
-            // SAFETY: Low-Level-Hooks hängen nicht an einem Modul; 0 ist gültig.
-            let tastatur = unsafe {
-                SetWindowsHookExW(WH_KEYBOARD_LL, Some(tastatur_proc), std::ptr::null_mut(), 0)
-            };
-            let maus =
-                unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(maus_proc), std::ptr::null_mut(), 0) };
+            let tastatur = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
+            let maus = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
             let mut msg = leere_msg();
             loop {
                 // SAFETY: `GetMessageW` holt das nächste Ereignis; 0 = WM_QUIT.
@@ -848,23 +846,12 @@ impl Lauscher {
         });
         *LAUSCHER_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
-            // SAFETY: Low-Level-Hooks hängen nicht an einem Modul; 0 ist gültig.
-            let tastatur = unsafe {
-                SetWindowsHookExW(
-                    WH_KEYBOARD_LL,
-                    Some(lauscher_tastatur_proc),
-                    std::ptr::null_mut(),
-                    0,
-                )
-            };
-            let maus = unsafe {
-                SetWindowsHookExW(
-                    WH_MOUSE_LL,
-                    Some(lauscher_maus_proc),
-                    std::ptr::null_mut(),
-                    0,
-                )
-            };
+            let tastatur = haken(
+                WH_KEYBOARD_LL,
+                Some(lauscher_tastatur_proc),
+                "Lauscher-Tastatur",
+            );
+            let maus = haken(WH_MOUSE_LL, Some(lauscher_maus_proc), "Lauscher-Maus");
             let mut msg = leere_msg();
             loop {
                 let fertig = ctx.fertig.load(Ordering::SeqCst);
@@ -896,6 +883,22 @@ impl Lauscher {
         });
         Some(Self { _faden: faden })
     }
+}
+
+/// Legt einen Low-Level-Haken an. Mit dem Modulgriff der eigenen EXE statt
+/// `null` (manche Windows-Fassungen lehnen `null` bei globalen Haken ab) und
+/// mit Protokoll, falls Windows ablehnt — vorher blieb ein Fehlschlag stumm.
+fn haken(art: i32, proc_: HOOKPROC, was: &str) -> HHOOK {
+    // SAFETY: `null` liefert den Griff der laufenden EXE.
+    let modul = unsafe { GetModuleHandleW(std::ptr::null()) };
+    // SAFETY: `proc_` ist eine `extern "system"`-Funktion dieses Moduls.
+    let h = unsafe { SetWindowsHookExW(art, proc_, modul, 0) };
+    if h.is_null() {
+        // SAFETY: liest nur den letzten Fehler dieses Fadens.
+        let fehler = unsafe { GetLastError() };
+        protokoll!("ptt: Haken {was} abgelehnt (Fehler {fehler})");
+    }
+    h
 }
 
 // MARK: Systemisches
