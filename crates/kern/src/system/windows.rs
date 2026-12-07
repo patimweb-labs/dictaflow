@@ -12,8 +12,9 @@ use std::time::{Duration, Instant};
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
 use dictaflow_domain::ptt::Ereignis;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
     PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -33,6 +34,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     LLKHF_UP, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MBUTTONDOWN, WM_MBUTTONUP,
     WM_QUIT, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOOLWINDOW,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{HHOOK, HOOKPROC};
 
 use super::Zustellung;
 use crate::protokoll;
@@ -452,11 +454,6 @@ fn modifikatoren_unten() -> u32 {
     m
 }
 
-/// Andere Modifikatoren als `vk` sind gerade unten.
-fn andere_modifikatoren(vk: i32) -> bool {
-    (modifikatoren_unten() & !vk_bit(vk)) != 0
-}
-
 fn taste_unten(t: Taste) -> bool {
     match t {
         Taste::Maus(b) => maus_vk(b).is_some_and(ist_unten),
@@ -546,7 +543,9 @@ impl Drop for Faden {
 }
 
 /// Verarbeitet ein Tastaturereignis aus dem Hook; `true` heißt: verschlucken.
-fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32) -> bool {
+/// `ohne_strg`: die gerade unten liegende linke Strg gehört zu AltGr und
+/// zählt nicht als anderer Modifikator.
+fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32, ohne_strg: bool) -> bool {
     let ms = ctx.start.elapsed().as_millis() as u64;
     let gehalten = ctx.unten.load(Ordering::SeqCst);
     match ctx.taste {
@@ -581,7 +580,11 @@ fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32) -> bool {
             }
             // Die eigene Taste: verschlucken, damit Alt/Strg/Win nichts auslösen.
             if ist_modifikator_vk(vk) {
-                let andere = unten && andere_modifikatoren(vk);
+                let mut andere_mod = modifikatoren_unten() & !vk_bit(vk);
+                if ohne_strg {
+                    andere_mod &= !MOD_CTRL;
+                }
+                let andere = unten && andere_mod != 0;
                 ctx.unten.store(unten, Ordering::SeqCst);
                 sende(ctx, Ereignis::Taste { unten, andere, ms });
             } else if unten {
@@ -612,6 +615,41 @@ fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32) -> bool {
     }
 }
 
+/// Auf Tastaturen mit AltGr (etwa Deutsch) schickt Windows mit der rechten
+/// Alt-Taste eine erfundene linke Strg-Taste mit diesem Scancode mit — beim
+/// Drücken, Loslassen und bei jeder Wiederholung.
+const ALTGR_STRG_SCAN: u32 = 0x21D;
+
+fn ist_altgr_strg(info: &KBDLLHOOKSTRUCT) -> bool {
+    info.vkCode == VK_LCONTROL as u32 && info.scanCode == ALTGR_STRG_SCAN
+}
+
+/// Nicht jede Windows-Fassung/Treiber liefert den Scancode 0x21D verlässlich
+/// (per `SendInput` etwa nie). Das sichere Zeichen: die erfundene Strg kommt
+/// im selben Augenblick wie die rechte Alt. So weit (ms) dürfen sie auseinander
+/// liegen; ein Mensch drückt Strg und AltGr nie so knapp nacheinander.
+const ALTGR_FENSTER_MS: u32 = 20;
+
+/// Linke Strg ist gerade unten, seit dieser Ereigniszeit (`KBDLLHOOKSTRUCT::time`).
+static STRG_UNTEN: AtomicBool = AtomicBool::new(false);
+static STRG_ZEIT: AtomicU32 = AtomicU32::new(0);
+
+/// Merkt sich linke Strg (runter/hoch) für [`strg_gehoert_zu_altgr`].
+fn strg_merken(info: &KBDLLHOOKSTRUCT, unten: bool) {
+    if info.vkCode == VK_LCONTROL as u32 {
+        if unten && !STRG_UNTEN.load(Ordering::SeqCst) {
+            STRG_ZEIT.store(info.time, Ordering::SeqCst);
+        }
+        STRG_UNTEN.store(unten, Ordering::SeqCst);
+    }
+}
+
+/// Die gerade unten liegende linke Strg kam mit dieser rechten Alt (AltGr).
+fn strg_gehoert_zu_altgr(zeit: u32) -> bool {
+    STRG_UNTEN.load(Ordering::SeqCst)
+        && zeit.wrapping_sub(STRG_ZEIT.load(Ordering::SeqCst)) <= ALTGR_FENSTER_MS
+}
+
 unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code as u32 == HC_ACTION {
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
@@ -622,8 +660,26 @@ unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARA
             let Ok(guard) = TASTEN_KONTEXT.lock() else {
                 return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
             };
+            strg_merken(info, unten);
             match guard.as_ref() {
-                Some(ctx) => behandle_tastatur(ctx, unten, vk),
+                // Die erfundene Strg von AltGr ist keine Taste des Nutzers:
+                // nicht als „anderer Modifikator“ werten (sonst sieht jede
+                // AltGr-Aufnahme wie ein Kürzel aus und startet nie, und jede
+                // Wiederholung bräche sie ab). Ist AltGr die eigene Taste,
+                // wird sie mit verschluckt, wie die Alt-Taste selbst. Bei
+                // gehaltener AltGr gilt jede linke Strg als die erfundene.
+                Some(ctx)
+                    if ist_altgr_strg(info)
+                        || (vk == VK_LCONTROL as i32
+                            && ctx.taste == Taste::WahlRechts
+                            && ctx.unten.load(Ordering::SeqCst)) =>
+                {
+                    ctx.taste == Taste::WahlRechts
+                }
+                Some(ctx) => {
+                    let ohne_strg = vk == VK_RMENU as i32 && strg_gehoert_zu_altgr(info.time);
+                    behandle_tastatur(ctx, unten, vk, ohne_strg)
+                }
                 None => false,
             }
         };
@@ -706,12 +762,8 @@ impl Tasten {
         });
         *TASTEN_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
-            // SAFETY: Low-Level-Hooks hängen nicht an einem Modul; 0 ist gültig.
-            let tastatur = unsafe {
-                SetWindowsHookExW(WH_KEYBOARD_LL, Some(tastatur_proc), std::ptr::null_mut(), 0)
-            };
-            let maus =
-                unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(maus_proc), std::ptr::null_mut(), 0) };
+            let tastatur = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
+            let maus = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
             let mut msg = leere_msg();
             loop {
                 // SAFETY: `GetMessageW` holt das nächste Ereignis; 0 = WM_QUIT.
@@ -781,19 +833,35 @@ unsafe extern "system" fn lauscher_tastatur_proc(
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let oben = (info.flags & LLKHF_UP) != 0;
-        if !oben {
+        let vk = info.vkCode as i32;
+        // Mit Blick auf den echten Zustand: ein verpasstes Loslassen (etwa
+        // vor dem Start des Lauschers) darf nichts verfälschen.
+        let strg_wartet = STRG_UNTEN.load(Ordering::SeqCst) && ist_unten(VK_LCONTROL as i32);
+        strg_merken(info, !oben);
+        // Linke Strg wird erst gemeldet, wenn klar ist, dass sie nicht die
+        // erfundene Strg von AltGr war (sonst würde „Linke Strg“ statt
+        // „Rechte Alt“ aufgenommen): beim Loslassen oder bei der nächsten Taste.
+        let gefunden = if ist_altgr_strg(info) {
+            None
+        } else if vk == VK_LCONTROL as i32 {
+            (oben && strg_wartet).then_some(Some(taste_aus_vk(vk)))
+        } else if oben {
+            None
+        } else if vk == VK_RMENU as i32 && strg_wartet && strg_gehoert_zu_altgr(info.time) {
+            Some(Some(Taste::WahlRechts))
+        } else if strg_wartet {
+            Some(Some(taste_aus_vk(VK_LCONTROL as i32)))
+        } else if vk == VK_ESCAPE as i32 {
+            Some(None)
+        } else {
+            Some(Some(taste_aus_vk(vk)))
+        };
+        if let Some(gefunden) = gefunden {
             let Ok(guard) = LAUSCHER_KONTEXT.lock() else {
                 return unsafe { CallNextHookEx(std::ptr::null_mut(), code, _wparam, lparam) };
             };
             if let Some(ctx) = guard.as_ref() {
-                let vk = info.vkCode as i32;
-                let gefunden = if vk == VK_ESCAPE as i32 {
-                    None
-                } else {
-                    Some(taste_aus_vk(vk))
-                };
-                ctx.fertig.store(true, Ordering::SeqCst);
-                if ctx.ziel.send(gefunden).is_ok() {
+                if !ctx.fertig.swap(true, Ordering::SeqCst) && ctx.ziel.send(gefunden).is_ok() {
                     (ctx.wecken)();
                 }
             }
@@ -848,23 +916,12 @@ impl Lauscher {
         });
         *LAUSCHER_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
-            // SAFETY: Low-Level-Hooks hängen nicht an einem Modul; 0 ist gültig.
-            let tastatur = unsafe {
-                SetWindowsHookExW(
-                    WH_KEYBOARD_LL,
-                    Some(lauscher_tastatur_proc),
-                    std::ptr::null_mut(),
-                    0,
-                )
-            };
-            let maus = unsafe {
-                SetWindowsHookExW(
-                    WH_MOUSE_LL,
-                    Some(lauscher_maus_proc),
-                    std::ptr::null_mut(),
-                    0,
-                )
-            };
+            let tastatur = haken(
+                WH_KEYBOARD_LL,
+                Some(lauscher_tastatur_proc),
+                "Lauscher-Tastatur",
+            );
+            let maus = haken(WH_MOUSE_LL, Some(lauscher_maus_proc), "Lauscher-Maus");
             let mut msg = leere_msg();
             loop {
                 let fertig = ctx.fertig.load(Ordering::SeqCst);
@@ -896,6 +953,22 @@ impl Lauscher {
         });
         Some(Self { _faden: faden })
     }
+}
+
+/// Legt einen Low-Level-Haken an. Mit dem Modulgriff der eigenen EXE statt
+/// `null` (manche Windows-Fassungen lehnen `null` bei globalen Haken ab) und
+/// mit Protokoll, falls Windows ablehnt — vorher blieb ein Fehlschlag stumm.
+fn haken(art: i32, proc_: HOOKPROC, was: &str) -> HHOOK {
+    // SAFETY: `null` liefert den Griff der laufenden EXE.
+    let modul = unsafe { GetModuleHandleW(std::ptr::null()) };
+    // SAFETY: `proc_` ist eine `extern "system"`-Funktion dieses Moduls.
+    let h = unsafe { SetWindowsHookExW(art, proc_, modul, 0) };
+    if h.is_null() {
+        // SAFETY: liest nur den letzten Fehler dieses Fadens.
+        let fehler = unsafe { GetLastError() };
+        protokoll!("ptt: Haken {was} abgelehnt (Fehler {fehler})");
+    }
+    h
 }
 
 // MARK: Systemisches
