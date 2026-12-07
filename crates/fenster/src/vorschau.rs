@@ -2,10 +2,14 @@
 //! Szenen wie `dictaflow-snapshot` der Swift-Fassung.
 
 use dictaflow_domain::einstellungen::Einstellungen;
+use dictaflow_domain::gespraech::{self, Abschnitt, Gespraech, ANDERE, ICH};
 use dictaflow_domain::katalog::{self, Motor};
 use dictaflow_domain::verlauf::{Eintrag, Verlauf, APPLE_EPOCHE};
 
-use crate::modell::{Modell, MotorStatus, Offen, Plattform, Statistik, BALKEN};
+use crate::modell::{
+    Bereich, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen, OffenerAbschnitt,
+    Plattform, Statistik, BALKEN,
+};
 
 pub const BRIEF: &str = "Liebe Frau Albrecht,\n\nvielen Dank für Ihre schnelle Rückmeldung. Wie besprochen schicke ich Ihnen die überarbeitete Fassung bis Freitag. Die offenen Punkte zur Gliederung klären wir am besten in einem kurzen Telefonat Anfang nächster Woche.\n\nHerzliche Grüße";
 
@@ -113,6 +117,13 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     let mut einst = fertig.clone();
     einst.hinweis = None;
     einst.offen = Offen::Einstellungen(crate::modell::Reiter::PushToTalk);
+    if plattform == Plattform::Linux {
+        // Linux: die Taste vergibt der Desktop; die Zeile zeigt, welche.
+        einst.einstellungen.ptt_an = true;
+        einst.portal = dictaflow_domain::ptt::PortalStand::Bereit {
+            taste: Some("Meta+Leertaste".into()),
+        };
+    }
     let mut einst_m = einst.clone();
     einst_m.offen = Offen::Einstellungen(crate::modell::Reiter::Modelle);
 
@@ -130,6 +141,36 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
 
     let mut leer = bereit.clone();
     leer.verlauf = Verlauf::default();
+
+    // Gespräche: Liste, laufend (hell/dunkel), angesehen.
+    let mut gespraeche_liste = basis.clone();
+    gespraeche_liste.bereich = Bereich::Gespraeche;
+    gespraeche_liste.gespraeche = vec![gespraech_bsp(), {
+        let mut g = gespraech_bsp();
+        g.id = "G2".into();
+        g.titel = "Kundentermin Hoffmann".into();
+        g.beginn -= 86_400;
+        g.dauer = 87_000;
+        g
+    }];
+    gespraeche_liste.gespraech = GespraechZustand::Start;
+
+    let mut lauf = basis.clone();
+    lauf.bereich = Bereich::Gespraeche;
+    lauf.gespraech = GespraechZustand::Laeuft(GespraechLauf {
+        gespraech: gespraech_bsp(),
+        systemton: true,
+        systemton_hinweis: None,
+        offen: vec![OffenerAbschnitt {
+            sprecher_id: ANDERE.into(),
+            start_ms: 16_500,
+            ende_ms: 18_000,
+        }],
+    });
+
+    let mut angesehen = basis.clone();
+    angesehen.bereich = Bereich::Gespraeche;
+    angesehen.gespraech = GespraechZustand::Angesehen(gespraech_bsp());
 
     vec![
         ("01-bereit", bereit, false),
@@ -151,5 +192,57 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         ("18-leer", leer, false),
         ("19-ptt-dunkel", ptt.clone(), true),
         ("20-ptt", ptt, false),
+        ("21-gespraeche", gespraeche_liste, false),
+        ("22-gespraech-laeuft", lauf.clone(), false),
+        ("23-gespraech-laeuft-dunkel", lauf, true),
+        ("24-gespraech-angesehen", angesehen, false),
     ]
+}
+
+/// Ein Beispiel-Gespräch für die Vorschaubilder.
+fn gespraech_bsp() -> Gespraech {
+    Gespraech {
+        id: "G1".into(),
+        titel: "Jour fixe Vertrieb".into(),
+        beginn: 1_700_000_000,
+        dauer: 240_000,
+        quelle: "Alles".into(),
+        abschnitte: vec![
+            Abschnitt {
+                start_ms: 1_200,
+                ende_ms: 5_400,
+                sprecher_id: ANDERE.into(),
+                text: "Gut, dann fangen wir mit dem Release an. Steht der Donnerstag noch?".into(),
+            },
+            Abschnitt {
+                start_ms: 6_000,
+                ende_ms: 9_800,
+                sprecher_id: ICH.into(),
+                text: "Ja, Donnerstag passt.".into(),
+            },
+            // Lücke 0,3 s < 1,5 s: gehört zur selben Blase.
+            Abschnitt {
+                start_ms: 10_100,
+                ende_ms: 13_500,
+                sprecher_id: ICH.into(),
+                text: "QA braucht aber noch einen halben Tag für die Filial-Tests.".into(),
+            },
+            // Lücke 6,5 s ≥ 1,5 s: neue Blase desselben Sprechers.
+            Abschnitt {
+                start_ms: 20_000,
+                ende_ms: 23_000,
+                sprecher_id: ICH.into(),
+                text: "Und die Doku kommt am Freitag.".into(),
+            },
+            Abschnitt {
+                start_ms: 24_000,
+                ende_ms: 28_000,
+                sprecher_id: ANDERE.into(),
+                text: "Das bekommen wir hin. Ich plane die Tests für Mittwochnachmittag ein."
+                    .into(),
+            },
+        ],
+        sprecher: gespraech::standard_sprecher(),
+        ..Default::default()
+    }
 }

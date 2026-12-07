@@ -7,6 +7,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use dictaflow_domain::gespraech::{self, Abschnitt, Gespraech};
 use dictaflow_domain::katalog::{self, Modell as KModell};
 use dictaflow_domain::pausen;
 use dictaflow_domain::ptt::{Abbruch as PttAbbruch, Befehl, Ereignis, Ptt};
@@ -15,13 +16,17 @@ use dictaflow_domain::verlauf::{Eintrag, APPLE_EPOCHE};
 use dictaflow_erkennung::{Erkenner, MOTOR};
 use dictaflow_kern::aufnahme::{Aufnahme, Unterbrechung, TARGET_RATE};
 use dictaflow_kern::laden::{self, Abbruch};
+use dictaflow_kern::mitschnitt::{Mitschnitt, Segment};
 use dictaflow_kern::system::{self, Tasten, Zustellung};
-use dictaflow_kern::{aufraeumen, pfade, protokoll, speicher};
+use dictaflow_kern::{aufraeumen, gespraeche, pfade, protokoll, speicher};
 use dictaflow_oberflaeche::egui;
 use dictaflow_oberflaeche::thema::{self, Thema};
 
 use crate::aktion::{Aktion, FensterBefehl};
-use crate::modell::{Modell, MotorStatus, Offen, Plattform, Problem, ProblemAktion, Statistik};
+use crate::modell::{
+    Bereich, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen, OffenerAbschnitt,
+    Plattform, Problem, ProblemAktion, Statistik,
+};
 
 /// Unter so vielen Proben (0,3 s) ist eine Aufnahme ein Versehen.
 const MINDESTPROBEN: usize = 4_800;
@@ -66,6 +71,13 @@ pub enum Nachricht {
     },
     Zugestellt(Zustellung),
     Datei(Result<(String, f64, f64), String>),
+    GespraechAbschnitt {
+        lauf: u64,
+        sprecher_id: String,
+        start_ms: u64,
+        ende_ms: u64,
+        ergebnis: Result<String, String>,
+    },
 }
 
 #[derive(Default)]
@@ -128,6 +140,10 @@ pub struct App {
     leiste: Option<system::Leiste>,
     beenden_angefordert: bool,
     leiste_aufnahme: bool,
+    mitschnitt: Option<Mitschnitt>,
+    gespraech_lauf: u64,
+    gespraech_tx: Option<Sender<(u64, Segment)>>,
+    letzte_gespraech_sicherung: Instant,
 }
 
 impl App {
@@ -147,6 +163,7 @@ impl App {
         let c = ctx.clone();
         dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint()));
         m.ptt_freigabe = system::freigabe();
+        m.portal = system::portal_stand();
         let mut app = Self {
             m,
             tx,
@@ -183,6 +200,10 @@ impl App {
             leiste: None,
             beenden_angefordert: false,
             leiste_aufnahme: false,
+            mitschnitt: None,
+            gespraech_lauf: 0,
+            gespraech_tx: None,
+            letzte_gespraech_sicherung: Instant::now(),
         };
         app.leiste = system::Leiste::neu(app.wecker());
         app.m.leiste = app.leiste.is_some();
@@ -190,6 +211,7 @@ impl App {
         app.geraete_lesen();
         app.installiert_lesen();
         app.alte_modelle_lesen();
+        app.gespraeche_lesen();
         app.motor_starten();
         app.tasten_pruefen();
         protokoll!("start: {} {:?}", env!("CARGO_PKG_VERSION"), MOTOR);
@@ -390,7 +412,10 @@ impl App {
             }
             return;
         }
-        match Aufnahme::starten(self.m.einstellungen.mikrofon.as_deref()) {
+        match Aufnahme::starten(
+            self.m.einstellungen.mikrofon.as_deref(),
+            self.m.einstellungen.echo_filtern,
+        ) {
             Ok(a) => {
                 self.take += 1;
                 self.aufnahme = Some(a);
@@ -839,6 +864,45 @@ impl App {
                     Err(f) => self.problem(f, None),
                 }
             }
+            Nachricht::GespraechAbschnitt {
+                lauf,
+                sprecher_id,
+                start_ms,
+                ende_ms,
+                ergebnis,
+            } => {
+                if lauf != self.gespraech_lauf {
+                    return; // veraltet
+                }
+                let mut sichern = false;
+                match &mut self.m.gespraech {
+                    GespraechZustand::Laeuft(l) => {
+                        l.offen
+                            .retain(|o| !(o.sprecher_id == sprecher_id && o.start_ms == start_ms));
+                        match ergebnis {
+                            Ok(text) => abschnitt_hinzufuegen(
+                                &mut l.gespraech,
+                                sprecher_id,
+                                start_ms,
+                                ende_ms,
+                                &text,
+                            ),
+                            Err(f) => protokoll!("gespraech: Abschnitt fehlgeschlagen: {f}"),
+                        }
+                    }
+                    GespraechZustand::Angesehen(g) => match ergebnis {
+                        Ok(text) => {
+                            abschnitt_hinzufuegen(g, sprecher_id, start_ms, ende_ms, &text);
+                            sichern = true;
+                        }
+                        Err(f) => protokoll!("gespraech: Abschnitt fehlgeschlagen: {f}"),
+                    },
+                    GespraechZustand::Start => {}
+                }
+                if sichern {
+                    self.gespraech_sichern();
+                }
+            }
         }
     }
 
@@ -898,6 +962,223 @@ impl App {
                 wecken();
             })
             .ok();
+    }
+
+    // MARK: Gespräche
+
+    fn gespraeche_lesen(&mut self) {
+        self.m.gespraeche = gespraeche::auflisten();
+    }
+
+    /// Startet den einen Erkennungs-Arbeitsthread für Gespräche (eine
+    /// Warteschlange, ein Thread); der Erkenner ist derselbe wie beim Diktat.
+    fn gespraech_arbeiter_starten(&mut self) {
+        if self.gespraech_tx.is_some() {
+            return;
+        }
+        let Some(e) = self.erkenner.clone() else {
+            return;
+        };
+        let (tx, rx) = channel::<(u64, Segment)>();
+        self.gespraech_tx = Some(tx);
+        let antwort = self.tx.clone();
+        let wecken = self.wecker();
+        std::thread::Builder::new()
+            .name("gespraech-erkennen".into())
+            .spawn(move || {
+                while let Ok((lauf, segment)) = rx.recv() {
+                    let t = std::time::Instant::now();
+                    let ergebnis = e.erkennen(&segment.proben).map_err(|f| f.to_string());
+                    let ms = t.elapsed().as_millis();
+                    // Nur Zahlen ins Protokoll — nie erkannter Text.
+                    let laenge_s = segment.ende_ms.saturating_sub(segment.start_ms) as f64 / 1000.0;
+                    protokoll!(
+                        "gespraech: {} {laenge_s:.1} s in {ms} ms",
+                        segment.spur.sprecher_id()
+                    );
+                    let _ = antwort.send(Nachricht::GespraechAbschnitt {
+                        lauf,
+                        sprecher_id: segment.spur.sprecher_id().to_string(),
+                        start_ms: segment.start_ms,
+                        ende_ms: segment.ende_ms,
+                        ergebnis,
+                    });
+                    wecken();
+                }
+            })
+            .ok();
+    }
+
+    fn gespraech_starten(&mut self, mikrofon_ich: bool) {
+        if !self.m.bereit() {
+            self.hinweis("Das Modell ist noch nicht bereit.");
+            return;
+        }
+        if self.mitschnitt.is_some() {
+            return;
+        }
+        // Ohne Mikrofon und ohne Systemton gibt es nichts mitzuschreiben.
+        if !mikrofon_ich && system::systemton_hinweis().is_some() {
+            self.hinweis("Auf dem Mac läuft der Mitschnitt nur mit dem Mikrofon.");
+            return;
+        }
+        let mikro = self.m.gespraech_mikrofon().map(str::to_string);
+        match Mitschnitt::starten(mikro.as_deref(), mikrofon_ich, true) {
+            Ok(mi) => {
+                self.gespraech_lauf += 1;
+                self.gespraech_arbeiter_starten();
+                let jetzt = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let g = Gespraech {
+                    id: speicher::neue_id(),
+                    titel: "Gespräch".into(),
+                    beginn: jetzt,
+                    dauer: 0,
+                    quelle: "Alles".into(),
+                    abschnitte: Vec::new(),
+                    sprecher: gespraech::standard_sprecher(),
+                    ..Default::default()
+                };
+                self.m.gespraech = GespraechZustand::Laeuft(GespraechLauf {
+                    gespraech: g,
+                    systemton: mi.systemton_laeuft(),
+                    systemton_hinweis: mi.system_hinweis().map(str::to_string),
+                    offen: Vec::new(),
+                });
+                self.mitschnitt = Some(mi);
+                self.letzte_gespraech_sicherung = Instant::now();
+                self.m.offen = Offen::Nichts;
+            }
+            Err(f) => {
+                self.problem(f.to_string(), Some(ProblemAktion::MikrofonEinstellungen));
+            }
+        }
+    }
+
+    fn gespraech_beenden(&mut self) {
+        let Some(mi) = self.mitschnitt.take() else {
+            return;
+        };
+        let dauer = mi.dauer_ms();
+        let segmente = mi.beenden();
+        let lauf = self.gespraech_lauf;
+        // Die letzten offenen Reste noch erkennen lassen (laufend nummeriert).
+        for s in segmente {
+            if let Some(tx) = &self.gespraech_tx {
+                let _ = tx.send((lauf, s));
+            }
+        }
+        let zustand = std::mem::replace(&mut self.m.gespraech, GespraechZustand::Start);
+        if let GespraechZustand::Laeuft(l) = zustand {
+            let mut g = l.gespraech;
+            g.dauer = dauer;
+            self.gespraech_sichern_einzel(&g);
+            self.m.gespraech = GespraechZustand::Angesehen(g);
+            self.m.gespraech_titel_bearbeiten = false;
+            self.gespraeche_lesen();
+        }
+    }
+
+    /// Jedes Bild: holt neue Proben, schneidet Abschnitte und gibt sie in die
+    /// Erkennungs-Warteschlange; behandelt Mikrofon-Fehler wie beim Diktat.
+    fn gespraech_takt(&mut self) {
+        let fehler = self.mitschnitt.as_ref().and_then(|m| m.mikro_fehler());
+        if let Some(f) = fehler {
+            self.gespraech_beenden();
+            self.problem(f, Some(ProblemAktion::MikrofonEinstellungen));
+            return;
+        }
+        if let Some(ersatz) = self.mitschnitt.as_ref().and_then(|m| m.mikro_ersatz()) {
+            let gewaehlt = self.m.einstellungen.mikrofon.clone().unwrap_or_default();
+            self.hinweis(&format!(
+                "{gewaehlt} ist gerade nicht da, aufgenommen wird mit {ersatz}"
+            ));
+        }
+        let Some(mi) = self.mitschnitt.as_mut() else {
+            return;
+        };
+        let systemton = mi.systemton_laeuft();
+        let system_hinweis = mi.system_hinweis().map(str::to_string);
+        let segmente = mi.takt();
+        let dauer = mi.dauer_ms();
+        let lauf = self.gespraech_lauf;
+        for s in segmente {
+            let sprecher_id = s.spur.sprecher_id().to_string();
+            let start_ms = s.start_ms;
+            let ende_ms = s.ende_ms;
+            if let Some(tx) = &self.gespraech_tx {
+                let _ = tx.send((lauf, s));
+            }
+            if let GespraechZustand::Laeuft(l) = &mut self.m.gespraech {
+                l.offen.push(OffenerAbschnitt {
+                    sprecher_id,
+                    start_ms,
+                    ende_ms,
+                });
+            }
+        }
+        if let GespraechZustand::Laeuft(l) = &mut self.m.gespraech {
+            l.systemton = systemton;
+            if system_hinweis.is_some() && l.systemton_hinweis.is_none() {
+                l.systemton_hinweis = system_hinweis;
+            }
+            l.gespraech.dauer = dauer;
+        }
+        if self.letzte_gespraech_sicherung.elapsed() >= Duration::from_secs(10) {
+            self.letzte_gespraech_sicherung = Instant::now();
+            self.gespraech_sichern();
+        }
+    }
+
+    fn gespraech_sichern(&mut self) {
+        let g = match &self.m.gespraech {
+            GespraechZustand::Laeuft(l) => l.gespraech.clone(),
+            GespraechZustand::Angesehen(g) => g.clone(),
+            GespraechZustand::Start => return,
+        };
+        self.gespraech_sichern_einzel(&g);
+    }
+
+    fn gespraech_sichern_einzel(&self, g: &Gespraech) {
+        if let Err(f) = gespraeche::speichern(g) {
+            protokoll!("gespraech: nicht gesichert: {f}");
+        }
+    }
+
+    /// Das gerade gezeigte Gespräch (laufend oder angesehen).
+    fn gespraech_aktuell(&self) -> Option<&Gespraech> {
+        match &self.m.gespraech {
+            GespraechZustand::Laeuft(l) => Some(&l.gespraech),
+            GespraechZustand::Angesehen(g) => Some(g),
+            GespraechZustand::Start => None,
+        }
+    }
+
+    fn gespraech_als_text(&self) -> Option<String> {
+        let g = self.gespraech_aktuell()?;
+        let mut aus = format!("{}\n\n", g.titel);
+        for a in &g.abschnitte {
+            let name = g.sprecher_name(&a.sprecher_id);
+            aus.push_str(&format!("{} ({}): {}\n", name, mm_ss(a.start_ms), a.text));
+        }
+        Some(aus)
+    }
+
+    fn gespraech_als_markdown(&self) -> Option<(String, String)> {
+        let g = self.gespraech_aktuell()?;
+        let mut aus = format!("# {}\n\n", g.titel);
+        for a in &g.abschnitte {
+            let name = g.sprecher_name(&a.sprecher_id);
+            aus.push_str(&format!(
+                "**{}** · {}: {}\n\n",
+                name,
+                mm_ss(a.start_ms),
+                a.text
+            ));
+        }
+        Some((aus, format!("{}.md", g.titel)))
     }
 
     // MARK: Push-to-Talk
@@ -970,8 +1251,21 @@ impl App {
             }
             speicher::verlauf_sichern(&self.m.verlauf);
         }
-        if wavs > 0 || verlauf > 0 {
-            protokoll!("aufräumen: {wavs} Aufnahmen, {verlauf} Verlaufseinträge entfernt");
+        let gespraeche_weg =
+            gespraeche::aufbewahrung_anwenden(self.m.einstellungen.gespraeche_behalten_tage);
+        if gespraeche_weg > 0 {
+            self.gespraeche_lesen();
+            // Ein gerade angesehenes Gespräch, das aufgeräumt wurde, nicht weiter zeigen.
+            if let GespraechZustand::Angesehen(g) = &self.m.gespraech {
+                if !self.m.gespraeche.iter().any(|x| x.id == g.id) {
+                    self.m.gespraech = GespraechZustand::Start;
+                }
+            }
+        }
+        if wavs > 0 || verlauf > 0 || gespraeche_weg > 0 {
+            protokoll!(
+                "aufräumen: {wavs} Aufnahmen, {verlauf} Verlaufseinträge, {gespraeche_weg} Gespräche entfernt"
+            );
         }
     }
 
@@ -1171,6 +1465,10 @@ impl App {
                 self.m.einstellungen.ton = an;
                 self.sichern();
             }
+            Aktion::EchoFiltern(an) => {
+                self.m.einstellungen.echo_filtern = an;
+                self.sichern();
+            }
             Aktion::BeimAnmelden(an) => match system::beim_anmelden_setzen(an) {
                 Ok(()) => self.m.beim_anmelden = system::beim_anmelden(),
                 Err(f) => self.problem(format!("Anmeldeobjekt ließ sich nicht ändern: {f}"), None),
@@ -1253,6 +1551,78 @@ impl App {
                     wecken();
                 });
                 self.hinweis("In 3 Sekunden — jetzt in die Ziel-App klicken");
+            }
+            Aktion::BereichWaehlen(b) => {
+                if b != self.m.bereich {
+                    self.m.bereich = b;
+                    if b == Bereich::Gespraeche {
+                        self.gespraeche_lesen();
+                    }
+                }
+            }
+            Aktion::GespraechNeu => {
+                if self.mitschnitt.is_none() {
+                    self.m.gespraech = GespraechZustand::Start;
+                    self.m.gespraech_titel_bearbeiten = false;
+                }
+            }
+            Aktion::GespraechStarten => self.gespraech_starten(self.m.gespraech_mikrofon_ich),
+            Aktion::GespraechMikrofonIch(an) => self.m.gespraech_mikrofon_ich = an,
+            Aktion::GespraechMikrofon(name) => {
+                self.m.einstellungen.gespraech_mikrofon = name;
+                self.sichern();
+            }
+            Aktion::GespraechBeenden => self.gespraech_beenden(),
+            Aktion::GespraechOeffnen(id) => {
+                if self.mitschnitt.is_some() {
+                    return;
+                }
+                if let Some(g) = gespraeche::laden(&id) {
+                    self.m.gespraech = GespraechZustand::Angesehen(g);
+                    self.m.gespraech_titel_bearbeiten = false;
+                }
+            }
+            Aktion::GespraechTitel(t) => {
+                if let GespraechZustand::Angesehen(g) = &mut self.m.gespraech {
+                    g.titel = t;
+                }
+                self.gespraech_sichern();
+            }
+            Aktion::GespraechTitelBearbeiten(b) => self.m.gespraech_titel_bearbeiten = b,
+            Aktion::GespraechKopieren => {
+                if let Some(text) = self.gespraech_als_text() {
+                    if system::kopieren(&text) {
+                        self.hinweis("In die Zwischenablage kopiert");
+                    }
+                }
+            }
+            Aktion::GespraechAlsMarkdown => {
+                if let Some((text, name)) = self.gespraech_als_markdown() {
+                    if let Some(pfad) = rfd::FileDialog::new().set_file_name(&name).save_file() {
+                        match std::fs::write(&pfad, &text) {
+                            Ok(()) => self.hinweis("Gesichert"),
+                            Err(f) => self.problem(format!("Sichern fehlgeschlagen: {f}"), None),
+                        }
+                    }
+                }
+            }
+            Aktion::GespraechLoeschen => {
+                let id = match &self.m.gespraech {
+                    GespraechZustand::Angesehen(g) => g.id.clone(),
+                    _ => return,
+                };
+                if gespraeche::loeschen(&id) {
+                    self.gespraeche_lesen();
+                    self.m.gespraech = GespraechZustand::Start;
+                }
+            }
+            Aktion::GespraecheZeigen => {
+                let _ = std::fs::create_dir_all(pfade::gespraeche());
+                system::oeffnen(&pfade::gespraeche());
+            }
+            Aktion::GespraecheBehaltenTage(t) => {
+                self.m.einstellungen.gespraeche_behalten_tage = t;
+                self.sichern();
             }
             Aktion::Fenster(b) => ctx.send_viewport_cmd(match b {
                 FensterBefehl::Ziehen => egui::ViewportCommand::StartDrag,
@@ -1404,7 +1774,12 @@ impl App {
             && ctx.input(|i| i.viewport().close_requested())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            if system::fenster_versteckbar() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            } else {
+                // Reines Wayland: Verstecken geht dort nicht, also minimieren.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
             system::im_dock(false);
         }
         while let Ok(b) = self.befehle.try_recv() {
@@ -1424,10 +1799,18 @@ impl App {
                 }
             }
         }
+        // Linux: der Portal-Dialog meldet sich sofort (das Portal weckt die
+        // Oberfläche), nicht erst beim nächsten 2-s-Blick.
+        let portal = system::portal_stand();
+        if portal != self.m.portal {
+            self.m.portal = portal;
+            self.m.ptt_freigabe = system::freigabe();
+        }
         if self.letzte_pruefung.elapsed() >= Duration::from_secs(2) {
             self.letzte_pruefung = Instant::now();
             let vorher = self.m.ptt_freigabe;
             self.m.ptt_freigabe = system::freigabe();
+            self.m.portal = system::portal_stand();
             if !vorher && self.m.ptt_freigabe {
                 self.tasten = None;
                 self.tasten_pruefen();
@@ -1446,6 +1829,7 @@ impl App {
             self.aufraeumen();
         }
         self.aufnahme_takt();
+        self.gespraech_takt();
         let jetzt_ms = self.start.elapsed().as_millis() as u64;
         // Entwicklerhilfe: `DICTAFLOW_ANZEIGE=1` zeigt die Anzeige zum Prüfen.
         let erzwungen = std::env::var_os("DICTAFLOW_ANZEIGE").is_some();
@@ -1489,7 +1873,7 @@ impl App {
             self.thema = thema;
             thema::anwenden(ctx, thema);
         }
-        if self.aufnahme.is_some() {
+        if self.aufnahme.is_some() || self.mitschnitt.is_some() {
             ctx.request_repaint_after(Duration::from_millis(33));
         } else if self.m.erkennt
             || matches!(
@@ -1661,6 +2045,34 @@ fn groesse_text(ordner: &std::path::Path) -> String {
         })
         .unwrap_or(0);
     format!("{:.1} MB", bytes as f64 / 1e6).replace('.', ",")
+}
+
+/// Hängt einen erkannten Abschnitt an ein Gespräch und hält es nach Startzeit
+/// geordnet. Leerer Text wird verworfen.
+fn abschnitt_hinzufuegen(
+    g: &mut Gespraech,
+    sprecher_id: String,
+    start_ms: u64,
+    ende_ms: u64,
+    text: &str,
+) {
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    g.abschnitte.push(Abschnitt {
+        start_ms,
+        ende_ms,
+        sprecher_id,
+        text: text.to_string(),
+    });
+    g.abschnitte.sort_by_key(|a| a.start_ms);
+}
+
+/// „mm:ss“ aus Millisekunden.
+fn mm_ss(ms: u64) -> String {
+    let s = ms / 1000;
+    format!("{:02}:{:02}", s / 60, s % 60)
 }
 
 #[cfg(test)]

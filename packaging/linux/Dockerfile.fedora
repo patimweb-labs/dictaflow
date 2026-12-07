@@ -7,6 +7,7 @@ FROM ${BASE}
 RUN dnf install -y --setopt=install_weak_deps=False \
         cargo rust clippy rustfmt gcc gcc-c++ pkgconf-pkg-config \
         alsa-lib-devel \
+        pipewire-devel clang-devel \
         libxkbcommon-devel libxkbcommon-x11-devel \
         wayland-devel \
         libX11-devel libXcursor-devel libXrandr-devel libXi-devel \

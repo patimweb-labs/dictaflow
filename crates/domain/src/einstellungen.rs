@@ -265,6 +265,11 @@ fn behalten_tage() -> Option<u32> {
     Some(2)
 }
 
+/// Voreinstellung für Gespräche: 30 Tage, `None` = nie löschen.
+fn gespraeche_tage() -> Option<u32> {
+    Some(30)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Einstellungen {
@@ -273,6 +278,9 @@ pub struct Einstellungen {
     pub sprache: String,
     /// Name des Eingabegeräts; `None` heißt Systemvorgabe.
     pub mikrofon: Option<String>,
+    /// Eingabegerät für den Gesprächs-Mitschnitt; `None` heißt: das
+    /// Diktat-Mikrofon (Vorgabe). `Some(name)` wählt ein eigenes Gerät.
+    pub gespraech_mikrofon: Option<String>,
     pub ptt_an: bool,
     pub ptt_taste: Taste,
     pub einfuegen: Einfuegen,
@@ -283,6 +291,8 @@ pub struct Einstellungen {
     pub ziel_name: Option<String>,
     /// Kurzer Ton bei Start und Stopp einer Aufnahme.
     pub ton: bool,
+    /// Beim Diktat den Ton der Boxen aus dem Mikrofon herausrechnen (AEC).
+    pub echo_filtern: bool,
     pub fokus_zurueck: bool,
     pub aufnahmen_behalten: bool,
     /// Nach wie vielen Tagen Aufnahmen (WAVs) gelöscht werden; `None` = nie.
@@ -291,6 +301,9 @@ pub struct Einstellungen {
     /// Nach wie vielen Tagen Verlaufseinträge gelöscht werden; `None` = nie.
     #[serde(default = "behalten_tage")]
     pub verlauf_behalten_tage: Option<u32>,
+    /// Nach wie vielen Tagen Gespräche gelöscht werden; `None` oder `Some(0)` = nie.
+    #[serde(default = "gespraeche_tage")]
+    pub gespraeche_behalten_tage: Option<u32>,
     pub anzeige_beim_diktieren: bool,
     /// `dark`, `light`, `mono` oder `system`.
     pub thema: String,
@@ -302,6 +315,7 @@ impl Default for Einstellungen {
             modell: String::new(),
             sprache: "de".into(),
             mikrofon: None,
+            gespraech_mikrofon: None,
             ptt_an: false,
             ptt_taste: Taste::WahlRechts,
             einfuegen: Einfuegen::Automatisch,
@@ -309,10 +323,12 @@ impl Default for Einstellungen {
             ziel_app: None,
             ziel_name: None,
             ton: true,
+            echo_filtern: true,
             fokus_zurueck: true,
             aufnahmen_behalten: true,
             aufnahmen_behalten_tage: Some(2),
             verlauf_behalten_tage: Some(2),
+            gespraeche_behalten_tage: Some(30),
             anzeige_beim_diktieren: true,
             thema: "system".into(),
         }
@@ -364,6 +380,10 @@ mod tests {
         // Alte Dateien ohne die neuen Felder bekommen die Voreinstellung.
         assert_eq!(e.aufnahmen_behalten_tage, Some(2));
         assert_eq!(e.verlauf_behalten_tage, Some(2));
+        assert_eq!(e.gespraeche_behalten_tage, Some(30));
+        assert!(e.gespraech_mikrofon.is_none());
+        // Echo-Filter ist standardmäßig an, auch in alten Dateien ohne das Feld.
+        assert!(e.echo_filtern);
     }
 
     #[test]

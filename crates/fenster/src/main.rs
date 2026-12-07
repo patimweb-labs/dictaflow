@@ -82,11 +82,21 @@ fn main() -> eframe::Result {
         Plattform::Linux | Plattform::Windows => viewport.with_decorations(false),
     };
     // 4× MSAA: glättet auch die selbstgezeichneten Verläufe (Kugel, Welle).
-    let optionen = eframe::NativeOptions {
+    #[allow(unused_mut)]
+    let mut optionen = eframe::NativeOptions {
         viewport,
         multisampling: 4,
         ..Default::default()
     };
+    // Linux: über XWayland, damit Schließen in den Infobereich wie auf dem Mac
+    // geht (siehe `system::x11_bevorzugen`).
+    #[cfg(target_os = "linux")]
+    if dictaflow_kern::system::x11_bevorzugen() {
+        optionen.event_loop_builder = Some(Box::new(|b| {
+            use winit::platform::x11::EventLoopBuilderExtX11;
+            b.with_x11();
+        }));
+    }
     eframe::run_native(
         "DictaFlow",
         optionen,

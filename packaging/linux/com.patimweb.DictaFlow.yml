@@ -10,13 +10,20 @@ sdk: org.freedesktop.Sdk
 command: dictaflow
 
 finish-args:
-  # Fenster über Wayland, sonst X11; DBus für Infobereich und Portal.
+  # Fenster über XWayland (X11): nur dort lässt es sich in den Infobereich
+  # verstecken; Wayland als Rückfall. DBus für Infobereich und Portal.
   - --share=ipc
+  - --socket=x11
   - --socket=wayland
-  - --socket=fallback-x11
   # Mikrofon: cpal öffnet ALSA direkt; ohne Gerätezugriff findet es in der Sandbox nichts.
   - --device=all
   - --socket=pulseaudio
+  # Systemton-Mitschnitt (Gespräche): cpal Feature `pipewire` greift den
+  # Monitor des Standard-Sinks über den PipeWire-Socket auf dem Host ab. Der
+  # liegt unter /run/user/<uid>/pipewire-0 (hier xdg-run/pipewire-0); ohne
+  # diesen Zugriff findet cpal das Loopback-Gerät nicht. `--socket=pulseaudio`
+  # allein reicht dafür nicht.
+  - --filesystem=xdg-run/pipewire-0
   # Der einmalige Modell-Download von Hugging Face.
   - --share=network
   # Infobereich (Tray) und Einfügen über Host-Werkzeuge.

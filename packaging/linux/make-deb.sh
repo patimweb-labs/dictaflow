@@ -28,13 +28,17 @@ for g in 16 32 48 64 128 256 512; do
 done
 
 # dpkg verlangt Kleinbuchstaben und gültige Felder; der Dateiname darf abweichen.
+# libpipewire-0.3-0 ist kein optionaler Zusatz: das PipeWire-Backend von cpal
+# (Systemton der Gespräche) wird über pipewire-sys fest eingelinkt, das Binary
+# trägt also libpipewire-0.3.so.0 als DT_NEEDED und startet ohne die Bibliothek
+# nicht. cpal lädt sie nicht per dlopen nach.
 cat > "$WORK/$PKG/DEBIAN/control" <<CONTROL
 Package: $PKG
 Version: $VERSION
 Section: utils
 Priority: optional
 Architecture: amd64
-Depends: libc6 (>= 2.34), libasound2, libxkbcommon0, libwayland-client0, libx11-6, libxrandr2, libxcb1, libgl1, libegl1, libdbus-1-3
+Depends: libc6 (>= 2.34), libasound2, libpipewire-0.3-0, libxkbcommon0, libwayland-client0, libx11-6, libxrandr2, libxcb1, libgl1, libegl1, libdbus-1-3
 Maintainer: Patrick Weppelmann <dictaflow@weppelmann.de>
 Description: Lokales Diktat (Push-to-Talk)
  DictaFlow wandelt Sprache vollständig lokal in Text um. Das Sprachmodell

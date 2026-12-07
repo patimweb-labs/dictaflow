@@ -32,13 +32,17 @@ jobs:
           components: clippy, rustfmt
 
       # Dieselben Abhängigkeiten wie packaging/linux/Dockerfile — native libs
-      # für eframe (glow, x11, wayland), cpal (ALSA), arboard, rfd (xdg-portal).
+      # für eframe (glow, x11, wayland), cpal (ALSA + PipeWire-Systemton),
+      # arboard, rfd (xdg-portal). pipewire-sys braucht libpipewire/libspa und
+      # bindgen (→ libclang) zum Bauen.
       - name: Build-Abhängigkeiten
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config ca-certificates \
             libasound2-dev \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libclang-dev clang \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev \
             libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
@@ -71,6 +75,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config ca-certificates \
             libasound2-dev \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libclang-dev clang \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev \
             libx11-dev libxcursor-dev libxrandr-dev libxi-dev \
@@ -127,6 +133,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential pkg-config ca-certificates \
             libasound2-dev \
+            libpipewire-0.3-dev libspa-0.2-dev \
+            libclang-dev clang \
             libxkbcommon-dev libxkbcommon-x11-dev \
             libwayland-dev \
             libx11-dev libxcursor-dev libxrandr-dev libxi-dev \

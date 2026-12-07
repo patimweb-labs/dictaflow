@@ -4,6 +4,14 @@
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
 use dictaflow_domain::ptt::Ereignis;
 
+#[cfg(not(target_os = "macos"))]
+use cpal::traits::StreamTrait;
+use cpal::{FromSample, Sample, SizedSample};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Mutex};
+
+use crate::aufnahme::{Umrechner, TARGET_RATE};
+
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(target_os = "macos")]
@@ -21,6 +29,175 @@ use windows as plattform;
 
 mod leiste;
 pub use leiste::{Leiste, LeistenBefehl};
+
+/// Der cpal-Host für das Mikrofon (Diktat **und** Gesprächs-Mikrofonspur).
+///
+/// Linux: PipeWire, wenn es läuft (Fedora, Ubuntu ab 22.10, …). Dort heißen
+/// die Geräte wie in den Systemeinstellungen, werden geteilt statt exklusiv
+/// geöffnet, und „Standard“ folgt dem Standardeingang des Desktops. Über ALSA
+/// gab es dieselbe Karte mehrfach unter gleichem Namen (`hw:`, `plughw:`,
+/// `front:` …); gewählt wurde dann oft das rohe `hw:`-Gerät, das PipeWire
+/// schon belegt. ALSA bleibt der Rückfall ohne PipeWire. Sonst der Standard-
+/// Host (CoreAudio, WASAPI).
+pub fn mikrofon_host() -> cpal::Host {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(host) = cpal::host_from_id(cpal::HostId::PipeWire) {
+            return host;
+        }
+        match cpal::host_from_id(cpal::HostId::Alsa) {
+            Ok(host) => host,
+            Err(_) => cpal::default_host(),
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        cpal::default_host()
+    }
+}
+
+/// Taugt das Gerät als Mikrofon in der Auswahl? Nur unter Linux wird gefiltert:
+/// PipeWire listet auch Ausgänge (als „Duplex“, zum Mitschneiden) und eigene
+/// Platzhalter; ALSA listet jede Karte über viele Zugänge.
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn als_mikrofon(host: cpal::HostId, b: &cpal::DeviceDescription) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        match host {
+            cpal::HostId::PipeWire => {
+                b.direction() == cpal::DeviceDirection::Input
+                    && !b.name().starts_with("default_")
+                    && b.driver() != Some("client-node")
+            }
+            cpal::HostId::Alsa => {
+                let id = b.driver().unwrap_or("");
+                id == "default"
+                    || id == "pipewire"
+                    || id == "pulse"
+                    || id.starts_with("sysdefault:")
+            }
+            // Weitere Hosts (JACK, falls je eingeschaltet): nicht filtern.
+            #[allow(unreachable_patterns)]
+            _ => true,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Die wählbaren Mikrofone mit eindeutigem Anzeigenamen, nach Namen sortiert.
+/// Tragen zwei Geräte denselben Namen (zwei gleiche USB-Mikrofone), bekommt
+/// das zweite eine Nummer — sonst wäre es nie wählbar.
+pub fn mikrofone() -> Vec<(String, cpal::Device)> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = mikrofon_host();
+    let id = host.id();
+    let Ok(alle) = host.input_devices() else {
+        return Vec::new();
+    };
+    let mut liste: Vec<(String, cpal::Device)> = alle
+        .filter_map(|d| {
+            let b = d.description().ok()?;
+            als_mikrofon(id, &b).then(|| (b.name().trim().to_string(), d))
+        })
+        .filter(|(n, _)| !n.is_empty())
+        .collect();
+    liste.sort_by(|a, b| a.0.cmp(&b.0));
+    let namen = eindeutig(liste.iter().map(|(n, _)| n.clone()).collect());
+    liste
+        .into_iter()
+        .zip(namen)
+        .map(|((_, d), n)| (n, d))
+        .collect()
+}
+
+/// Gleiche Namen bekommen ab dem zweiten eine Nummer: „X“, „X (2)“, „X (3)“.
+fn eindeutig(namen: Vec<String>) -> Vec<String> {
+    let mut gesehen: Vec<String> = Vec::new();
+    for name in namen {
+        let mut neu = name.clone();
+        let mut n = 2;
+        while gesehen.contains(&neu) {
+            neu = format!("{name} ({n})");
+            n += 1;
+        }
+        gesehen.push(neu);
+    }
+    gesehen
+}
+
+#[cfg(test)]
+mod mikrofon_tests {
+    use super::*;
+
+    #[test]
+    fn gleiche_namen_werden_eindeutig() {
+        let n = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            eindeutig(n(&["Headset", "Headset", "USB", "Headset"])),
+            n(&["Headset", "Headset (2)", "USB", "Headset (3)"])
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_zeigt_nur_echte_eingaenge() {
+        use cpal::{DeviceDescriptionBuilder, DeviceDirection, HostId};
+        let pw = |name: &str, richtung, fabrik: &str| {
+            DeviceDescriptionBuilder::new(name)
+                .direction(richtung)
+                .driver(fabrik)
+                .build()
+        };
+        let quelle = pw(
+            "Sennheiser Profile Mono",
+            DeviceDirection::Input,
+            "api.alsa.pcm.source",
+        );
+        let ausgang = pw("Lautsprecher", DeviceDirection::Duplex, "api.alsa.pcm.sink");
+        let strom = pw("Firefox", DeviceDirection::Input, "client-node");
+        let platzhalter = pw("default_input", DeviceDirection::Input, "");
+        assert!(als_mikrofon(HostId::PipeWire, &quelle));
+        assert!(!als_mikrofon(HostId::PipeWire, &ausgang));
+        assert!(!als_mikrofon(HostId::PipeWire, &strom));
+        assert!(!als_mikrofon(HostId::PipeWire, &platzhalter));
+
+        let alsa = |id: &str| {
+            DeviceDescriptionBuilder::new("HD-Audio Generic")
+                .direction(DeviceDirection::Duplex)
+                .driver(id)
+                .build()
+        };
+        assert!(als_mikrofon(HostId::Alsa, &alsa("default")));
+        assert!(als_mikrofon(HostId::Alsa, &alsa("sysdefault:CARD=Generic")));
+        assert!(!als_mikrofon(HostId::Alsa, &alsa("hw:CARD=Generic,DEV=0")));
+        assert!(!als_mikrofon(
+            HostId::Alsa,
+            &alsa("front:CARD=Generic,DEV=0")
+        ));
+    }
+}
+
+/// Das Mikrofon mit diesem Anzeigenamen, frisch beim Host gesucht (nach einem
+/// Gerätewechsel sind alte Handles ungültig).
+pub fn mikrofon_suchen(name: &str) -> Option<cpal::Device> {
+    mikrofone()
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, d)| d)
+}
+
+/// Der Name des Standardeingangs, wie er in [`mikrofone`] steht. `None`, wenn
+/// er sich nicht zuordnen lässt (PipeWire: „Standard“ ist dort ein Platzhalter,
+/// der dem Desktop folgt) — dann nimmt die Aufnahme einfach den Standard.
+pub fn mikrofon_standard() -> Option<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let d = mikrofon_host().default_input_device()?;
+    let name = d.description().ok()?.name().trim().to_string();
+    mikrofone().into_iter().map(|(n, _)| n).find(|n| *n == name)
+}
 
 /// Was mit dem Text passiert ist — damit die Oberfläche Wahres sagt.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +256,34 @@ pub fn ton(start: bool) {
 
 /// Mit verstecktem Fenster verschwindet DictaFlow aus dem Dock und lebt nur in
 /// der Menüleiste; beim Zeigen kommt es zurück (nur macOS).
+/// Linux: Stand der globalen Taste beim Desktop-Portal; sonst immer `Aus`.
+pub fn portal_stand() -> dictaflow_domain::ptt::PortalStand {
+    #[cfg(target_os = "linux")]
+    {
+        linux::portal_stand()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        dictaflow_domain::ptt::PortalStand::Aus
+    }
+}
+
+/// Linux: DictaFlow läuft über XWayland (X11), wenn es das gibt. Wayland
+/// selbst erlaubt keinem Fenster, sich zu verstecken (winit: `set_visible`
+/// ist dort leer) und kein minimiertes Fenster zurückzuholen — Schließen in
+/// den Infobereich ginge also nicht. `DICTAFLOW_WAYLAND=1` erzwingt Wayland.
+pub fn x11_bevorzugen() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("DICTAFLOW_WAYLAND").is_none()
+}
+
+/// Lässt sich das Fenster verstecken (Schließen → Infobereich)? Nur unter
+/// reinem Wayland nicht; dann wird stattdessen minimiert.
+pub fn fenster_versteckbar() -> bool {
+    !cfg!(target_os = "linux") || x11_bevorzugen() || std::env::var_os("WAYLAND_DISPLAY").is_none()
+}
+
 pub fn im_dock(zeigen: bool) {
     plattform::im_dock(zeigen)
 }
@@ -270,6 +475,157 @@ impl Anzeige {
     pub fn verbergen(&mut self) {
         #[cfg(target_os = "macos")]
         self.innen.verbergen();
+    }
+}
+
+// MARK: Systemton (Loopback) für Gespräche
+
+/// Gemeinsamer Puffer des Systemtons: 16 kHz mono, wie das Mikrofon.
+#[derive(Default)]
+pub(crate) struct SystemtonPuffer {
+    pub proben: Vec<f32>,
+    pub umrechner: Option<Umrechner>,
+    pub fehler: Option<String>,
+    pub beendet: bool,
+}
+
+/// Mischt `daten` auf Mono, filtert NaN/Inf, rechnet auf 16 kHz um und hängt
+/// unter der Sperre an `p` an. Genutzt von den Audio-Callbacks der Plattform.
+pub(crate) fn systemton_anhaengen<T>(daten: &[T], p: &Arc<Mutex<SystemtonPuffer>>, kanaele: usize)
+where
+    T: Sample + SizedSample,
+    f32: FromSample<T>,
+{
+    let mono: Vec<f32> = daten
+        .chunks(kanaele.max(1))
+        .map(|f| {
+            let v = f.iter().map(|&s| f32::from_sample(s)).sum::<f32>() / f.len() as f32;
+            if v.is_finite() {
+                v
+            } else {
+                0.0
+            }
+        })
+        .collect();
+    let Ok(mut g) = p.lock() else { return };
+    if g.beendet {
+        return;
+    }
+    let Some(neu) = g.umrechner.as_mut().map(|u| u.verarbeiten(&mono)) else {
+        return;
+    };
+    g.proben.extend(neu);
+}
+
+/// Warum der Systemton nicht verfügbar ist; `None` heißt: verfügbar. Auf dem
+/// Mac braucht er macOS 14.2 (Core-Audio-Prozess-Taps); davor meldet die
+/// Schnittstelle das ehrlich.
+pub fn systemton_hinweis() -> Option<&'static str> {
+    plattform::systemton_hinweis()
+}
+
+/// Ein laufender Systemton-Strom — auf Windows/Linux ein cpal-Strom, auf dem
+/// Mac ein Core-Audio-Prozess-Tap. Beide kennen nur „anhalten“.
+pub(crate) enum SystemtonStrom {
+    #[cfg(not(target_os = "macos"))]
+    Cpal(cpal::Stream),
+    #[cfg(target_os = "macos")]
+    Mac(mac::ProzessTap),
+}
+
+impl SystemtonStrom {
+    fn anhalten(&self) {
+        match self {
+            #[cfg(not(target_os = "macos"))]
+            SystemtonStrom::Cpal(s) => {
+                let _ = s.pause();
+            }
+            #[cfg(target_os = "macos")]
+            SystemtonStrom::Mac(p) => p.anhalten(),
+        }
+    }
+}
+
+/// Eine laufende Aufnahme des Systemtons (das, was der Rechner abspielt).
+/// Gleiche Schnittstelle wie [`crate::aufnahme::Aufnahme`]: das Gerät wird in
+/// einem eigenen Thread geöffnet, Proben sind sofort unter einer Sperre da.
+pub struct Systemton {
+    geteilt: Arc<Mutex<SystemtonPuffer>>,
+    stopp: Sender<()>,
+}
+
+impl Systemton {
+    /// Startet den Systemton-Mitschnitt und kehrt sofort zurück. Fehler (etwa
+    /// „Systemton auf dem Mac folgt“) meldet [`Systemton::fehler`] kurz später.
+    pub fn starten() -> Result<Systemton, String> {
+        let geteilt = Arc::new(Mutex::new(SystemtonPuffer {
+            proben: Vec::with_capacity(TARGET_RATE as usize * 60),
+            umrechner: None,
+            fehler: None,
+            beendet: false,
+        }));
+        let (stopp, warten) = std::sync::mpsc::channel::<()>();
+        let g = Arc::clone(&geteilt);
+        std::thread::Builder::new()
+            .name("systemton".into())
+            .spawn(move || match plattform::systemton_oeffnen(&g) {
+                Ok(strom) => {
+                    let _ = warten.recv();
+                    strom.anhalten();
+                    drop(strom);
+                }
+                Err(f) => {
+                    crate::protokoll!("systemton: {f}");
+                    if let Ok(mut x) = g.lock() {
+                        x.fehler = Some(f);
+                    }
+                }
+            })
+            .map_err(|e| format!("Systemton-Thread startet nicht: {e}"))?;
+        Ok(Systemton { geteilt, stopp })
+    }
+
+    /// Ließ sich der Systemton nicht öffnen? Einmalig abholen.
+    pub fn fehler(&self) -> Option<String> {
+        self.geteilt.lock().ok().and_then(|mut g| g.fehler.take())
+    }
+
+    /// Anzahl der 16-kHz-Proben bisher.
+    pub fn anzahl(&self) -> usize {
+        self.geteilt.lock().map(|g| g.proben.len()).unwrap_or(0)
+    }
+
+    pub fn sekunden(&self) -> f64 {
+        self.anzahl() as f64 / TARGET_RATE as f64
+    }
+
+    /// Ab `index` bis jetzt.
+    pub fn stueck(&self, index: usize) -> Vec<f32> {
+        self.geteilt
+            .lock()
+            .map(|g| {
+                g.proben
+                    .get(index..)
+                    .map(<[f32]>::to_vec)
+                    .unwrap_or_default()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Beendet die Aufnahme und gibt alles als 16 kHz mono zurück.
+    pub fn beenden(self) -> Vec<f32> {
+        let _ = self.stopp.send(());
+        let Ok(mut g) = self.geteilt.lock() else {
+            return Vec::new();
+        };
+        g.beendet = true;
+        let rest = g
+            .umrechner
+            .as_mut()
+            .map(Umrechner::abschliessen)
+            .unwrap_or_default();
+        g.proben.extend(rest);
+        std::mem::take(&mut g.proben)
     }
 }
 

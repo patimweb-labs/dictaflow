@@ -5,6 +5,7 @@
 use std::collections::{HashSet, VecDeque};
 
 use dictaflow_domain::einstellungen::Einstellungen;
+use dictaflow_domain::gespraech::Gespraech;
 use dictaflow_domain::katalog::{self, Modell as KModell, Motor};
 use dictaflow_domain::verlauf::Verlauf;
 
@@ -78,6 +79,45 @@ pub struct Statistik {
     pub faktor: f64,
 }
 
+/// Welcher Bereich in der Seitenleiste gewählt ist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Bereich {
+    #[default]
+    Diktate,
+    Gespraeche,
+}
+
+/// Zustand des Gesprächs-Bereichs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GespraechZustand {
+    /// Startansicht „Gespräch mitschreiben“.
+    Start,
+    /// Ein Gespräch läuft gerade (mitschreiben).
+    Laeuft(GespraechLauf),
+    /// Ein beendetes Gespräch wird angesehen.
+    Angesehen(Gespraech),
+}
+
+/// Ein laufendes Gespräch: das Gespräch selbst plus der flüchtige Zustand.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GespraechLauf {
+    pub gespraech: Gespraech,
+    /// Läuft gerade eine Systemton-Spur?
+    pub systemton: bool,
+    /// Warum der Systemton fehlt (z. B. „Systemton auf dem Mac folgt“).
+    pub systemton_hinweis: Option<String>,
+    /// Abschnitte, die gerade erkannt werden (Anzeige mit „…“).
+    pub offen: Vec<OffenerAbschnitt>,
+}
+
+/// Ein zur Erkennung unterwegs befindlicher Abschnitt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffenerAbschnitt {
+    pub sprecher_id: String,
+    pub start_ms: u64,
+    pub ende_ms: u64,
+}
+
 /// Welches Popover oder welcher Dialog offen ist — immer höchstens eines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Offen {
@@ -91,6 +131,7 @@ pub enum Offen {
     VerlaufMenue,
     VerlaufLeeren,
     ModellLoeschen(&'static str),
+    GespraechLoeschen,
     Einstellungen(Reiter),
 }
 
@@ -168,6 +209,8 @@ pub struct Modell {
     /// Push-to-Talk-Taste wird gehalten (Aufnahme für eine fremde App).
     pub ptt_gehalten: bool,
     pub ptt_freigabe: bool,
+    /// Linux: Stand der globalen Taste beim Desktop-Portal.
+    pub portal: dictaflow_domain::ptt::PortalStand,
     /// Laufende Apps (Name, Kennung) für die feste Ziel-App.
     pub laufende_apps: Vec<(String, String)>,
     pub beim_anmelden: bool,
@@ -196,6 +239,18 @@ pub struct Modell {
     pub alte_modelle_text: String,
     /// Sekunden seit Start, für Blinken und Pulsieren.
     pub zeit: f64,
+    /// Gewählter Bereich (Diktate oder Gespräche).
+    pub bereich: Bereich,
+    /// Gespeicherte Gespräche, neueste zuerst.
+    pub gespraeche: Vec<Gespraech>,
+    /// Zustand des Gesprächs-Bereichs.
+    pub gespraech: GespraechZustand,
+    /// Im beendeten Gespräch wird gerade der Titel bearbeitet.
+    pub gespraech_titel_bearbeiten: bool,
+    /// „Mein Mikrofon als ‚Ich‘“ in der Startansicht.
+    pub gespraech_mikrofon_ich: bool,
+    /// Warum der Systemton nicht verfügbar ist (z. B. macOS < 14.2).
+    pub systemton_hinweis: Option<String>,
 }
 
 impl Modell {
@@ -218,6 +273,7 @@ impl Modell {
             live: false,
             ptt_gehalten: false,
             ptt_freigabe: true,
+            portal: Default::default(),
             hud: false,
             taste_aufnehmen: false,
             laufende_apps: Vec::new(),
@@ -239,6 +295,12 @@ impl Modell {
             alte_modelle: Vec::new(),
             alte_modelle_text: String::new(),
             zeit: 0.0,
+            bereich: Bereich::default(),
+            gespraeche: Vec::new(),
+            gespraech: GespraechZustand::Start,
+            gespraech_titel_bearbeiten: false,
+            gespraech_mikrofon_ich: true,
+            systemton_hinweis: dictaflow_kern::system::systemton_hinweis().map(str::to_string),
         }
     }
 
@@ -300,6 +362,15 @@ impl Modell {
         match &self.einstellungen.mikrofon {
             Some(name) if self.geraete.iter().any(|g| g == name) => Some(name),
             _ => self.standardgeraet.as_deref(),
+        }
+    }
+
+    /// Das Mikrofon für den Gesprächs-Mitschnitt: die eigene Einstellung, oder
+    /// als Vorgabe das Diktat-Mikrofon ([`Self::mikrofon`]).
+    pub fn gespraech_mikrofon(&self) -> Option<&str> {
+        match &self.einstellungen.gespraech_mikrofon {
+            Some(name) if self.geraete.iter().any(|g| g == name) => Some(name),
+            _ => self.mikrofon(),
         }
     }
 

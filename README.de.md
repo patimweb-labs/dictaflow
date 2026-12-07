@@ -83,6 +83,15 @@ kein Abo und kein Wortlimit.
 | **Hell** | **Erster Start** |
 | ![DictaFlow hell](docs/bilder/dictaflow-light.png) | ![Modell einmal laden](docs/bilder/start.png) |
 
+## Gespräche mitschreiben
+
+Für Calls und Meetings schreibt DictaFlow ein Live-Transkript: dein Mikrofon
+als „Ich“, der Systemton als „Andere“ — angezeigt als Chat mit Zeitstempeln.
+Alles läuft lokal, gespeichert wird nur Text, nie Audio. Bitte informiere alle
+Teilnehmenden, dass mitgeschrieben wird. Auf dem Mac folgt die Systemton-Aufnahme
+in einem späteren Update; vorerst schreibt der Mac dein Mikrofon mit (und sagt
+das ehrlich).
+
 ## Modelle
 
 DictaFlow nutzt ein einziges Modell: **Phonon-2.5** von Fermion Research, auf

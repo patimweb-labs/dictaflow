@@ -3,6 +3,7 @@
 
 use dictaflow_domain::einstellungen::Einfuegen;
 use dictaflow_domain::katalog::{self, Motor, SPRACHEN};
+use dictaflow_domain::ptt::PortalStand;
 use dictaflow_oberflaeche::bausteine::{
     self, abzeichen, fortschritt, knopf, schalter, textknopf, Knopfart,
 };
@@ -276,6 +277,17 @@ fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 a.push(Aktion::Ton(an));
             }
         });
+        zeile(ui, f, true, "Ton der Boxen herausfiltern", |ui| {
+            let mut an = m.einstellungen.echo_filtern;
+            if schalter(ui, f, &mut an, true, "Ton der Boxen herausfiltern")
+                .on_hover_text(
+                    "Entfernt aus dem Diktat, was aus den Lautsprechern kommt. Mit Kopfhörer unnötig.",
+                )
+                .changed()
+            {
+                a.push(Aktion::EchoFiltern(an));
+            }
+        });
         zeile(
             ui,
             f,
@@ -306,6 +318,29 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 a.push(Aktion::PttAn(an));
             }
         });
+        if m.plattform == Plattform::Linux && e.ptt_an {
+            zeile(ui, f, true, "Taste", |ui| {
+                let text = match &m.portal {
+                    PortalStand::Bereit { taste: Some(t) } => t.clone(),
+                    PortalStand::Bereit { taste: None } => "vom Desktop vergeben".into(),
+                    PortalStand::Fragt | PortalStand::Aus => "wird angefragt …".into(),
+                    PortalStand::OhneTaste => "keine festgelegt".into(),
+                    PortalStand::Fehlt(_) => "nicht verfügbar".into(),
+                };
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Erneut fragen", m.portal != PortalStand::Fragt)
+                    .on_hover_text("Öffnet den Dialog deines Desktops erneut. Ändern geht auch in den Systemeinstellungen unter Tastenkürzel.")
+                    .clicked()
+                {
+                    a.push(Aktion::FreigabeAnfragen);
+                }
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(text)
+                        .font(schrift(12.0))
+                        .color(f.text_muted),
+                );
+            });
+        }
         if m.plattform.waehlt_taste() {
             zeile(ui, f, true, "Taste", |ui| {
                 wahl::tastenwahl(ui, m, f, a, e.ptt_an)
@@ -611,6 +646,37 @@ fn daten(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                     a.push(Aktion::AufnahmenZeigen);
                 }
                 ui.label(egui::RichText::new(&m.aufnahmen_groesse).font(schrift(12.5)).color(f.text_faint));
+            });
+        },
+    );
+    gruppe(
+        ui,
+        f,
+        None,
+        Some("Gespräche werden nach der gewählten Zeit automatisch entfernt. Gespeichert wird nur der Text, kein Audio."),
+        |ui| {
+            zeile(ui, f, false, "Gespräche löschen nach", |ui| {
+                let aktuell = tage_index(m.einstellungen.gespraeche_behalten_tage);
+                if let Some(i) = wahl::aufklapp(
+                    ui,
+                    f,
+                    "Gespräche löschen nach",
+                    namen[aktuell],
+                    &namen,
+                    true,
+                ) {
+                    a.push(Aktion::GespraecheBehaltenTage(tage_wert(i)));
+                }
+            });
+            zeile(ui, f, true, "Gespräche", |ui| {
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Zeigen", true).clicked() {
+                    a.push(Aktion::GespraecheZeigen);
+                }
+                ui.label(
+                    egui::RichText::new(format!("{} Gespräche", m.gespraeche.len()))
+                        .font(schrift(12.5))
+                        .color(f.text_faint),
+                );
             });
         },
     );

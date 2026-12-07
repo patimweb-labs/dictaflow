@@ -990,6 +990,68 @@ pub fn mikrofon_einstellungen() {
 /// kennt nur `TIME_ZONE_ID_INVALID`).
 const TZ_SOMMER: u32 = 2;
 
+// MARK: Systemton (WASAPI-Loopback)
+
+pub(crate) fn systemton_hinweis() -> Option<&'static str> {
+    None
+}
+
+/// Öffnet die Standardausgabe als Eingang: cpal schaltet auf WASAPI damit
+/// Loopback ein (cpal 0.18, siehe `AUDCLNT_STREAMFLAGS_LOOPBACK`), aufgenommen
+/// wird also, was der Rechner abspielt.
+pub(crate) fn systemton_oeffnen(
+    geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+) -> Result<super::SystemtonStrom, String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?;
+    let config = device
+        .default_output_config()
+        .map_err(|e| format!("Das Ausgabegerät meldet kein nutzbares Format ({e})."))?;
+    let rate = config.sample_rate();
+    let kanaele = config.channels() as usize;
+    if let Ok(mut g) = geteilt.lock() {
+        g.umrechner = Some(super::Umrechner::neu(rate, super::TARGET_RATE));
+    }
+    let sc: cpal::StreamConfig = config.into();
+    let ziel = geteilt.clone();
+    let bei_fehler = move |f: cpal::Error| {
+        crate::protokoll!("systemton: Stromfehler {f}");
+    };
+    macro_rules! bauen {
+        ($t:ty) => {{
+            let ziel = ziel.clone();
+            device
+                .build_input_stream(
+                    sc.clone(),
+                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele),
+                    bei_fehler,
+                    None,
+                )
+                .map_err(|e| format!("Der Systemton ließ sich nicht öffnen ({e})."))
+        }};
+    }
+    let strom = match config.sample_format() {
+        cpal::SampleFormat::F32 => bauen!(f32),
+        cpal::SampleFormat::I16 => bauen!(i16),
+        cpal::SampleFormat::I32 => bauen!(i32),
+        cpal::SampleFormat::U16 => bauen!(u16),
+        cpal::SampleFormat::I8 => bauen!(i8),
+        cpal::SampleFormat::U8 => bauen!(u8),
+        f => {
+            return Err(format!(
+                "Das Audioformat des Ausgabegeräts wird nicht unterstützt ({f:?})."
+            ))
+        }
+    }?;
+    strom
+        .play()
+        .map_err(|e| format!("Der Systemton ließ sich nicht starten ({e})."))?;
+    Ok(super::SystemtonStrom::Cpal(strom))
+}
+
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).
 pub fn ortsversatz() -> i64 {
     // SAFETY: `info` wird von `GetTimeZoneInformation` gefüllt.

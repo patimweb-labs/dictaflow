@@ -33,10 +33,35 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
-      # Baut build/DictaFlow.app samt Swift-Brücke und PhononCoreML; ad-hoc
-      # signiert, wenn keine Identität im Schlüsselbund liegt.
+      # Das eigene Signierzertifikat „DictaFlow“ in einen Wegwerf-Schlüsselbund:
+      # gleiche Signatur bei jeder Version → macOS behält die Freigaben.
+      - name: Signierzertifikat laden
+        env:
+          ZERT_P12: ${{ secrets.MACOS_ZERT_P12 }}
+          ZERT_PASSWORT: ${{ secrets.MACOS_ZERT_PASSWORT }}
+        run: |
+          if [ -z "$ZERT_P12" ]; then
+            echo "::warning::Kein Signierzertifikat — ad-hoc signiert, Freigaben gehen bei Updates verloren."
+            exit 0
+          fi
+          KC="$RUNNER_TEMP/signieren.keychain-db"
+          KC_PW="$(openssl rand -hex 16)"
+          echo "$ZERT_P12" | base64 --decode > "$RUNNER_TEMP/zert.p12"
+          security create-keychain -p "$KC_PW" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_PW" "$KC"
+          security import "$RUNNER_TEMP/zert.p12" -k "$KC" -P "$ZERT_PASSWORT" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/zert.p12"
+          security find-identity -p codesigning "$KC"
+
+      # Baut build/DictaFlow.app samt Swift-Brücke und PhononCoreML, signiert
+      # mit „DictaFlow“ (sonst ad-hoc).
       - name: App-Bündel bauen
-        run: ./Scripts/bundle-macos.sh
+        run: |
+          ./Scripts/bundle-macos.sh
+          codesign -dr - build/DictaFlow.app
 
       - name: DMG bauen
         id: dmg

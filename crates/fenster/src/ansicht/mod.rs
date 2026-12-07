@@ -3,6 +3,7 @@
 
 mod einfuehrung;
 mod einstellungen;
+mod gespraeche;
 mod hud;
 mod kopf;
 mod rekorder;
@@ -14,7 +15,7 @@ use dictaflow_oberflaeche::egui::{self, vec2, CornerRadius, Margin, Stroke};
 use dictaflow_oberflaeche::thema::{self, Farben};
 
 use crate::aktion::Aktion;
-use crate::modell::{Bildschirm, Modell, Offen};
+use crate::modell::{Bereich, Bildschirm, Modell, Offen};
 
 pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
     let mut a = Vec::new();
@@ -53,6 +54,7 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
                 kopf::banner(ui, f, p, &mut a);
             }
             match m.bildschirm() {
+                _ if m.bereich == Bereich::Gespraeche => gespraeche::zeichnen(ui, m, f, &mut a),
                 Bildschirm::KeinModell | Bildschirm::Vorbereiten => {
                     einfuehrung::zeichnen(ui, m, f, &mut a)
                 }
@@ -95,6 +97,15 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
                 &mut a,
             )
         }
+        Offen::GespraechLoeschen => bestaetigen(
+            ctx,
+            f,
+            "Dieses Gespräch löschen?",
+            "Der mitgeschriebene Text ist danach weg.",
+            "Löschen",
+            Aktion::GespraechLoeschen,
+            &mut a,
+        ),
         _ => {}
     }
     a
