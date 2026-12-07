@@ -317,13 +317,7 @@ fn bereinigen_abschnitt(
     let Some(aec) = aec else {
         return mic.to_vec();
     };
-    let n = mic.len().min(referenz.len());
-    let mut bereinigt = Vec::with_capacity(mic.len());
-    for i in 0..n {
-        bereinigt.push(aec.process(mic[i], referenz[i]));
-    }
-    bereinigt.extend_from_slice(&mic[n..]);
-    bereinigt
+    aec.stroeme(mic, referenz)
 }
 
 /// RMS auf die Pegelskala abgebildet: Sprache liegt in der Mitte, oben bleibt
@@ -706,9 +700,13 @@ mod tests {
         let mic: Vec<f32> = (0..8_000).map(|i| (i as f32 * 0.01).sin() * 0.2).collect();
         // Ohne AEC: exakt identisch.
         assert_eq!(bereinigen_abschnitt(None, &mic, &[]), mic);
-        // Mit AEC, aber ohne Referenz: n = 0, also ebenfalls exakt identisch.
+        // Mit AEC, aber ohne Referenz: still → durchgeschaltet, nur um die
+        // Rahmenlänge verzögert.
         let mut aec = aec_neu();
-        assert_eq!(bereinigen_abschnitt(Some(&mut aec), &mic, &[]), mic);
+        let aus = bereinigen_abschnitt(Some(&mut aec), &mic, &[]);
+        let d = aec.verzoegerung();
+        assert_eq!(aus.len(), mic.len());
+        assert_eq!(&aus[d..], &mic[..mic.len() - d]);
     }
 
     /// Der Diktat-Pfad mit synthetischer Referenz senkt das Echo deutlich:

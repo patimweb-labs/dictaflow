@@ -51,7 +51,13 @@ pub struct Echounterdruecker {
     bruecke_pos: usize,
     /// So viele Rahmen war die Referenz am Stück still.
     still_seit: u32,
+    /// Referenzproben, die schon da sind, deren Mikrofon aber noch nicht.
+    warte: std::collections::VecDeque<f32>,
 }
+
+/// So weit darf die Referenz dem Mikrofon höchstens vorauslaufen (200 ms);
+/// darüber (Uhrdrift, stockendes Mikrofon) fallen die ältesten Proben weg.
+const VORLAUF_MAX: usize = 16_000 / 5;
 
 impl Echounterdruecker {
     /// Legt den Rechner an (allokiert) — außerhalb des Audio-Threads aufrufen.
@@ -77,6 +83,7 @@ impl Echounterdruecker {
             bruecke: [0.0; BRUECKE_MAX],
             bruecke_pos: 0,
             still_seit: STILL_RAHMEN,
+            warte: std::collections::VecDeque::new(),
         };
         // Die Laufzeit schätzt AEC3 selbst; ein grober Wert genügt als Start.
         let _ = e.apm.set_stream_delay_ms(0);
@@ -147,6 +154,27 @@ impl Echounterdruecker {
         }
     }
 
+    /// Zwei Ströme mit getrennten Uhren (Mikrofon und Systemton), die in
+    /// ungleich großen Stücken ankommen. Jede Referenzprobe wird genau einmal
+    /// und in Reihenfolge benutzt: was über das Mikrofon hinausgeht, wartet
+    /// auf das nächste Stück. Fehlt die Referenz noch (Systemton startet
+    /// später, kurzes Stocken), zählt sie als still — das Mikrofon wartet nie.
+    ///
+    /// Vorher wurde je Stück nur die gemeinsame Länge gepaart und der
+    /// Überschuss der Referenz verworfen: die Referenz rutschte bei jedem
+    /// Stück nach vorn, AEC3 verlor die Verzögerung und ließ das Echo durch.
+    pub fn stroeme(&mut self, mic: &[f32], referenz_neu: &[f32]) -> Vec<f32> {
+        self.warte.extend(referenz_neu.iter().copied());
+        let ueber = self.warte.len().saturating_sub(VORLAUF_MAX + mic.len());
+        self.warte.drain(..ueber);
+        let mut aus = Vec::with_capacity(mic.len());
+        for &m in mic {
+            let r = self.warte.pop_front().unwrap_or(0.0);
+            aus.push(self.process(m, r));
+        }
+        aus
+    }
+
     /// Ein ganzer Block: `mic` und `referenz` (gleiche Länge) sampleweise
     /// durchreichen; heraus kommt das bereinigte Mikrofon.
     pub fn process_block(&mut self, mic: &[f32], referenz: &[f32]) -> Vec<f32> {
@@ -211,6 +239,56 @@ mod tests {
         }
         let erle = 10.0 * (leistung(&mic) / leistung(&aus).max(1e-20)).log10();
         eprintln!("ERLE {erle:.1} dB");
+        assert!(erle > 15.0, "ERLE nur {erle:.1} dB");
+    }
+
+    /// Wie im echten Betrieb: Mikrofon und Systemton kommen in ungleich
+    /// großen Stücken, der Systemton startet 120 ms später. Mit dem alten
+    /// Paaren (Überschuss der Referenz verworfen) blieb hier kaum etwas vom
+    /// Echo weg; mit `stroeme` muss es wie bei sauberer Paarung sinken.
+    #[test]
+    fn ungleiche_stuecke_werden_abgeglichen() {
+        let mut aec = neu();
+        let mut r = Rauschen(7);
+        let rate = 16_000usize;
+        let verz = 480;
+        let start_ref = 1_920; // 120 ms
+        let mut boxen = Vec::new();
+        let mut mic = Vec::new();
+        let mut verlauf = vec![0.0f32; verz];
+        for _ in 0..rate * 8 {
+            let b = 0.3 * r.next();
+            verlauf.push(b);
+            boxen.push(b);
+            mic.push(0.5 * verlauf[verlauf.len() - 1 - verz]);
+        }
+        // Mikrofon in 1 280er-Stücken (80 ms), Referenz abwechselnd in
+        // 1 000er- und 1 560er-Stücken (gleiche Rate, andere Taktung), ab 120 ms.
+        let mut aus = Vec::new();
+        let (mut m_pos, mut r_pos) = (0usize, start_ref);
+        let mut erster = true;
+        while m_pos < mic.len() {
+            let m_bis = (m_pos + 1_280).min(mic.len());
+            let referenz: &[f32] = if erster {
+                erster = false;
+                &[]
+            } else {
+                let groesse = if (m_pos / 1_280) % 2 == 0 {
+                    1_000
+                } else {
+                    1_560
+                };
+                let r_bis = (r_pos + groesse).min(boxen.len());
+                let stueck = &boxen[r_pos..r_bis];
+                r_pos = r_bis;
+                stueck
+            };
+            aus.extend(aec.stroeme(&mic[m_pos..m_bis], referenz));
+            m_pos = m_bis;
+        }
+        let ende = rate * 7;
+        let erle = 10.0 * (leistung(&mic[ende..]) / leistung(&aus[ende..]).max(1e-20)).log10();
+        eprintln!("ERLE ungleich {erle:.1} dB");
         assert!(erle > 15.0, "ERLE nur {erle:.1} dB");
     }
 

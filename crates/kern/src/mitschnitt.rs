@@ -363,15 +363,9 @@ impl Mitschnitt {
         self.system_gelesen += sys_neu.len();
 
         if self.system.is_some() {
-            // Echo herausrechnen: Mikrofon minus Systemton, sampleweise über
-            // die gemeinsame Länge. (Beide Spuren sind nominal 16 kHz, laufen
-            // aber mit getrennten Uhren — AEC3 fängt leichten Drift selbst ab.)
-            let n = mic_neu.len().min(sys_neu.len());
-            let mut bereinigt = Vec::with_capacity(mic_neu.len());
-            for i in 0..n {
-                bereinigt.push(self.aec.process(mic_neu[i], sys_neu[i]));
-            }
-            bereinigt.extend_from_slice(&mic_neu[n..]);
+            // Echo herausrechnen: Mikrofon minus Systemton, beide Ströme in
+            // Reihenfolge abgeglichen (siehe `Echounterdruecker::stroeme`).
+            let bereinigt = self.aec.stroeme(&mic_neu, &sys_neu);
             self.mikro_fertig.extend_from_slice(&bereinigt);
             self.system_fertig.extend_from_slice(&sys_neu);
         } else {
