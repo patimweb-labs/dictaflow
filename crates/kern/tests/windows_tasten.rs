@@ -6,7 +6,7 @@
 #![cfg(target_os = "windows")]
 
 use std::sync::mpsc::channel;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dictaflow_domain::einstellungen::Taste;
@@ -16,6 +16,13 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
     VK_F9, VK_LCONTROL, VK_RCONTROL, VK_RMENU,
 };
+
+/// Die Tastatur ist für alle Tests dieselbe: nacheinander, nicht parallel.
+static REIHE: Mutex<()> = Mutex::new(());
+
+fn reihe() -> std::sync::MutexGuard<'static, ()> {
+    REIHE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn druecken(vk: u16, hoch: bool, erweitert: bool) {
     druecken_scan(vk, 0, hoch, erweitert);
@@ -53,6 +60,7 @@ fn druecken_scan(vk: u16, scan: u16, hoch: bool, erweitert: bool) {
 
 #[test]
 fn ptt_taste_kommt_an() {
+    let _reihe = reihe();
     let (tx, rx) = channel();
     let tasten = Tasten::starten(Taste::BefehlRechts, tx, Arc::new(|| {})).expect("Tasten");
     std::thread::sleep(Duration::from_millis(300));
@@ -80,6 +88,7 @@ fn ptt_taste_kommt_an() {
 
 #[test]
 fn taste_aufnehmen_kommt_an() {
+    let _reihe = reihe();
     let (tx, rx) = channel();
     let lauscher = Lauscher::starten(tx, Arc::new(|| {})).expect("Lauscher");
     std::thread::sleep(Duration::from_millis(300));
@@ -92,6 +101,7 @@ fn taste_aufnehmen_kommt_an() {
 
 #[test]
 fn altgr_startet_ohne_kuerzel_und_bleibt_bei_wiederholung() {
+    let _reihe = reihe();
     let (tx, rx) = channel();
     let tasten = Tasten::starten(Taste::WahlRechts, tx, Arc::new(|| {})).expect("Tasten");
     std::thread::sleep(Duration::from_millis(300));
@@ -129,6 +139,7 @@ fn altgr_startet_ohne_kuerzel_und_bleibt_bei_wiederholung() {
 
 #[test]
 fn taste_aufnehmen_nimmt_altgr_statt_strg() {
+    let _reihe = reihe();
     let (tx, rx) = channel();
     let lauscher = Lauscher::starten(tx, Arc::new(|| {})).expect("Lauscher");
     std::thread::sleep(Duration::from_millis(300));
