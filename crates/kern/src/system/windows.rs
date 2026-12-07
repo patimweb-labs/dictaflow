@@ -614,6 +614,15 @@ fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32) -> bool {
     }
 }
 
+/// Auf Tastaturen mit AltGr (etwa Deutsch) schickt Windows mit der rechten
+/// Alt-Taste eine erfundene linke Strg-Taste mit diesem Scancode mit — beim
+/// Drücken, Loslassen und bei jeder Wiederholung.
+const ALTGR_STRG_SCAN: u32 = 0x21D;
+
+fn ist_altgr_strg(info: &KBDLLHOOKSTRUCT) -> bool {
+    info.vkCode == VK_LCONTROL as u32 && info.scanCode == ALTGR_STRG_SCAN
+}
+
 unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code as u32 == HC_ACTION {
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
@@ -625,6 +634,12 @@ unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARA
                 return CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam);
             };
             match guard.as_ref() {
+                // Die erfundene Strg von AltGr ist keine Taste des Nutzers:
+                // nicht als „anderer Modifikator“ werten (sonst sieht jede
+                // AltGr-Aufnahme wie ein Kürzel aus und startet nie, und jede
+                // Wiederholung bräche sie ab). Ist AltGr die eigene Taste,
+                // wird sie mit verschluckt, wie die Alt-Taste selbst.
+                Some(ctx) if ist_altgr_strg(info) => ctx.taste == Taste::WahlRechts,
                 Some(ctx) => behandle_tastatur(ctx, unten, vk),
                 None => false,
             }
@@ -779,7 +794,9 @@ unsafe extern "system" fn lauscher_tastatur_proc(
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let oben = (info.flags & LLKHF_UP) != 0;
-        if !oben {
+        // Die erfundene Strg von AltGr kommt vor der Alt-Taste: überspringen,
+        // sonst würde „Linke Strg“ statt „Rechte Alt“ aufgenommen.
+        if !oben && !ist_altgr_strg(info) {
             let Ok(guard) = LAUSCHER_KONTEXT.lock() else {
                 return unsafe { CallNextHookEx(std::ptr::null_mut(), code, _wparam, lparam) };
             };

@@ -14,10 +14,22 @@ use dictaflow_domain::ptt::Ereignis;
 use dictaflow_kern::system::{Lauscher, Tasten};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    VK_F9, VK_RCONTROL,
+    VK_F9, VK_LCONTROL, VK_RCONTROL, VK_RMENU,
 };
 
 fn druecken(vk: u16, hoch: bool, erweitert: bool) {
+    druecken_scan(vk, 0, hoch, erweitert);
+}
+
+/// AltGr auf deutscher Tastatur: erst die erfundene linke Strg (Scancode
+/// 0x21D), dann die rechte Alt. Der CI-Rechner hat US-Belegung, deshalb wird
+/// die erfundene Strg hier von Hand mitgeschickt.
+fn altgr(hoch: bool) {
+    druecken_scan(VK_LCONTROL, 0x21D, hoch, false);
+    druecken(VK_RMENU, hoch, true);
+}
+
+fn druecken_scan(vk: u16, scan: u16, hoch: bool, erweitert: bool) {
     let mut flags = if hoch { KEYEVENTF_KEYUP } else { 0 };
     if erweitert {
         flags |= KEYEVENTF_EXTENDEDKEY;
@@ -27,7 +39,7 @@ fn druecken(vk: u16, hoch: bool, erweitert: bool) {
         Anonymous: INPUT_0 {
             ki: KEYBDINPUT {
                 wVk: vk,
-                wScan: 0,
+                wScan: scan,
                 dwFlags: flags,
                 time: 0,
                 dwExtraInfo: 0,
@@ -76,4 +88,53 @@ fn taste_aufnehmen_kommt_an() {
     let gefunden = rx.recv_timeout(Duration::from_secs(2));
     drop(lauscher);
     assert_eq!(gefunden, Ok(Some(Taste::Tastatur(VK_F9))));
+}
+
+#[test]
+fn altgr_startet_ohne_kuerzel_und_bleibt_bei_wiederholung() {
+    let (tx, rx) = channel();
+    let tasten = Tasten::starten(Taste::WahlRechts, tx, Arc::new(|| {})).expect("Tasten");
+    std::thread::sleep(Duration::from_millis(300));
+    altgr(false);
+    std::thread::sleep(Duration::from_millis(50));
+    // Wiederholung beim Halten: erfundene Strg + Alt erneut „runter“.
+    altgr(false);
+    std::thread::sleep(Duration::from_millis(50));
+    altgr(true);
+    let mut ereignisse = Vec::new();
+    while let Ok(e) = rx.recv_timeout(Duration::from_millis(800)) {
+        ereignisse.push(e);
+    }
+    drop(tasten);
+    let erstes = ereignisse
+        .iter()
+        .find(|e| matches!(e, Ereignis::Taste { unten: true, .. }));
+    assert!(
+        matches!(erstes, Some(Ereignis::Taste { andere: false, .. })),
+        "AltGr galt als Kürzel: {ereignisse:?}"
+    );
+    assert!(
+        !ereignisse
+            .iter()
+            .any(|e| matches!(e, Ereignis::Modifikator)),
+        "erfundene Strg brach ab: {ereignisse:?}"
+    );
+    assert!(
+        ereignisse
+            .iter()
+            .any(|e| matches!(e, Ereignis::Taste { unten: false, .. })),
+        "Loslassen fehlt: {ereignisse:?}"
+    );
+}
+
+#[test]
+fn taste_aufnehmen_nimmt_altgr_statt_strg() {
+    let (tx, rx) = channel();
+    let lauscher = Lauscher::starten(tx, Arc::new(|| {})).expect("Lauscher");
+    std::thread::sleep(Duration::from_millis(300));
+    altgr(false);
+    altgr(true);
+    let gefunden = rx.recv_timeout(Duration::from_secs(2));
+    drop(lauscher);
+    assert_eq!(gefunden, Ok(Some(Taste::WahlRechts)));
 }
