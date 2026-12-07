@@ -169,6 +169,21 @@ pub enum Plattform {
     Windows,
 }
 
+/// Linux: Stand der Freigabe für Push-to-Talk — Lesezugriff auf `/dev/input`
+/// über die Gruppe „input“. Nur unter Linux relevant; auf Mac und Windows
+/// bleibt der Wert `Fehlt`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FreigabeStand {
+    /// Noch nicht eingerichtet (oder abgelehnt).
+    #[default]
+    Fehlt,
+    /// `pkexec` war erfolgreich; die Geräte werden erst nach dem Ab- und
+    /// wieder Anmelden lesbar.
+    Neuanmeldung,
+    /// Geräte sind lesbar.
+    Bereit,
+}
+
 impl Plattform {
     /// Kurzkennung für die Oberfläche; reicht sie z. B. an
     /// `Taste::titel_fuer` durch.
@@ -186,9 +201,9 @@ impl Plattform {
     }
 
     /// Die Push-to-Talk-Taste ist hier selbst wählbar (macOS, Windows; unter
-    /// Linux vergibt sie der Desktop).
+    /// Linux über evdev — siehe [`Plattform::kennung`] und `Taste::vorschlaege`).
     pub fn waehlt_taste(self) -> bool {
-        matches!(self, Plattform::Mac | Plattform::Windows)
+        matches!(self, Plattform::Mac | Plattform::Linux | Plattform::Windows)
     }
 }
 
@@ -209,6 +224,8 @@ pub struct Modell {
     /// Push-to-Talk-Taste wird gehalten (Aufnahme für eine fremde App).
     pub ptt_gehalten: bool,
     pub ptt_freigabe: bool,
+    /// Linux: Stand der evdev-Freigabe (Gruppe „input“).
+    pub linux_freigabe: FreigabeStand,
     /// Linux: Stand der globalen Taste beim Desktop-Portal.
     pub portal: dictaflow_domain::ptt::PortalStand,
     /// Laufende Apps (Name, Kennung) für die feste Ziel-App.
@@ -273,6 +290,7 @@ impl Modell {
             live: false,
             ptt_gehalten: false,
             ptt_freigabe: true,
+            linux_freigabe: FreigabeStand::Fehlt,
             portal: Default::default(),
             hud: false,
             taste_aufnehmen: false,

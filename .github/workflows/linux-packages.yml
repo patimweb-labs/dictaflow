@@ -61,6 +61,13 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
+      # Die evdev-Probe braucht root (uinput): Modul laden und genau diese
+      # Probe mit sudo ausführen (sie ist sonst #[ignore]).
+      - name: evdev-Probe (uinput)
+        run: |
+          sudo modprobe uinput
+          sudo -E env PATH="$PATH" cargo test -p dictaflow-kern --test linux_tasten -- --ignored
+
   packages:
     needs: test
     runs-on: ubuntu-24.04

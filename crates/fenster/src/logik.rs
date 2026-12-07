@@ -24,8 +24,8 @@ use dictaflow_oberflaeche::thema::{self, Thema};
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::modell::{
-    Bereich, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen, OffenerAbschnitt,
-    Plattform, Problem, ProblemAktion, Statistik,
+    Bereich, FreigabeStand, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen,
+    OffenerAbschnitt, Plattform, Problem, ProblemAktion, Statistik,
 };
 
 /// Unter so vielen Proben (0,3 s) ist eine Aufnahme ein Versehen.
@@ -170,6 +170,11 @@ impl App {
         dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint()));
         m.ptt_freigabe = system::freigabe();
         m.portal = system::portal_stand();
+        m.linux_freigabe = if m.plattform == Plattform::Linux && m.ptt_freigabe {
+            FreigabeStand::Bereit
+        } else {
+            FreigabeStand::Fehlt
+        };
         let mut app = Self {
             m,
             tx,
@@ -1440,7 +1445,7 @@ impl App {
                 self.m.einstellungen.ptt_an = an;
                 self.sichern();
                 if an && !system::freigabe() && self.m.plattform == Plattform::Mac {
-                    system::freigabe_anfragen();
+                    let _ = system::freigabe_anfragen();
                 }
                 self.tasten_pruefen();
             }
@@ -1525,12 +1530,23 @@ impl App {
                 self.m.problem = None;
                 match p {
                     ProblemAktion::MikrofonEinstellungen => system::mikrofon_einstellungen(),
-                    ProblemAktion::Bedienungshilfen => system::freigabe_anfragen(),
+                    ProblemAktion::Bedienungshilfen => {
+                        let _ = system::freigabe_anfragen();
+                    }
                     ProblemAktion::ErneutStarten => self.motor_starten(),
                     ProblemAktion::NeuLaden => self.modell_laden(),
                 }
             }
-            Aktion::FreigabeAnfragen => system::freigabe_anfragen(),
+            Aktion::FreigabeAnfragen => {
+                if self.m.plattform == Plattform::Linux {
+                    if system::freigabe_anfragen().is_ok() && !system::freigabe() {
+                        self.m.linux_freigabe = FreigabeStand::Neuanmeldung;
+                    }
+                } else {
+                    let _ = system::freigabe_anfragen();
+                }
+            }
+            Aktion::PortalNeuFragen => system::portal_neu_fragen(),
             Aktion::NeuStarten => system::neu_starten(),
             Aktion::DateiTranskribieren(p) => self.datei_transkribieren(p),
             Aktion::DateiWaehlen => {
@@ -1817,6 +1833,9 @@ impl App {
             let vorher = self.m.ptt_freigabe;
             self.m.ptt_freigabe = system::freigabe();
             self.m.portal = system::portal_stand();
+            if self.m.ptt_freigabe && self.m.plattform == Plattform::Linux {
+                self.m.linux_freigabe = FreigabeStand::Bereit;
+            }
             if !vorher && self.m.ptt_freigabe {
                 self.tasten = None;
                 self.tasten_pruefen();
