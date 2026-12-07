@@ -48,7 +48,7 @@ pub fn freigabe() -> bool {
     unsafe { AXIsProcessTrusted() }
 }
 
-pub fn freigabe_anfragen() {
+pub fn freigabe_anfragen() -> Result<(), String> {
     use core_foundation::base::TCFType;
     use core_foundation::boolean::CFBoolean;
     use core_foundation::dictionary::CFDictionary;
@@ -62,6 +62,7 @@ pub fn freigabe_anfragen() {
             .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
             .spawn();
     }
+    Ok(())
 }
 
 /// Hat DictaFlow die Mikrofonfreigabe? `None`: noch nicht gefragt.

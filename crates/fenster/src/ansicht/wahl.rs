@@ -364,7 +364,7 @@ pub fn tastenwahl(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, akti
     {
         a.push(Aktion::TasteAufnehmen(true));
     }
-    let mut liste: Vec<Taste> = Taste::ALLE.to_vec();
+    let mut liste: Vec<Taste> = Taste::vorschlaege(m.plattform.kennung());
     if !liste.contains(&aktuell) {
         liste.push(aktuell);
     }

@@ -24,8 +24,8 @@ use dictaflow_oberflaeche::thema::{self, Thema};
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::modell::{
-    Bereich, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen, OffenerAbschnitt,
-    Plattform, Problem, ProblemAktion, Statistik,
+    Bereich, FreigabeStand, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen,
+    OffenerAbschnitt, Plattform, Problem, ProblemAktion, Statistik,
 };
 
 /// Unter so vielen Proben (0,3 s) ist eine Aufnahme ein Versehen.
@@ -144,6 +144,8 @@ pub struct App {
     gespraech_lauf: u64,
     gespraech_tx: Option<Sender<(u64, Segment)>>,
     letzte_gespraech_sicherung: Instant,
+    /// Linux: Antwort der Passwortabfrage (pkexec läuft nebenher).
+    freigabe_rx: Option<Receiver<Result<(), String>>>,
 }
 
 impl App {
@@ -170,6 +172,11 @@ impl App {
         dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint()));
         m.ptt_freigabe = system::freigabe();
         m.portal = system::portal_stand();
+        m.linux_freigabe = if m.plattform == Plattform::Linux && m.ptt_freigabe {
+            FreigabeStand::Bereit
+        } else {
+            FreigabeStand::Fehlt
+        };
         let mut app = Self {
             m,
             tx,
@@ -210,6 +217,7 @@ impl App {
             gespraech_lauf: 0,
             gespraech_tx: None,
             letzte_gespraech_sicherung: Instant::now(),
+            freigabe_rx: None,
         };
         app.leiste = system::Leiste::neu(app.wecker());
         app.m.leiste = app.leiste.is_some();
@@ -1190,6 +1198,7 @@ impl App {
     // MARK: Push-to-Talk
 
     fn tasten_pruefen(&mut self) {
+        system::kurzbefehl_erlauben(self.m.einstellungen.linux_kurzbefehl);
         let e = &self.m.einstellungen;
         let soll = e.ptt_an;
         let taste = e.ptt_taste;
@@ -1440,7 +1449,7 @@ impl App {
                 self.m.einstellungen.ptt_an = an;
                 self.sichern();
                 if an && !system::freigabe() && self.m.plattform == Plattform::Mac {
-                    system::freigabe_anfragen();
+                    let _ = system::freigabe_anfragen();
                 }
                 self.tasten_pruefen();
             }
@@ -1525,12 +1534,42 @@ impl App {
                 self.m.problem = None;
                 match p {
                     ProblemAktion::MikrofonEinstellungen => system::mikrofon_einstellungen(),
-                    ProblemAktion::Bedienungshilfen => system::freigabe_anfragen(),
+                    ProblemAktion::Bedienungshilfen => {
+                        let _ = system::freigabe_anfragen();
+                    }
                     ProblemAktion::ErneutStarten => self.motor_starten(),
                     ProblemAktion::NeuLaden => self.modell_laden(),
                 }
             }
-            Aktion::FreigabeAnfragen => system::freigabe_anfragen(),
+            Aktion::FreigabeAnfragen => {
+                if self.m.plattform == Plattform::Linux {
+                    // pkexec wartet auf die Passwortabfrage — nicht im
+                    // Fenster-Thread, sonst steht die Oberfläche so lange.
+                    if self.freigabe_rx.is_none() {
+                        let (tx, rx) = channel();
+                        let wecken = self.wecker();
+                        let gestartet =
+                            std::thread::Builder::new()
+                                .name("freigabe".into())
+                                .spawn(move || {
+                                    let _ = tx.send(system::freigabe_anfragen());
+                                    wecken();
+                                });
+                        if gestartet.is_ok() {
+                            self.freigabe_rx = Some(rx);
+                        }
+                    }
+                } else {
+                    let _ = system::freigabe_anfragen();
+                }
+            }
+            Aktion::PortalNeuFragen => system::portal_neu_fragen(),
+            Aktion::LinuxKurzbefehl(an) => {
+                self.m.einstellungen.linux_kurzbefehl = an;
+                self.sichern();
+                self.tasten = None;
+                self.tasten_pruefen();
+            }
             Aktion::NeuStarten => system::neu_starten(),
             Aktion::DateiTranskribieren(p) => self.datei_transkribieren(p),
             Aktion::DateiWaehlen => {
@@ -1805,6 +1844,15 @@ impl App {
                 }
             }
         }
+        // Linux: Antwort der Passwortabfrage für die Gruppe „input“.
+        if let Some(antwort) = self.freigabe_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.freigabe_rx = None;
+            match antwort {
+                Ok(()) if system::freigabe() => {}
+                Ok(()) => self.m.linux_freigabe = FreigabeStand::Neuanmeldung,
+                Err(f) => self.hinweis(&f),
+            }
+        }
         // Linux: der Portal-Dialog meldet sich sofort (das Portal weckt die
         // Oberfläche), nicht erst beim nächsten 2-s-Blick.
         let portal = system::portal_stand();
@@ -1817,6 +1865,9 @@ impl App {
             let vorher = self.m.ptt_freigabe;
             self.m.ptt_freigabe = system::freigabe();
             self.m.portal = system::portal_stand();
+            if self.m.ptt_freigabe && self.m.plattform == Plattform::Linux {
+                self.m.linux_freigabe = FreigabeStand::Bereit;
+            }
             if !vorher && self.m.ptt_freigabe {
                 self.tasten = None;
                 self.tasten_pruefen();

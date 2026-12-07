@@ -14,7 +14,7 @@ use dictaflow_domain::ptt::Ereignis;
 use dictaflow_kern::system::{Lauscher, Tasten};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
-    VK_F9, VK_LCONTROL, VK_RCONTROL, VK_RMENU,
+    VK_F9, VK_LCONTROL, VK_LWIN, VK_RCONTROL, VK_RMENU,
 };
 
 /// Die Tastatur ist für alle Tests dieselbe: nacheinander, nicht parallel.
@@ -116,6 +116,12 @@ fn altgr_startet_ohne_kuerzel_und_bleibt_bei_wiederholung() {
         ereignisse.push(e);
     }
     drop(tasten);
+    // Strg darf für Windows nicht hängen bleiben (verschlucktes Loslassen).
+    // SAFETY: liest nur den Tastenzustand.
+    let strg = unsafe {
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(VK_LCONTROL as i32)
+    };
+    assert!(strg >= 0, "linke Strg hängt nach AltGr");
     let erstes = ereignisse
         .iter()
         .find(|e| matches!(e, Ereignis::Taste { unten: true, .. }));
@@ -168,4 +174,39 @@ fn gehaltene_taste_bleibt_fuer_den_waechter_unten() {
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(tasten.unten(), Some(false));
     drop(tasten);
+}
+
+/// Strg links und Win links sind als `Tastatur(vk)` wählbar: sie müssen als
+/// Modifikatoren erkannt und verschluckt werden (die App im Vordergrund sieht
+/// sie nicht), der Wächter sieht sie trotzdem unten.
+#[test]
+fn strg_links_und_win_links_als_tastatur_modifikator() {
+    for vk in [VK_LCONTROL, VK_LWIN] {
+        let _reihe = reihe();
+        let (tx, rx) = channel();
+        let tasten = Tasten::starten(Taste::Tastatur(vk), tx, Arc::new(|| {})).expect("Tasten");
+        std::thread::sleep(Duration::from_millis(300));
+        druecken(vk, false, false);
+        for _ in 0..2 {
+            std::thread::sleep(Duration::from_millis(400));
+            assert_eq!(tasten.unten(), Some(true), "Wächter sieht {vk} nicht");
+        }
+        druecken(vk, true, false);
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(tasten.unten(), Some(false));
+        drop(tasten);
+        let mut runter = false;
+        let mut hoch = false;
+        while let Ok(e) = rx.recv_timeout(Duration::from_millis(300)) {
+            if let Ereignis::Taste { unten, andere, .. } = e {
+                if unten {
+                    assert!(!andere, "{vk} galt als Kürzel");
+                    runter = true;
+                } else {
+                    hoch = true;
+                }
+            }
+        }
+        assert!(runter && hoch, "{vk}: runter={runter} hoch={hoch}");
+    }
 }

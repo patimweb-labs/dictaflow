@@ -17,7 +17,7 @@ use dictaflow_oberflaeche::thema::{
 
 use crate::aktion::Aktion;
 use crate::ansicht::{kopf, wahl};
-use crate::modell::{Modell, Offen, Plattform, Reiter};
+use crate::modell::{FreigabeStand, Modell, Offen, Plattform, Reiter};
 
 pub fn zeichnen(ctx: &egui::Context, m: &Modell, f: &Farben, reiter: Reiter, a: &mut Vec<Aktion>) {
     let modal = egui::Modal::new(egui::Id::unique("einstellungen"))
@@ -309,7 +309,7 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let fuss = match m.plattform {
         Plattform::Mac => "Taste halten, sprechen, loslassen — der Text landet in der App, die gerade den Fokus hat. Esc verwirft. Kurze Tipper und Tastenkürzel (etwa ⌥L für @) lösen keine Aufnahme aus.",
         Plattform::Windows => "Taste halten, sprechen, loslassen — der Text landet in der App, die gerade den Fokus hat. Esc verwirft. Kurze Tipper und Tastenkürzel (etwa Strg+L) lösen keine Aufnahme aus.",
-        Plattform::Linux => "Halten, sprechen, loslassen — oder kurz tippen zum Starten und nochmal zum Stoppen. Die Taste vergibt dein Desktop (KDE, GNOME 48+); sonst ein Tastenkürzel auf „dictaflow --toggle“ legen.",
+        Plattform::Linux => "Taste halten, sprechen, loslassen — der Text landet in der App, die gerade den Fokus hat. Esc verwirft. Kurze Tipper und Tastenkürzel (etwa Strg+L) lösen keine Aufnahme aus.",
     };
     gruppe(ui, f, None, Some(fuss), |ui| {
         zeile(ui, f, false, "Push-to-Talk", |ui| {
@@ -318,7 +318,8 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 a.push(Aktion::PttAn(an));
             }
         });
-        if m.plattform == Plattform::Linux && e.ptt_an {
+        // Portal-Fallback: nur wenn evdev nicht lesbar ist, vergibt der Desktop die Taste.
+        if m.plattform == Plattform::Linux && e.ptt_an && !m.ptt_freigabe && e.linux_kurzbefehl {
             zeile(ui, f, true, "Taste", |ui| {
                 let text = match &m.portal {
                     PortalStand::Bereit { taste: Some(t) } => t.clone(),
@@ -331,7 +332,13 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                     .on_hover_text("Öffnet den Dialog deines Desktops erneut. Ändern geht auch in den Systemeinstellungen unter Tastenkürzel.")
                     .clicked()
                 {
-                    a.push(Aktion::FreigabeAnfragen);
+                    a.push(Aktion::PortalNeuFragen);
+                }
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Nicht mehr nutzen", true)
+                    .on_hover_text("Zurück zur Freigabe für Tastatur und Maus")
+                    .clicked()
+                {
+                    a.push(Aktion::LinuxKurzbefehl(false));
                 }
                 ui.add_space(8.0);
                 ui.label(
@@ -341,11 +348,11 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 );
             });
         }
-        if m.plattform.waehlt_taste() {
+        if m.plattform.waehlt_taste() && (m.ptt_freigabe || m.plattform != Plattform::Linux) {
             zeile(ui, f, true, "Taste", |ui| {
                 wahl::tastenwahl(ui, m, f, a, e.ptt_an)
             });
-            if e.ptt_taste.tippt_mit() {
+            if e.ptt_taste.tippt_mit_fuer(m.plattform.kennung()) {
                 zeile(ui, f, true, "", |ui| {
                     ui.label(
                         egui::RichText::new("Hinweis: Diese Taste sieht auch die App im Vordergrund (z. B. Maustaste 4 = Zurück im Browser).")
@@ -390,6 +397,28 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                         a.push(Aktion::FreigabeAnfragen);
                     }
                 });
+            }
+        });
+    } else if m.plattform == Plattform::Linux && e.ptt_an {
+        gruppe(ui, f, Some("Berechtigung"), None, |ui| {
+            zeile(ui, f, false, "Tastatur & Maus", |ui| {
+                let (t, c) = if m.ptt_freigabe {
+                    ("Erlaubt", f.ok_normal)
+                } else if m.linux_freigabe == FreigabeStand::Neuanmeldung {
+                    ("Neuanmeldung nötig", f.warnung_normal)
+                } else {
+                    ("Nicht erlaubt", f.warnung_normal)
+                };
+                ui.label(
+                    egui::RichText::new(t)
+                        .font(schrift(12.5))
+                        .color(f.text_muted),
+                );
+                let (p, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
+                bausteine::punkt(ui, p.center(), 7.0, c, false);
+            });
+            if !m.ptt_freigabe {
+                kopf::freigabe_hinweis(ui, m, f, a);
             }
         });
     } else if e.ptt_an && !m.ptt_freigabe {

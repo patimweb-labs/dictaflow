@@ -11,7 +11,9 @@ use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mitt
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::ansicht::wahl;
-use crate::modell::{Bildschirm, Modell, MotorStatus, Offen, Plattform, Problem, Reiter};
+use crate::modell::{
+    Bildschirm, FreigabeStand, Modell, MotorStatus, Offen, Plattform, Problem, Reiter,
+};
 
 pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let breite = ui.available_width();
@@ -205,7 +207,7 @@ fn ptt_schnell(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         ui.add_space(12.0);
     }
     let aktiv = e.ptt_an;
-    if m.plattform.waehlt_taste() {
+    if m.plattform.waehlt_taste() && (m.ptt_freigabe || m.plattform != Plattform::Linux) {
         zeile(ui, f, "Taste", |ui| wahl::tastenkappe(ui, m, f, a, aktiv));
     }
     if !m.laufende_apps.is_empty() {
@@ -233,7 +235,7 @@ fn ptt_schnell(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let text = match m.plattform {
         Plattform::Mac => "Halten, sprechen, loslassen. Esc verwirft. Kurze Tipper und Kürzel wie ⌥L lösen nichts aus.",
         Plattform::Windows => "Halten, sprechen, loslassen. Esc verwirft. Kurze Tipper und Kürzel wie Strg+L lösen nichts aus.",
-        Plattform::Linux => "Halten, sprechen, loslassen — oder kurz tippen zum Starten und Stoppen. Die Taste legst du in den Systemeinstellungen fest.",
+        Plattform::Linux => "Halten, sprechen, loslassen. Esc verwirft. Kurze Tipper und Kürzel wie Strg+L lösen nichts aus.",
     };
     ui.add(
         egui::Label::new(
@@ -277,14 +279,14 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let neuanmeldung =
+                m.plattform == Plattform::Linux && m.linux_freigabe == FreigabeStand::Neuanmeldung;
             let text = if m.plattform == Plattform::Mac {
                 "macOS muss DictaFlow die Bedienungshilfen erlauben, damit Tasten erkannt und Text eingefügt werden."
+            } else if neuanmeldung {
+                "Bitte einmal ab- und wieder anmelden."
             } else {
-                match &m.portal {
-                    PortalStand::Fragt | PortalStand::Aus => "Dein Desktop fragt gleich nach der Taste fürs Diktieren — bitte im Dialog eine Taste festlegen und bestätigen.",
-                    PortalStand::OhneTaste => "Im Dialog wurde keine Taste festgelegt. Frag erneut und leg eine Taste fest.",
-                    PortalStand::Bereit { .. } | PortalStand::Fehlt(_) => "Dein Desktop bietet keine globale Taste an. Leg in den Systemeinstellungen ein Tastenkürzel auf „dictaflow --toggle“.",
-                }
+                "DictaFlow braucht Lesezugriff auf Tastatur und Maus, um die Push-to-Talk-Taste zu erkennen. Dafür kommst du einmal in die Gruppe „input“ — danach ab- und wieder anmelden."
             };
             ui.horizontal_top(|ui| {
                 Icon::Hinweis.malen(ui, Rect::from_min_size(ui.cursor().min + vec2(0.0, 2.0), vec2(12.0, 12.0)), f.warnung_normal);
@@ -305,10 +307,33 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
                         a.push(Aktion::NeuStarten);
                     }
                 });
-            } else if m.plattform == Plattform::Linux && m.portal == PortalStand::OhneTaste {
+            } else if !neuanmeldung {
                 ui.add_space(8.0);
-                if knopf(ui, f, Knopfart::GeistKlein, None, "Erneut fragen", true).clicked() {
-                    a.push(Aktion::FreigabeAnfragen);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+                    if knopf(ui, f, Knopfart::GeistKlein, None, "Erlauben …", true).clicked() {
+                        a.push(Aktion::FreigabeAnfragen);
+                    }
+                });
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(
+                            "Wie bei den Bedienungshilfen auf dem Mac kann DictaFlow damit alle Tastendrücke lesen; es wertet nur die gewählte Taste aus.",
+                        )
+                        .font(schrift(11.0))
+                        .color(f.text_faint),
+                    )
+                    .wrap(),
+                );
+                if m.plattform == Plattform::Linux && !m.einstellungen.linux_kurzbefehl {
+                    ui.add_space(4.0);
+                    if bausteine::textknopf(ui, f, "Ohne Freigabe: Kurzbefehl des Desktops nutzen", 11.5)
+                        .on_hover_text("Die Taste vergibt dann dein Desktop (KDE, GNOME 48+). Halten funktioniert dort nicht überall zuverlässig.")
+                        .clicked()
+                    {
+                        a.push(Aktion::LinuxKurzbefehl(true));
+                    }
                 }
             }
         });

@@ -1,6 +1,8 @@
-//! Linux: Einfügen über wtype/ydotool/xdotool und die Zwischenablage, globale
-//! Taste über das Desktop-Portal (GlobalShortcuts). Wayland erlaubt keiner App,
-//! fremde Fenster zu steuern; dafür braucht es eins dieser Werkzeuge.
+//! Linux: Einfügen über wtype/ydotool/xdotool und die Zwischenablage, die
+//! Push-to-Talk-Taste über evdev (`/dev/input`) — das Desktop-Portal
+//! (GlobalShortcuts) bleibt als Fallback, wenn kein Gerät lesbar ist. Wayland
+//! erlaubt keiner App, fremde Fenster zu steuern; dafür braucht es eins dieser
+//! Werkzeuge.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -15,6 +17,10 @@ use dictaflow_domain::ptt::{Ereignis, PortalStand};
 
 use super::Zustellung;
 use crate::protokoll;
+
+#[path = "linux_evdev.rs"]
+mod linux_evdev;
+use linux_evdev as evdev_tasten;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Sitzung {
@@ -209,12 +215,39 @@ fn einfuegen(name: &str, text: &str) -> Zustellung {
 }
 
 pub fn freigabe() -> bool {
-    matches!(portal_stand(), PortalStand::Bereit { .. })
+    evdev_tasten::freigabe()
 }
 
-/// Linux: die globale Taste erneut beim Desktop anfragen.
-pub fn freigabe_anfragen() {
-    portal_neu_fragen();
+/// Linux: den Nutzer in die Gruppe „input“ aufnehmen, damit DictaFlow die
+/// Geräte unter `/dev/input` lesen darf. Danach ist Ab- und wieder Anmelden
+/// nötig. Im Flatpak läuft `pkexec` über `flatpak-spawn --host`.
+pub fn freigabe_anfragen() -> Result<(), String> {
+    let benutzer = std::env::var("USER").unwrap_or_else(|_| {
+        // SAFETY: getpwuid liefert einen statischen, gültigen Zeiger; der Name
+        // wird sofort kopiert, bevor ein weiterer Aufruf ihn überschreibt.
+        unsafe {
+            let pwd = libc::getpwuid(libc::geteuid());
+            if pwd.is_null() {
+                String::new()
+            } else {
+                std::ffi::CStr::from_ptr((*pwd).pw_name)
+                    .to_string_lossy()
+                    .into_owned()
+            }
+        }
+    });
+    let mut zeile = aufruf("pkexec", im_flatpak());
+    zeile.extend(["usermod", "-aG", "input", &benutzer].map(str::to_string));
+    let status = Command::new(&zeile[0])
+        .args(&zeile[1..])
+        .stdin(Stdio::null())
+        .status()
+        .map_err(|f| format!("pkexec startet nicht: {f}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Die Freigabe wurde nicht erteilt (abgebrochen oder fehlgeschlagen).".into())
+    }
 }
 
 pub fn mikrofon_einstellungen() {
@@ -352,39 +385,79 @@ pub fn portal_stand() -> PortalStand {
         .unwrap_or(PortalStand::Aus)
 }
 
-pub struct Tasten;
+/// Push-to-Talk-Taste. Nutzt evdev, wenn ein Gerät lesbar ist; sonst (kein
+/// Lesezugriff und keine Freigabe) das Desktop-Portal wie bisher.
+pub struct Tasten {
+    evdev: Option<evdev_tasten::Tasten>,
+}
 
 impl Tasten {
-    /// Meldet eine Taste beim Desktop-Portal an. Die Taste selbst wählt der
-    /// Nutzer im Dialog des Desktops; `taste` gilt nur auf Mac/Windows.
     pub fn starten(
-        _taste: Taste,
+        taste: Taste,
         ziel: Sender<Ereignis>,
         wecken: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
+        if freigabe() {
+            return evdev_tasten::Tasten::starten(taste, ziel, wecken)
+                .map(|evdev| Self { evdev: Some(evdev) });
+        }
+        // Portal-Fallback: die Taste vergibt der Desktop im Dialog — nur wenn
+        // der Nutzer das ausdrücklich gewählt hat (sonst Freigabe-Karte).
+        if !KURZBEFEHL_ERLAUBT.load(Ordering::SeqCst) {
+            return Some(Self { evdev: None });
+        }
         *PORTAL_ZIEL.lock().ok()? = Some(PortalZiel { ziel, wecken });
         if !PORTAL_LAEUFT.load(Ordering::SeqCst) {
             portal_starten();
         }
-        Some(Self)
+        Some(Self { evdev: None })
     }
 
     pub fn unten(&self) -> Option<bool> {
-        None
+        self.evdev.as_ref().and_then(|e| e.unten())
     }
 }
 
 impl Drop for Tasten {
-    /// Die Sitzung bleibt (sonst fragte der Desktop beim nächsten Einschalten
-    /// erneut); nur die Ereignisse gehen ins Leere.
+    /// Die Portal-Sitzung bleibt (sonst fragte der Desktop beim nächsten
+    /// Einschalten erneut); nur die Ereignisse gehen ins Leere. Bei evdev
+    /// beendet der Drop den Lesefaden.
     fn drop(&mut self) {
-        if let Ok(mut g) = PORTAL_ZIEL.lock() {
-            *g = None;
+        if self.evdev.is_none() {
+            if let Ok(mut g) = PORTAL_ZIEL.lock() {
+                *g = None;
+            }
         }
     }
 }
 
+/// „Taste aufnehmen“ über evdev: erste Taste oder Maustaste ab der mittleren;
+/// Esc meldet `None`, Links-/Rechtsklick wird ignoriert.
+pub struct Lauscher {
+    // Nur zum Aufräumen gehalten (Drop beendet den Lesefaden).
+    _innen: evdev_tasten::Lauscher,
+}
+
+impl Lauscher {
+    pub fn starten(
+        ziel: Sender<Option<Taste>>,
+        wecken: Arc<dyn Fn() + Send + Sync>,
+    ) -> Option<Self> {
+        // Ohne lesbare Geräte (Portal-Fallback) lässt sich keine Taste aufnehmen.
+        if !freigabe() {
+            return None;
+        }
+        evdev_tasten::Lauscher::starten(ziel, wecken).map(|_innen| Lauscher { _innen })
+    }
+}
+
 /// „Erneut fragen“: alte Sitzung beenden, neue mit neuem Dialog.
+static KURZBEFEHL_ERLAUBT: AtomicBool = AtomicBool::new(false);
+
+pub fn kurzbefehl_erlauben(an: bool) {
+    KURZBEFEHL_ERLAUBT.store(an, Ordering::SeqCst);
+}
+
 pub fn portal_neu_fragen() {
     portal_starten();
 }

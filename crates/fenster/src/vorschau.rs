@@ -7,8 +7,8 @@ use dictaflow_domain::katalog::{self, Motor};
 use dictaflow_domain::verlauf::{Eintrag, Verlauf, APPLE_EPOCHE};
 
 use crate::modell::{
-    Bereich, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen, OffenerAbschnitt,
-    Plattform, Statistik, BALKEN,
+    Bereich, FreigabeStand, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen,
+    OffenerAbschnitt, Plattform, Statistik, BALKEN,
 };
 
 pub const BRIEF: &str = "Liebe Frau Albrecht,\n\nvielen Dank für Ihre schnelle Rückmeldung. Wie besprochen schicke ich Ihnen die überarbeitete Fassung bis Freitag. Die offenen Punkte zur Gliederung klären wir am besten in einem kurzen Telefonat Anfang nächster Woche.\n\nHerzliche Grüße";
@@ -118,12 +118,15 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     einst.hinweis = None;
     einst.offen = Offen::Einstellungen(crate::modell::Reiter::PushToTalk);
     if plattform == Plattform::Linux {
-        // Linux: die Taste vergibt der Desktop; die Zeile zeigt, welche.
+        // Linux: dieselbe Tastenwahl wie auf Mac/Windows (evdev lesbar).
         einst.einstellungen.ptt_an = true;
-        einst.portal = dictaflow_domain::ptt::PortalStand::Bereit {
-            taste: Some("Meta+Leertaste".into()),
-        };
     }
+    let mut einst_freigabe = einst.clone();
+    einst_freigabe.einstellungen.ptt_an = true;
+    einst_freigabe.ptt_freigabe = false;
+    einst_freigabe.linux_freigabe = FreigabeStand::Fehlt;
+    let mut einst_neuanmeldung = einst_freigabe.clone();
+    einst_neuanmeldung.linux_freigabe = FreigabeStand::Neuanmeldung;
     let mut einst_m = einst.clone();
     einst_m.offen = Offen::Einstellungen(crate::modell::Reiter::Modelle);
 
@@ -172,7 +175,7 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     angesehen.bereich = Bereich::Gespraeche;
     angesehen.gespraech = GespraechZustand::Angesehen(gespraech_bsp());
 
-    vec![
+    let mut liste = vec![
         ("01-bereit", bereit, false),
         ("02-fertig", fertig.clone(), false),
         ("03-aufnahme", aufnahme, false),
@@ -196,7 +199,13 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         ("22-gespraech-laeuft", lauf.clone(), false),
         ("23-gespraech-laeuft-dunkel", lauf, true),
         ("24-gespraech-angesehen", angesehen, false),
-    ]
+    ];
+    // Die Freigabe-Karte gibt es nur unter Linux (Gruppe „input“).
+    if plattform == Plattform::Linux {
+        liste.push(("25-freigabe-linux", einst_freigabe, false));
+        liste.push(("26-freigabe-linux-neuanmeldung", einst_neuanmeldung, false));
+    }
+    liste
 }
 
 /// Ein Beispiel-Gespräch für die Vorschaubilder.

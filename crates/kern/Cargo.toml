@@ -64,3 +64,7 @@ cpal = { version = "0.18", features = ["pipewire"] }
 ashpd = { version = "0.11", default-features = false, features = ["tokio"] }
 tokio = { version = "1", features = ["rt", "macros", "time"] }
 futures-util = "0.3"
+# Push-to-Talk als echte Taste: liest /dev/input/event* (nur lesen, kein grab),
+# weil das Desktop-Portal einzelne Modifikatortasten nicht als
+# Halten-und-Loslassen-Kürzel melden kann (KDE Bug 484525, GNOME erst ab 48).
+evdev = "0.12"
