@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.3.1" date="2026-12-07">
+      <description><p>Windows: push-to-talk no longer stops after a fraction of a second while the key is still held, and it is switched on right after installation.</p></description>
+    </release>
     <release version="0.3.0" date="2026-12-04">
       <description><p>New: transcribe conversations (calls and meetings) locally. Your microphone is transcribed as “you”, the system audio as “others” — shown as a chat with timestamps. Everything stays on the device and only text is saved.</p></description>
     </release>
