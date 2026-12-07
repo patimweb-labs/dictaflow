@@ -76,6 +76,8 @@ fn als_mikrofon(host: cpal::HostId, b: &cpal::DeviceDescription) -> bool {
                     || id == "pulse"
                     || id.starts_with("sysdefault:")
             }
+            // Weitere Hosts (JACK, falls je eingeschaltet): nicht filtern.
+            #[allow(unreachable_patterns)]
             _ => true,
         }
     }
