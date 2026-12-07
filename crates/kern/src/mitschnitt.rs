@@ -142,10 +142,7 @@ fn name(d: &cpal::Device) -> Option<String> {
 }
 
 fn suchen(name: &str) -> Option<cpal::Device> {
-    mikrofon_host()
-        .input_devices()
-        .ok()?
-        .find(|d| self::name(d).as_deref() == Some(name))
+    crate::system::mikrofon_suchen(name)
 }
 
 /// Öffnet das gewählte Mikrofon (oder das Standardgerät) und hängt 16-kHz-Mono-

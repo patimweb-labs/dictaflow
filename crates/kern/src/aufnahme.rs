@@ -78,21 +78,16 @@ fn name(d: &cpal::Device) -> Option<String> {
 /// (Sennheiser Profile beim Wechsel auf einen USB-DAC, Protokoll 2026-12-03).
 const WARTEN_AUF_GERAET: std::time::Duration = std::time::Duration::from_millis(2_000);
 
-/// Die Eingabegeräte, nach Namen sortiert.
+/// Die Eingabegeräte, nach Namen sortiert (siehe [`crate::system::mikrofone`]).
 pub fn geraete() -> Vec<String> {
-    let mut namen: Vec<String> = mikrofon_host()
-        .input_devices()
-        .map(|g| g.filter_map(|d| name(&d)).collect())
-        .unwrap_or_default();
-    namen.sort();
-    namen.dedup();
-    namen
+    crate::system::mikrofone()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect()
 }
 
 pub fn standardgeraet() -> Option<String> {
-    mikrofon_host()
-        .default_input_device()
-        .and_then(|d| name(&d))
+    crate::system::mikrofon_standard()
 }
 
 impl Aufnahme {
@@ -332,13 +327,9 @@ pub fn pegel(proben: &[f32]) -> f32 {
     ((db + 62.0) / 60.0).clamp(0.0, 1.0)
 }
 
-/// Sucht ein Eingabegerät nach Namen, immer frisch beim Host: nach einem
-/// Gerätewechsel sind alte Handles ungültig.
+/// Sucht ein Eingabegerät nach Namen, immer frisch beim Host.
 fn suchen(name: &str) -> Option<cpal::Device> {
-    mikrofon_host()
-        .input_devices()
-        .ok()?
-        .find(|d| self::name(d).as_deref() == Some(name))
+    crate::system::mikrofon_suchen(name)
 }
 
 /// Wählt das Gerät, baut den Strom und startet ihn (im Audio-Thread). Fehlt

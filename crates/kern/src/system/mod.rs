@@ -32,20 +32,21 @@ pub use leiste::{Leiste, LeistenBefehl};
 
 /// Der cpal-Host für das Mikrofon (Diktat **und** Gesprächs-Mikrofonspur).
 ///
-/// Unter Linux bevorzugt [`cpal::default_host`] mit dem Feature `pipewire` das
-/// PipeWire-Backend — damit liefe das Mikrofon über PipeWire und hieße anders
-/// als bisher (ALSA). Deshalb hier ausdrücklich der ALSA-Host; nur der
-/// Systemton (`system::linux::systemton_oeffnen`) nutzt PipeWire. Überall
-/// sonst ist der Standard-Host richtig (CoreAudio auf macOS, WASAPI unter
-/// Windows).
+/// Linux: PipeWire, wenn es läuft (Fedora, Ubuntu ab 22.10, …). Dort heißen
+/// die Geräte wie in den Systemeinstellungen, werden geteilt statt exklusiv
+/// geöffnet, und „Standard“ folgt dem Standardeingang des Desktops. Über ALSA
+/// gab es dieselbe Karte mehrfach unter gleichem Namen (`hw:`, `plughw:`,
+/// `front:` …); gewählt wurde dann oft das rohe `hw:`-Gerät, das PipeWire
+/// schon belegt. ALSA bleibt der Rückfall ohne PipeWire. Sonst der Standard-
+/// Host (CoreAudio, WASAPI).
 pub fn mikrofon_host() -> cpal::Host {
     #[cfg(target_os = "linux")]
     {
-        // ALSA ist in cpal fest eingebaut (kein Feature-Flag, kein Daemon
-        // nötig) und war vor dem PipeWire-Feature der Standard-Host.
+        if let Ok(host) = cpal::host_from_id(cpal::HostId::PipeWire) {
+            return host;
+        }
         match cpal::host_from_id(cpal::HostId::Alsa) {
             Ok(host) => host,
-            // Letzter Ausweg, falls ALSA wider Erwarten nicht greift.
             Err(_) => cpal::default_host(),
         }
     }
@@ -53,6 +54,147 @@ pub fn mikrofon_host() -> cpal::Host {
     {
         cpal::default_host()
     }
+}
+
+/// Taugt das Gerät als Mikrofon in der Auswahl? Nur unter Linux wird gefiltert:
+/// PipeWire listet auch Ausgänge (als „Duplex“, zum Mitschneiden) und eigene
+/// Platzhalter; ALSA listet jede Karte über viele Zugänge.
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn als_mikrofon(host: cpal::HostId, b: &cpal::DeviceDescription) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        match host {
+            cpal::HostId::PipeWire => {
+                b.direction() == cpal::DeviceDirection::Input
+                    && !b.name().starts_with("default_")
+                    && b.driver() != Some("client-node")
+            }
+            cpal::HostId::Alsa => {
+                let id = b.driver().unwrap_or("");
+                id == "default"
+                    || id == "pipewire"
+                    || id == "pulse"
+                    || id.starts_with("sysdefault:")
+            }
+            _ => true,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Die wählbaren Mikrofone mit eindeutigem Anzeigenamen, nach Namen sortiert.
+/// Tragen zwei Geräte denselben Namen (zwei gleiche USB-Mikrofone), bekommt
+/// das zweite eine Nummer — sonst wäre es nie wählbar.
+pub fn mikrofone() -> Vec<(String, cpal::Device)> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = mikrofon_host();
+    let id = host.id();
+    let Ok(alle) = host.input_devices() else {
+        return Vec::new();
+    };
+    let mut liste: Vec<(String, cpal::Device)> = alle
+        .filter_map(|d| {
+            let b = d.description().ok()?;
+            als_mikrofon(id, &b).then(|| (b.name().trim().to_string(), d))
+        })
+        .filter(|(n, _)| !n.is_empty())
+        .collect();
+    liste.sort_by(|a, b| a.0.cmp(&b.0));
+    let namen = eindeutig(liste.iter().map(|(n, _)| n.clone()).collect());
+    liste
+        .into_iter()
+        .zip(namen)
+        .map(|((_, d), n)| (n, d))
+        .collect()
+}
+
+/// Gleiche Namen bekommen ab dem zweiten eine Nummer: „X“, „X (2)“, „X (3)“.
+fn eindeutig(namen: Vec<String>) -> Vec<String> {
+    let mut gesehen: Vec<String> = Vec::new();
+    for name in namen {
+        let mut neu = name.clone();
+        let mut n = 2;
+        while gesehen.contains(&neu) {
+            neu = format!("{name} ({n})");
+            n += 1;
+        }
+        gesehen.push(neu);
+    }
+    gesehen
+}
+
+#[cfg(test)]
+mod mikrofon_tests {
+    use super::*;
+
+    #[test]
+    fn gleiche_namen_werden_eindeutig() {
+        let n = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            eindeutig(n(&["Headset", "Headset", "USB", "Headset"])),
+            n(&["Headset", "Headset (2)", "USB", "Headset (3)"])
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_zeigt_nur_echte_eingaenge() {
+        use cpal::{DeviceDescriptionBuilder, DeviceDirection, HostId};
+        let pw = |name: &str, richtung, fabrik: &str| {
+            DeviceDescriptionBuilder::new(name)
+                .direction(richtung)
+                .driver(fabrik)
+                .build()
+        };
+        let quelle = pw(
+            "Sennheiser Profile Mono",
+            DeviceDirection::Input,
+            "api.alsa.pcm.source",
+        );
+        let ausgang = pw("Lautsprecher", DeviceDirection::Duplex, "api.alsa.pcm.sink");
+        let strom = pw("Firefox", DeviceDirection::Input, "client-node");
+        let platzhalter = pw("default_input", DeviceDirection::Input, "");
+        assert!(als_mikrofon(HostId::PipeWire, &quelle));
+        assert!(!als_mikrofon(HostId::PipeWire, &ausgang));
+        assert!(!als_mikrofon(HostId::PipeWire, &strom));
+        assert!(!als_mikrofon(HostId::PipeWire, &platzhalter));
+
+        let alsa = |id: &str| {
+            DeviceDescriptionBuilder::new("HD-Audio Generic")
+                .direction(DeviceDirection::Duplex)
+                .driver(id)
+                .build()
+        };
+        assert!(als_mikrofon(HostId::Alsa, &alsa("default")));
+        assert!(als_mikrofon(HostId::Alsa, &alsa("sysdefault:CARD=Generic")));
+        assert!(!als_mikrofon(HostId::Alsa, &alsa("hw:CARD=Generic,DEV=0")));
+        assert!(!als_mikrofon(
+            HostId::Alsa,
+            &alsa("front:CARD=Generic,DEV=0")
+        ));
+    }
+}
+
+/// Das Mikrofon mit diesem Anzeigenamen, frisch beim Host gesucht (nach einem
+/// Gerätewechsel sind alte Handles ungültig).
+pub fn mikrofon_suchen(name: &str) -> Option<cpal::Device> {
+    mikrofone()
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, d)| d)
+}
+
+/// Der Name des Standardeingangs, wie er in [`mikrofone`] steht. `None`, wenn
+/// er sich nicht zuordnen lässt (PipeWire: „Standard“ ist dort ein Platzhalter,
+/// der dem Desktop folgt) — dann nimmt die Aufnahme einfach den Standard.
+pub fn mikrofon_standard() -> Option<String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let d = mikrofon_host().default_input_device()?;
+    let name = d.description().ok()?.name().trim().to_string();
+    mikrofone().into_iter().map(|(n, _)| n).find(|n| *n == name)
 }
 
 /// Was mit dem Text passiert ist — damit die Oberfläche Wahres sagt.
