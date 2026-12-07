@@ -668,7 +668,12 @@ unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARA
                             && ctx.taste == Taste::WahlRechts
                             && ctx.unten.load(Ordering::SeqCst)) =>
                 {
-                    ctx.taste == Taste::WahlRechts
+                    // Nur das Drücken verschlucken, nie das Loslassen: Die erste
+                    // erfundene Strg kann schon zu Windows durchgelaufen sein
+                    // (erkannt wird AltGr erst an der folgenden Alt). Ein
+                    // verschlucktes Loslassen ließe Strg für Windows dauerhaft
+                    // gedrückt; ein Loslassen ohne Drücken ist harmlos.
+                    ctx.taste == Taste::WahlRechts && unten
                 }
                 Some(ctx) => {
                     let ohne_strg = vk == VK_RMENU as i32 && strg_gehoert_zu_altgr(info.time);

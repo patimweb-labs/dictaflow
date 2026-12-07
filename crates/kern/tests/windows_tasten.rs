@@ -116,6 +116,12 @@ fn altgr_startet_ohne_kuerzel_und_bleibt_bei_wiederholung() {
         ereignisse.push(e);
     }
     drop(tasten);
+    // Strg darf für Windows nicht hängen bleiben (verschlucktes Loslassen).
+    // SAFETY: liest nur den Tastenzustand.
+    let strg = unsafe {
+        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(VK_LCONTROL as i32)
+    };
+    assert!(strg >= 0, "linke Strg hängt nach AltGr");
     let erstes = ereignisse
         .iter()
         .find(|e| matches!(e, Ereignis::Taste { unten: true, .. }));

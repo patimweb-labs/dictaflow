@@ -18,6 +18,7 @@ use dictaflow_domain::ptt::{Ereignis, PortalStand};
 use super::Zustellung;
 use crate::protokoll;
 
+#[path = "linux_evdev.rs"]
 mod linux_evdev;
 use linux_evdev as evdev_tasten;
 
