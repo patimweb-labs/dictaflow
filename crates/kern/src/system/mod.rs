@@ -268,6 +268,13 @@ pub fn portal_stand() -> dictaflow_domain::ptt::PortalStand {
     }
 }
 
+/// Linux: den Desktop-Dialog für die Portal-Taste erneut öffnen (Fallback,
+/// wenn evdev nicht lesbar ist). Auf anderen Plattformen ohne Wirkung.
+pub fn portal_neu_fragen() {
+    #[cfg(target_os = "linux")]
+    linux::portal_neu_fragen();
+}
+
 /// Linux: DictaFlow läuft über XWayland (X11), wenn es das gibt. Wayland
 /// selbst erlaubt keinem Fenster, sich zu verstecken (winit: `set_visible`
 /// ist dort leer) und kein minimiertes Fenster zurückzuholen — Schließen in
@@ -310,7 +317,9 @@ pub fn freigabe() -> bool {
 }
 
 /// Fragt nach der Freigabe bzw. öffnet die passende Systemeinstellung.
-pub fn freigabe_anfragen() {
+/// Unter Linux: fügt den Nutzer der Gruppe „input“ hinzu (`pkexec`) und
+/// meldet `Err`, wenn das nicht klappt (z. B. abgebrochen).
+pub fn freigabe_anfragen() -> Result<(), String> {
     plattform::freigabe_anfragen()
 }
 
@@ -388,12 +397,14 @@ impl Tasten {
 
 /// Wartet auf die nächste Taste oder Maustaste (Einstellung „Taste aufnehmen“).
 /// Esc meldet `None`. `None` als Rückgabe: die Plattform kann das nicht
-/// (Linux: die Taste vergibt der Desktop).
+/// (unter Linux nur im Portal-Fallback, wenn kein Gerät lesbar ist).
 pub struct Lauscher {
     #[cfg(target_os = "macos")]
     _innen: mac::Lauscher,
     #[cfg(target_os = "windows")]
     _innen: windows::Lauscher,
+    #[cfg(target_os = "linux")]
+    _innen: linux::Lauscher,
 }
 
 impl Lauscher {
@@ -415,10 +426,10 @@ impl Lauscher {
 
     #[cfg(target_os = "linux")]
     pub fn starten(
-        _ziel: std::sync::mpsc::Sender<Option<Taste>>,
-        _wecken: std::sync::Arc<dyn Fn() + Send + Sync>,
+        ziel: std::sync::mpsc::Sender<Option<Taste>>,
+        wecken: std::sync::Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
-        None
+        linux::Lauscher::starten(ziel, wecken).map(|_innen| Self { _innen })
     }
 }
 

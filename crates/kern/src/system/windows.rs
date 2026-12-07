@@ -984,7 +984,9 @@ pub fn freigabe() -> bool {
     true
 }
 
-pub fn freigabe_anfragen() {}
+pub fn freigabe_anfragen() -> Result<(), String> {
+    Ok(())
+}
 
 pub fn mikrofon_einstellungen() {
     let _ = std::process::Command::new("cmd")
