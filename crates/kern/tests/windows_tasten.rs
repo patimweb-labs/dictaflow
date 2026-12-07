@@ -149,3 +149,23 @@ fn taste_aufnehmen_nimmt_altgr_statt_strg() {
     drop(lauscher);
     assert_eq!(gefunden, Ok(Some(Taste::WahlRechts)));
 }
+
+/// Halten über die Wächter-Zeit hinaus: Die App fragt alle 400 ms, ob die
+/// Taste noch unten ist. Vorher kam über `GetAsyncKeyState` „oben“ zurück
+/// (die Taste wird verschluckt) und jede Aufnahme endete nach ~0,8 s.
+#[test]
+fn gehaltene_taste_bleibt_fuer_den_waechter_unten() {
+    let _reihe = reihe();
+    let (tx, _rx) = channel();
+    let tasten = Tasten::starten(Taste::BefehlRechts, tx, Arc::new(|| {})).expect("Tasten");
+    std::thread::sleep(Duration::from_millis(300));
+    druecken(VK_RCONTROL, false, true);
+    for _ in 0..3 {
+        std::thread::sleep(Duration::from_millis(400));
+        assert_eq!(tasten.unten(), Some(true), "Wächter sieht die Taste nicht");
+    }
+    druecken(VK_RCONTROL, true, true);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(tasten.unten(), Some(false));
+    drop(tasten);
+}
