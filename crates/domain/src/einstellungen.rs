@@ -348,6 +348,15 @@ impl Einstellungen {
     /// Kennt der Motor die gespeicherte Modell-ID nicht mehr (Modell entfernt,
     /// leere Voreinstellung oder falscher Motor), wird stillschweigend auf das
     /// eine Modell des Motors umgestellt — kein Fehler, kein Datenverlust.
+    /// Beim allerersten Start: Push-to-Talk gleich einschalten, wo dafür keine
+    /// Freigabe nötig ist (Windows). Sonst stand nach der Installation „aus“
+    /// da, ohne dass etwas danach fragte — die Taste tat einfach nichts.
+    pub fn erster_start(&mut self, braucht_freigabe: bool) {
+        if !braucht_freigabe {
+            self.ptt_an = true;
+        }
+    }
+
     pub fn modell_bereinigen(&mut self, motor: Motor) {
         if katalog::finden(motor, &self.modell).is_none() {
             self.modell = katalog::standard(motor).id.to_string();
@@ -369,6 +378,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(Einstellungen::aus_json(&e.als_json()), Some(e));
+    }
+
+    #[test]
+    fn erster_start_schaltet_ptt_nur_ohne_freigabe_ein() {
+        let mut ohne = Einstellungen::default();
+        ohne.erster_start(false);
+        assert!(ohne.ptt_an);
+        let mut mit = Einstellungen::default();
+        mit.erster_start(true);
+        assert!(!mit.ptt_an);
     }
 
     #[test]
