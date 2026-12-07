@@ -112,6 +112,34 @@ pub fn ton(start: bool) {
 
 /// Mit verstecktem Fenster verschwindet DictaFlow aus dem Dock und lebt nur in
 /// der Menüleiste; beim Zeigen kommt es zurück (nur macOS).
+/// Linux: Stand der globalen Taste beim Desktop-Portal; sonst immer `Aus`.
+pub fn portal_stand() -> dictaflow_domain::ptt::PortalStand {
+    #[cfg(target_os = "linux")]
+    {
+        linux::portal_stand()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        dictaflow_domain::ptt::PortalStand::Aus
+    }
+}
+
+/// Linux: DictaFlow läuft über XWayland (X11), wenn es das gibt. Wayland
+/// selbst erlaubt keinem Fenster, sich zu verstecken (winit: `set_visible`
+/// ist dort leer) und kein minimiertes Fenster zurückzuholen — Schließen in
+/// den Infobereich ginge also nicht. `DICTAFLOW_WAYLAND=1` erzwingt Wayland.
+pub fn x11_bevorzugen() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("DICTAFLOW_WAYLAND").is_none()
+}
+
+/// Lässt sich das Fenster verstecken (Schließen → Infobereich)? Nur unter
+/// reinem Wayland nicht; dann wird stattdessen minimiert.
+pub fn fenster_versteckbar() -> bool {
+    !cfg!(target_os = "linux") || x11_bevorzugen() || std::env::var_os("WAYLAND_DISPLAY").is_none()
+}
+
 pub fn im_dock(zeigen: bool) {
     plattform::im_dock(zeigen)
 }

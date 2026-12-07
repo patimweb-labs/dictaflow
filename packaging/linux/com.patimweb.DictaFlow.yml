@@ -10,10 +10,11 @@ sdk: org.freedesktop.Sdk
 command: dictaflow
 
 finish-args:
-  # Fenster über Wayland, sonst X11; DBus für Infobereich und Portal.
+  # Fenster über XWayland (X11): nur dort lässt es sich in den Infobereich
+  # verstecken; Wayland als Rückfall. DBus für Infobereich und Portal.
   - --share=ipc
+  - --socket=x11
   - --socket=wayland
-  - --socket=fallback-x11
   # Mikrofon: cpal öffnet ALSA direkt; ohne Gerätezugriff findet es in der Sandbox nichts.
   - --device=all
   - --socket=pulseaudio

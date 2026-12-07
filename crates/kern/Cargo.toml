@@ -61,6 +61,6 @@ core-foundation = "0.10"
 # Der Monitor des Standard-Sinks erscheint über das PipeWire-Backend von cpal
 # als Eingabegerät (STREAM_CAPTURE_SINK); siehe system::systemton.
 cpal = { version = "0.18", features = ["pipewire"] }
-ashpd = { version = "0.10", default-features = false, features = ["tokio"] }
-tokio = { version = "1", features = ["rt", "macros"] }
+ashpd = { version = "0.11", default-features = false, features = ["tokio"] }
+tokio = { version = "1", features = ["rt", "macros", "time"] }
 futures-util = "0.3"

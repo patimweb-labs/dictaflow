@@ -5,13 +5,13 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
-use dictaflow_domain::ptt::Ereignis;
+use dictaflow_domain::ptt::{Ereignis, PortalStand};
 
 use super::Zustellung;
 use crate::protokoll;
@@ -209,10 +209,13 @@ fn einfuegen(name: &str, text: &str) -> Zustellung {
 }
 
 pub fn freigabe() -> bool {
-    PORTAL_AKTIV.load(Ordering::SeqCst)
+    matches!(portal_stand(), PortalStand::Bereit { .. })
 }
 
-pub fn freigabe_anfragen() {}
+/// Linux: die globale Taste erneut beim Desktop anfragen.
+pub fn freigabe_anfragen() {
+    portal_neu_fragen();
+}
 
 pub fn mikrofon_einstellungen() {
     for p in ["gnome-control-center", "systemsettings", "pavucontrol"] {
@@ -317,22 +320,52 @@ pub fn ortsversatz() -> i64 {
     tm.tm_gmtoff
 }
 
-static PORTAL_AKTIV: AtomicBool = AtomicBool::new(false);
+/// Wohin das Portal seine Ereignisse schickt. Es gibt nur EINE Sitzung je
+/// Programmlauf: Jede neue Sitzung öffnet beim Desktop einen neuen Dialog, und
+/// alte Sitzungen liefen früher weiter und schickten doppelte Ereignisse.
+struct PortalZiel {
+    ziel: Sender<Ereignis>,
+    wecken: Arc<dyn Fn() + Send + Sync>,
+}
+
+static PORTAL_ZIEL: Mutex<Option<PortalZiel>> = Mutex::new(None);
+static PORTAL_STAND: Mutex<PortalStand> = Mutex::new(PortalStand::Aus);
+/// Nummer der laufenden Sitzung; eine neue Nummer beendet die alte.
+static PORTAL_NUMMER: AtomicU64 = AtomicU64::new(0);
+static PORTAL_LAEUFT: AtomicBool = AtomicBool::new(false);
+
+fn stand_setzen(neu: PortalStand) {
+    if let Ok(mut g) = PORTAL_STAND.lock() {
+        *g = neu;
+    }
+    if let Ok(g) = PORTAL_ZIEL.lock() {
+        if let Some(z) = g.as_ref() {
+            (z.wecken)();
+        }
+    }
+}
+
+pub fn portal_stand() -> PortalStand {
+    PORTAL_STAND
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or(PortalStand::Aus)
+}
 
 pub struct Tasten;
 
 impl Tasten {
     /// Meldet eine Taste beim Desktop-Portal an. Die Taste selbst wählt der
-    /// Nutzer im Dialog des Desktops; `taste` gilt nur auf dem Mac.
+    /// Nutzer im Dialog des Desktops; `taste` gilt nur auf Mac/Windows.
     pub fn starten(
         _taste: Taste,
         ziel: Sender<Ereignis>,
         wecken: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
-        std::thread::Builder::new()
-            .name("portal-taste".into())
-            .spawn(move || portal(ziel, wecken))
-            .ok()?;
+        *PORTAL_ZIEL.lock().ok()? = Some(PortalZiel { ziel, wecken });
+        if !PORTAL_LAEUFT.load(Ordering::SeqCst) {
+            portal_starten();
+        }
         Some(Self)
     }
 
@@ -341,49 +374,128 @@ impl Tasten {
     }
 }
 
-fn portal(ziel: Sender<Ereignis>, wecken: Arc<dyn Fn() + Send + Sync>) {
+impl Drop for Tasten {
+    /// Die Sitzung bleibt (sonst fragte der Desktop beim nächsten Einschalten
+    /// erneut); nur die Ereignisse gehen ins Leere.
+    fn drop(&mut self) {
+        if let Ok(mut g) = PORTAL_ZIEL.lock() {
+            *g = None;
+        }
+    }
+}
+
+/// „Erneut fragen“: alte Sitzung beenden, neue mit neuem Dialog.
+pub fn portal_neu_fragen() {
+    portal_starten();
+}
+
+fn portal_starten() {
+    let nummer = PORTAL_NUMMER.fetch_add(1, Ordering::SeqCst) + 1;
+    PORTAL_LAEUFT.store(true, Ordering::SeqCst);
+    stand_setzen(PortalStand::Fragt);
+    let gestartet = std::thread::Builder::new()
+        .name("portal-taste".into())
+        .spawn(move || portal(nummer));
+    if gestartet.is_err() {
+        PORTAL_LAEUFT.store(false, Ordering::SeqCst);
+        stand_setzen(PortalStand::Fehlt("Thread startet nicht".into()));
+    }
+}
+
+fn portal(nummer: u64) {
     use ashpd::desktop::global_shortcuts::{GlobalShortcuts, NewShortcut};
     use futures_util::StreamExt;
     let Ok(rt) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
+        stand_setzen(PortalStand::Fehlt("keine Laufzeit".into()));
+        PORTAL_LAEUFT.store(false, Ordering::SeqCst);
         return;
     };
+    let aktuell = move || PORTAL_NUMMER.load(Ordering::SeqCst) == nummer;
     let start = Instant::now();
     let ergebnis = rt.block_on(async {
+        // Ohne Flatpak kennt das Portal die App nur über diese Anmeldung —
+        // erst dann merkt sich der Desktop die Taste über Neustarts hinweg.
+        if let Ok(id) = ashpd::AppID::try_from("com.patimweb.DictaFlow") {
+            if let Err(f) = ashpd::register_host_app(id).await {
+                protokoll!("portal: App-Anmeldung nicht möglich ({f})");
+            }
+        }
         let gs = GlobalShortcuts::new().await?;
         let sitzung = gs.create_session().await?;
-        gs.bind_shortcuts(
-            &sitzung,
-            &[NewShortcut::new("diktat", "Diktieren (halten)")],
-            None,
-        )
-        .await?;
         let runter = gs.receive_activated().await?.map(|_| true);
         let hoch = gs.receive_deactivated().await?.map(|_| false);
-        PORTAL_AKTIV.store(true, Ordering::SeqCst);
-        protokoll!("portal: globale Taste angemeldet");
+        let antwort = gs
+            .bind_shortcuts(
+                &sitzung,
+                &[NewShortcut::new("diktat", "Diktieren (halten)")],
+                None,
+            )
+            .await?
+            .response();
+        if !aktuell() {
+            return Ok(());
+        }
+        let gebunden = match antwort {
+            Ok(a) => a
+                .shortcuts()
+                .first()
+                .map(|s| s.trigger_description().to_owned()),
+            Err(f) => {
+                protokoll!("portal: Dialog ohne Taste beendet ({f})");
+                None
+            }
+        };
+        match gebunden {
+            Some(t) => {
+                protokoll!("portal: globale Taste angemeldet ({t})");
+                let taste = (!t.trim().is_empty()).then_some(t);
+                stand_setzen(PortalStand::Bereit { taste });
+            }
+            None => {
+                stand_setzen(PortalStand::OhneTaste);
+                return Ok(());
+            }
+        }
         let mut alles = futures_util::stream::select(runter, hoch);
-        while let Some(unten) = alles.next().await {
-            let ms = start.elapsed().as_millis() as u64;
-            if ziel
-                .send(Ereignis::Taste {
-                    unten,
-                    andere: false,
-                    ms,
-                })
-                .is_err()
-            {
+        loop {
+            let naechstes = tokio::time::timeout(Duration::from_millis(500), alles.next()).await;
+            if !aktuell() {
                 break;
             }
-            wecken();
+            let unten = match naechstes {
+                Ok(Some(u)) => u,
+                Ok(None) => break,
+                Err(_) => continue,
+            };
+            let ms = start.elapsed().as_millis() as u64;
+            if let Ok(g) = PORTAL_ZIEL.lock() {
+                if let Some(z) = g.as_ref() {
+                    if z.ziel
+                        .send(Ereignis::Taste {
+                            unten,
+                            andere: false,
+                            ms,
+                        })
+                        .is_ok()
+                    {
+                        (z.wecken)();
+                    }
+                }
+            }
         }
+        let _ = sitzung.close().await;
         Ok::<(), ashpd::Error>(())
     });
-    PORTAL_AKTIV.store(false, Ordering::SeqCst);
+    if !aktuell() {
+        return;
+    }
+    PORTAL_LAEUFT.store(false, Ordering::SeqCst);
     if let Err(f) = ergebnis {
         protokoll!("portal: keine globale Taste ({f}) — dictaflow --toggle benutzen");
+        stand_setzen(PortalStand::Fehlt(f.to_string()));
     }
 }
 

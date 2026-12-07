@@ -1,6 +1,7 @@
 //! Der Kopf der Hauptspalte: Status rechts, sonst Ziehfläche des Fensters.
 
 use dictaflow_domain::einstellungen::Einfuegen;
+use dictaflow_domain::ptt::PortalStand;
 use dictaflow_oberflaeche::bausteine::{self, iconknopf, knopf, pille, schalter, Knopfart};
 use dictaflow_oberflaeche::egui::{
     self, pos2, vec2, Align, CornerRadius, Layout, Rect, Sense, Stroke, Ui,
@@ -112,8 +113,16 @@ fn ptt_text(m: &Modell) -> String {
     let e = &m.einstellungen;
     if !e.ptt_an {
         "Push-to-Talk aus".into()
+    } else if m.portal == PortalStand::Fragt {
+        "Taste wird angefragt …".into()
     } else if !m.ptt_freigabe {
-        "Freigabe fehlt".into()
+        if m.plattform == Plattform::Linux {
+            "Taste fehlt".into()
+        } else {
+            "Freigabe fehlt".into()
+        }
+    } else if let PortalStand::Bereit { taste: Some(t) } = &m.portal {
+        format!("{t} halten")
     } else {
         match &e.ziel_name {
             Some(ziel) if e.ziel_app.is_some() => {
@@ -271,7 +280,11 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
             let text = if m.plattform == Plattform::Mac {
                 "macOS muss DictaFlow die Bedienungshilfen erlauben, damit Tasten erkannt und Text eingefügt werden."
             } else {
-                "Dein Desktop bietet keine globale Taste an. Leg in den Systemeinstellungen ein Tastenkürzel auf „dictaflow --toggle“."
+                match &m.portal {
+                    PortalStand::Fragt | PortalStand::Aus => "Dein Desktop fragt gleich nach der Taste fürs Diktieren — bitte im Dialog eine Taste festlegen und bestätigen.",
+                    PortalStand::OhneTaste => "Im Dialog wurde keine Taste festgelegt. Frag erneut und leg eine Taste fest.",
+                    PortalStand::Bereit { .. } | PortalStand::Fehlt(_) => "Dein Desktop bietet keine globale Taste an. Leg in den Systemeinstellungen ein Tastenkürzel auf „dictaflow --toggle“.",
+                }
             };
             ui.horizontal_top(|ui| {
                 Icon::Hinweis.malen(ui, Rect::from_min_size(ui.cursor().min + vec2(0.0, 2.0), vec2(12.0, 12.0)), f.warnung_normal);
@@ -292,6 +305,11 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
                         a.push(Aktion::NeuStarten);
                     }
                 });
+            } else if m.plattform == Plattform::Linux && m.portal == PortalStand::OhneTaste {
+                ui.add_space(8.0);
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Erneut fragen", true).clicked() {
+                    a.push(Aktion::FreigabeAnfragen);
+                }
             }
         });
 }

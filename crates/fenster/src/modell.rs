@@ -209,6 +209,8 @@ pub struct Modell {
     /// Push-to-Talk-Taste wird gehalten (Aufnahme für eine fremde App).
     pub ptt_gehalten: bool,
     pub ptt_freigabe: bool,
+    /// Linux: Stand der globalen Taste beim Desktop-Portal.
+    pub portal: dictaflow_domain::ptt::PortalStand,
     /// Laufende Apps (Name, Kennung) für die feste Ziel-App.
     pub laufende_apps: Vec<(String, String)>,
     pub beim_anmelden: bool,
@@ -271,6 +273,7 @@ impl Modell {
             live: false,
             ptt_gehalten: false,
             ptt_freigabe: true,
+            portal: Default::default(),
             hud: false,
             taste_aufnehmen: false,
             laufende_apps: Vec::new(),

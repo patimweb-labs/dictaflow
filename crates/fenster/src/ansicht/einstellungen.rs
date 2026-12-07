@@ -3,6 +3,7 @@
 
 use dictaflow_domain::einstellungen::Einfuegen;
 use dictaflow_domain::katalog::{self, Motor, SPRACHEN};
+use dictaflow_domain::ptt::PortalStand;
 use dictaflow_oberflaeche::bausteine::{
     self, abzeichen, fortschritt, knopf, schalter, textknopf, Knopfart,
 };
@@ -317,6 +318,29 @@ fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 a.push(Aktion::PttAn(an));
             }
         });
+        if m.plattform == Plattform::Linux && e.ptt_an {
+            zeile(ui, f, true, "Taste", |ui| {
+                let text = match &m.portal {
+                    PortalStand::Bereit { taste: Some(t) } => t.clone(),
+                    PortalStand::Bereit { taste: None } => "vom Desktop vergeben".into(),
+                    PortalStand::Fragt | PortalStand::Aus => "wird angefragt …".into(),
+                    PortalStand::OhneTaste => "keine festgelegt".into(),
+                    PortalStand::Fehlt(_) => "nicht verfügbar".into(),
+                };
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Erneut fragen", m.portal != PortalStand::Fragt)
+                    .on_hover_text("Öffnet den Dialog deines Desktops erneut. Ändern geht auch in den Systemeinstellungen unter Tastenkürzel.")
+                    .clicked()
+                {
+                    a.push(Aktion::FreigabeAnfragen);
+                }
+                ui.add_space(8.0);
+                ui.label(
+                    egui::RichText::new(text)
+                        .font(schrift(12.0))
+                        .color(f.text_muted),
+                );
+            });
+        }
         if m.plattform.waehlt_taste() {
             zeile(ui, f, true, "Taste", |ui| {
                 wahl::tastenwahl(ui, m, f, a, e.ptt_an)

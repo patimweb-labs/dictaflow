@@ -163,6 +163,7 @@ impl App {
         let c = ctx.clone();
         dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint()));
         m.ptt_freigabe = system::freigabe();
+        m.portal = system::portal_stand();
         let mut app = Self {
             m,
             tx,
@@ -1773,7 +1774,12 @@ impl App {
             && ctx.input(|i| i.viewport().close_requested())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            if system::fenster_versteckbar() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            } else {
+                // Reines Wayland: Verstecken geht dort nicht, also minimieren.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+            }
             system::im_dock(false);
         }
         while let Ok(b) = self.befehle.try_recv() {
@@ -1793,10 +1799,18 @@ impl App {
                 }
             }
         }
+        // Linux: der Portal-Dialog meldet sich sofort (das Portal weckt die
+        // Oberfläche), nicht erst beim nächsten 2-s-Blick.
+        let portal = system::portal_stand();
+        if portal != self.m.portal {
+            self.m.portal = portal;
+            self.m.ptt_freigabe = system::freigabe();
+        }
         if self.letzte_pruefung.elapsed() >= Duration::from_secs(2) {
             self.letzte_pruefung = Instant::now();
             let vorher = self.m.ptt_freigabe;
             self.m.ptt_freigabe = system::freigabe();
+            self.m.portal = system::portal_stand();
             if !vorher && self.m.ptt_freigabe {
                 self.tasten = None;
                 self.tasten_pruefen();

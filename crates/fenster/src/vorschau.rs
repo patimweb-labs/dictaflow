@@ -117,6 +117,13 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     let mut einst = fertig.clone();
     einst.hinweis = None;
     einst.offen = Offen::Einstellungen(crate::modell::Reiter::PushToTalk);
+    if plattform == Plattform::Linux {
+        // Linux: die Taste vergibt der Desktop; die Zeile zeigt, welche.
+        einst.einstellungen.ptt_an = true;
+        einst.portal = dictaflow_domain::ptt::PortalStand::Bereit {
+            taste: Some("Meta+Leertaste".into()),
+        };
+    }
     let mut einst_m = einst.clone();
     einst_m.offen = Offen::Einstellungen(crate::modell::Reiter::Modelle);
 

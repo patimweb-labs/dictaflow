@@ -17,6 +17,23 @@
 
 /// Kürzer gehalten ist ein Tippen.
 pub const MINDESTHALTEN_MS: u64 = 300;
+/// Linux: Stand der globalen Taste beim Desktop-Portal (GlobalShortcuts).
+/// Mac und Windows bleiben bei [`PortalStand::Aus`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum PortalStand {
+    /// Nicht angefragt (oder Plattform ohne Portal).
+    #[default]
+    Aus,
+    /// Der Dialog des Desktops ist offen.
+    Fragt,
+    /// Angemeldet; `taste` ist die Beschreibung des Desktops (z. B. „Meta+D“).
+    Bereit { taste: Option<String> },
+    /// Der Dialog wurde abgebrochen oder ohne Taste bestätigt.
+    OhneTaste,
+    /// Der Desktop bietet keine globale Taste an.
+    Fehlt(String),
+}
+
 /// Erst ab dieser Haltezeit erscheint die Anzeige — kurze Tipper flackern nicht.
 pub const ANZEIGE_AB_MS: u64 = 250;
 /// So viele Wächter-Takte mit losgelassener Taste beenden die Aufnahme.
