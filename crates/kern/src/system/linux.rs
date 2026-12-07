@@ -433,7 +433,10 @@ impl Drop for Tasten {
 
 /// „Taste aufnehmen“ über evdev: erste Taste oder Maustaste ab der mittleren;
 /// Esc meldet `None`, Links-/Rechtsklick wird ignoriert.
-pub struct Lauscher(evdev_tasten::Lauscher);
+pub struct Lauscher {
+    // Nur zum Aufräumen gehalten (Drop beendet den Lesefaden).
+    _innen: evdev_tasten::Lauscher,
+}
 
 impl Lauscher {
     pub fn starten(
@@ -444,7 +447,7 @@ impl Lauscher {
         if !freigabe() {
             return None;
         }
-        evdev_tasten::Lauscher::starten(ziel, wecken).map(Lauscher)
+        evdev_tasten::Lauscher::starten(ziel, wecken).map(|_innen| Lauscher { _innen })
     }
 }
 
