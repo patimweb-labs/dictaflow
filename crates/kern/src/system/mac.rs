@@ -3,7 +3,7 @@
 
 use std::os::raw::c_void;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -331,6 +331,12 @@ struct Ring {
     maske: usize,
     lesen: AtomicUsize,
     schreiben: AtomicUsize,
+    /// Zeitanker der ersten Probe: Nanosekunden seit `start`, 0 = noch keiner.
+    anker_ns: AtomicU64,
+    /// Gemeinsamer Nullpunkt, damit `anker_ns` wieder ein `Instant` ergibt.
+    start: Instant,
+    rate: u32,
+    kanaele: usize,
 }
 
 // SAFETY: Zugriffe sind über die Atomare gegeneinander abgesichert; der Puffer
@@ -338,18 +344,35 @@ struct Ring {
 unsafe impl Sync for Ring {}
 
 impl Ring {
-    fn neu(kapazitaet: usize) -> Ring {
+    fn neu(kapazitaet: usize, rate: u32, kanaele: usize) -> Ring {
         let kap = kapazitaet.next_power_of_two();
         Ring {
             puffer: std::cell::UnsafeCell::new(vec![0.0f32; kap].into_boxed_slice()),
             maske: kap - 1,
             lesen: AtomicUsize::new(0),
             schreiben: AtomicUsize::new(0),
+            anker_ns: AtomicU64::new(0),
+            start: Instant::now(),
+            rate,
+            kanaele,
         }
     }
 
-    /// IOProc: hängt Proben an, verwirft bei Überlauf das Älteste.
+    /// IOProc: hängt Proben an, verwirft bei Überlauf das Älteste. Beim ersten
+    /// Datenblock rechnet es den Zeitanker der Probe 0 aus.
     fn schieben(&self, v: &[f32]) {
+        if self.anker_ns.load(Ordering::Relaxed) == 0 && !v.is_empty() {
+            // Erster Callback mit Daten: Probe 0 liegt `n_roh` Geräte-Proben
+            // zurück (Proben pro Kanal in Geräterate).
+            let n_roh = v.len() / self.kanaele.max(1);
+            let dauer = n_roh as f64 / self.rate.max(1) as f64;
+            let t0 = Instant::now() - Duration::from_secs_f64(dauer);
+            let ns = t0
+                .checked_duration_since(self.start)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0);
+            self.anker_ns.store(ns, Ordering::Release);
+        }
         // SAFETY: nur der Erzeuger schreibt; der Index liegt garantiert in dem
         // Schlitz, den der Verbraucher gerade nicht liest (siehe `holen`).
         let puffer = unsafe { &mut *self.puffer.get() };
@@ -364,6 +387,16 @@ impl Ring {
             s = s.wrapping_add(1);
         }
         self.schreiben.store(s, Ordering::Release);
+    }
+
+    /// Zeitanker der ersten Probe, falls schon eine eingetroffen ist.
+    fn anker(&self) -> Option<Instant> {
+        let ns = self.anker_ns.load(Ordering::Acquire);
+        (ns != 0).then(|| self.start + Duration::from_nanos(ns))
+    }
+
+    fn rate(&self) -> u32 {
+        self.rate
     }
 
     /// Drainer: holt alles Verfügbare; `true` heißt: es gab etwas.
@@ -403,14 +436,18 @@ impl ProzessTap {
     /// Baut den Tap, das Aggregate-Gerät und den IOProc auf und startet die
     /// Übergabe an den Ringpuffer; kehrt sofort zurück. Bei jedem Fehler wird
     /// das bis dahin Aufgebaute wieder abgerissen.
-    fn starten(geteilt: &Arc<Mutex<super::SystemtonPuffer>>) -> Result<ProzessTap, String> {
+    fn starten(
+        geteilt: &Arc<Mutex<super::SystemtonPuffer>>,
+        geraet_uid: Option<&str>,
+    ) -> Result<ProzessTap, String> {
         if macos_version() < (14, 2) {
             return Err("Der Systemton braucht macOS 14.2 oder neuer".into());
         }
 
-        // 1) Tap beschreiben: alle Prozesse, Mono-Mixdown, das eigene
-        //    Prozessobjekt ausgeschlossen, privat und ungemutet.
-        let beschreibung = tap_beschreibung()
+        // 1) Tap beschreiben: alle Prozesse, Mono-Mixdown — oder nur das
+        //    gewählte Gerät — das eigene Prozessobjekt ausgeschlossen, privat
+        //    und ungemutet.
+        let beschreibung = tap_beschreibung(geraet_uid)
             .ok_or_else(|| "Der Systemton-Tap ließ sich nicht anlegen".to_string())?;
         let mut tap: AudioObjectID = 0;
         // SAFETY: `beschreibung` lebt während des Aufrufs, `tap` nimmt die ID.
@@ -425,8 +462,12 @@ impl ProzessTap {
         }
         let tap_uid = string_eigenschaft(tap, TAP_UID, GLOBAL)
             .ok_or_else(|| "Der Systemton-Tap meldet keine Kennung".to_string())?;
-        let clock_uid = standard_ausgang_uid()
-            .ok_or_else(|| "Kein Ausgabegerät für den Systemton-Takt gefunden".to_string())?;
+        // Das gewählte Gerät gibt den Takt vor; sonst die Standardausgabe.
+        let clock_uid = match geraet_uid {
+            Some(uid) => uid.to_string(),
+            None => standard_ausgang_uid()
+                .ok_or_else(|| "Kein Ausgabegerät für den Systemton-Takt gefunden".to_string())?,
+        };
 
         // 2) Privates Aggregate-Gerät mit dem Tap als Eingangsquelle.
         let sub = CFDictionary::from_CFType_pairs(&[(
@@ -538,7 +579,7 @@ impl ProzessTap {
 
         // 4) Ringpuffer + Drainer: der IOProc schiebt rohe Proben hinein, der
         //    Drainer rechnet um und hängt an den gemeinsamen Puffer an.
-        let ring = Arc::new(Ring::neu(rate as usize * 2));
+        let ring = Arc::new(Ring::neu(rate as usize * 2, rate, kanaele));
         let stopp = Arc::new(AtomicBool::new(false));
         {
             let geteilt = Arc::clone(geteilt);
@@ -641,11 +682,24 @@ fn drainierer(
     kanaele: usize,
 ) {
     let mut stueck = Vec::with_capacity(4096);
+    let mut verankert = false;
     loop {
         stueck.clear();
         let hatte = ring.holen(&mut stueck);
         if hatte {
-            super::systemton_anhaengen(&stueck, &geteilt, kanaele);
+            if !verankert {
+                // Zeitanker der ersten Probe übernehmen (der IOProc rechnet ihn
+                // aus, weil er die Sperre nicht anfassen darf).
+                if let Some(anker) = ring.anker() {
+                    if let Ok(mut g) = geteilt.lock() {
+                        if g.start.is_none() {
+                            g.start = Some(anker);
+                        }
+                    }
+                    verankert = true;
+                }
+            }
+            super::systemton_anhaengen(&stueck, &geteilt, kanaele, ring.rate());
         }
         if stopp.load(Ordering::Acquire) && ring.leer() {
             break;
@@ -656,11 +710,12 @@ fn drainierer(
     }
 }
 
-/// Legt die `CATapDescription` an: globaler Mono-Mixdown, eigenes Prozessobjekt
-/// ausgeschlossen, privat und ungemutet (der Nutzer hört weiter).
-fn tap_beschreibung() -> Option<Retained<AnyObject>> {
-    // In einem Autorelease-Pool, damit NSNumber/NSArray (autoreleased) nicht
-    // auf dem lang laufenden Thread zurückbleiben.
+/// Legt die `CATapDescription` an: globaler Mono-Mixdown oder nur das gewählte
+/// Gerät (`geraet_uid`), eigenes Prozessobjekt ausgeschlossen, privat und
+/// ungemutet (der Nutzer hört weiter).
+fn tap_beschreibung(geraet_uid: Option<&str>) -> Option<Retained<AnyObject>> {
+    // In einem Autorelease-Pool, damit NSNumber/NSArray/NSString (autoreleased)
+    // nicht auf dem lang laufenden Thread zurückbleiben.
     objc2::rc::autoreleasepool(|_| {
         let klasse = objc2::runtime::AnyClass::get(c"CATapDescription")?;
         // SAFETY: `alloc` liefert ein Objekt mit +1.
@@ -681,8 +736,25 @@ fn tap_beschreibung() -> Option<Retained<AnyObject>> {
             }
         };
         // SAFETY: `init…` übernimmt das +1 von `alloc`.
-        let obj: *mut AnyObject =
-            unsafe { objc2::msg_send![obj, initMonoGlobalTapButExcludeProcesses: liste] };
+        let obj: *mut AnyObject = match geraet_uid {
+            Some(uid) => {
+                let uid = NSString::from_str(uid);
+                // `initExcludingProcesses:andDeviceUID:withStream:` (macOS 14.2+):
+                // Tap auf das benannte Gerät, Stream 0, eigene Prozesse ausgeschlossen.
+                unsafe {
+                    objc2::msg_send![
+                        obj,
+                        initExcludingProcesses: liste,
+                        andDeviceUID: &*uid,
+                        withStream: 0isize
+                    ]
+                }
+            }
+            None => {
+                // Globaler Mono-Mixdown über alle Geräte (wie bisher).
+                unsafe { objc2::msg_send![obj, initMonoGlobalTapButExcludeProcesses: liste] }
+            }
+        };
         // SAFETY: +1 von `init` wird übernommen.
         let beschreibung = unsafe { Retained::from_raw(obj) }?;
         // SAFETY: einfache Eigenschaften des eigenen Objekts.
@@ -695,10 +767,25 @@ fn tap_beschreibung() -> Option<Retained<AnyObject>> {
     })
 }
 
+/// UID des Ausgabegeräts mit diesem Anzeigenamen; cpal liefert sie auf dem Mac
+/// über `DeviceTrait::id` (`kAudioDevicePropertyDeviceUID`).
+fn ausgabe_uid(name: &str) -> Option<String> {
+    use cpal::traits::DeviceTrait;
+    let d = super::ausgabegeraet_suchen(name)?;
+    d.id().ok().map(|i| i.id().to_string())
+}
+
 pub(crate) fn systemton_oeffnen(
     geteilt: &Arc<Mutex<super::SystemtonPuffer>>,
+    geraet: Option<&str>,
 ) -> Result<super::SystemtonStrom, String> {
-    ProzessTap::starten(geteilt).map(super::SystemtonStrom::Mac)
+    let uid = geraet.and_then(ausgabe_uid);
+    if let Some(name) = geraet {
+        if uid.is_none() {
+            crate::protokoll!("systemton: {name} fehlt, nehme Standardausgabe");
+        }
+    }
+    ProzessTap::starten(geteilt, uid.as_deref()).map(super::SystemtonStrom::Mac)
 }
 
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).

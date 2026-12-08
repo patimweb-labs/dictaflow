@@ -86,6 +86,18 @@ fn start(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         quellenkarte(ui, f, karten_breite, "Nur App", "folgt", false);
     });
 
+    ui.add_space(8.0);
+    ui.add(
+        egui::Label::new(
+            egui::RichText::new(
+                "Der Mitschnitt nimmt immer den gesamten Systemton auf — auch was auf Kopfhörern läuft. Die Lautsprecher-Wahl des Echo-Filters gilt nur fürs Diktat.",
+            )
+            .font(schrift(11.5))
+            .color(f.text_faint),
+        )
+        .wrap(),
+    );
+
     ui.add_space(14.0);
 
     // „Mein Mikrofon als Ich“.

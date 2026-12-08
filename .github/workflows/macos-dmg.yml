@@ -35,12 +35,18 @@ jobs:
 
       # Das eigene Signierzertifikat „DictaFlow“ in einen Wegwerf-Schlüsselbund:
       # gleiche Signatur bei jeder Version → macOS behält die Freigaben.
+      # Ein Tag-Lauf ohne Zertifikat bricht ab (0.3.2 war still ad-hoc signiert);
+      # bei manuellen/Branch-Läufen bleibt es bei der Warnung und ad-hoc.
       - name: Signierzertifikat laden
         env:
           ZERT_P12: ${{ secrets.MACOS_ZERT_P12 }}
           ZERT_PASSWORT: ${{ secrets.MACOS_ZERT_PASSWORT }}
         run: |
           if [ -z "$ZERT_P12" ]; then
+            if [ "${{ github.ref_type }}" = "tag" ]; then
+              echo "::error::Kein Signierzertifikat (MACOS_ZERT_P12 leer) — ein Release darf nicht ad-hoc signiert werden."
+              exit 1
+            fi
             echo "::warning::Kein Signierzertifikat — ad-hoc signiert, Freigaben gehen bei Updates verloren."
             exit 0
           fi
@@ -57,11 +63,19 @@ jobs:
           security find-identity -p codesigning "$KC"
 
       # Baut build/DictaFlow.app samt Swift-Brücke und PhononCoreML, signiert
-      # mit „DictaFlow“ (sonst ad-hoc).
+      # mit „DictaFlow“ (sonst ad-hoc). Bei Tag-Läufen muss die Signatur ein
+      # echtes Zertifikat tragen („certificate root“), sonst Abbruch.
       - name: App-Bündel bauen
         run: |
           ./Scripts/bundle-macos.sh
-          codesign -dr - build/DictaFlow.app
+          SIGNATUR="$(codesign -dr - build/DictaFlow.app 2>&1 || true)"
+          echo "$SIGNATUR"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            if ! echo "$SIGNATUR" | grep -q "certificate root"; then
+              echo "::error::Ad-hoc signiert — „certificate root“ fehlt in der Signatur."
+              exit 1
+            fi
+          fi
 
       - name: DMG bauen
         id: dmg

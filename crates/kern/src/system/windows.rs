@@ -1011,15 +1011,40 @@ pub(crate) fn systemton_hinweis() -> Option<&'static str> {
 
 /// Öffnet die Standardausgabe als Eingang: cpal schaltet auf WASAPI damit
 /// Loopback ein (cpal 0.18, siehe `AUDCLNT_STREAMFLAGS_LOOPBACK`), aufgenommen
-/// wird also, was der Rechner abspielt.
+/// wird also, was der Rechner abspielt. Mit `geraet` wird genau dieses
+/// Ausgabegerät als Loopback geöffnet (cpal `wasapi/mod.rs`: ein WASAPI-
+/// Ausgabegerät als Eingang schaltet Loopback transparent ein).
 pub(crate) fn systemton_oeffnen(
     geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+    geraet: Option<&str>,
 ) -> Result<super::SystemtonStrom, String> {
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    let host = cpal::default_host();
-    let device = host
-        .default_output_device()
-        .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?;
+    let host = super::mikrofon_host();
+    let mut ersatz = false;
+    let device = match geraet {
+        Some(name) => match super::ausgabegeraet_suchen(name) {
+            Some(d) => d,
+            None => {
+                ersatz = true;
+                host.default_output_device()
+                    .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?
+            }
+        },
+        None => host
+            .default_output_device()
+            .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?,
+    };
+    if ersatz {
+        let gefallen = device
+            .description()
+            .ok()
+            .map(|b| b.name().trim().to_string())
+            .unwrap_or_else(|| "Standardausgabe".into());
+        crate::protokoll!(
+            "systemton: {} fehlt, nehme {gefallen}",
+            geraet.unwrap_or_default()
+        );
+    }
     let config = device
         .default_output_config()
         .map_err(|e| format!("Das Ausgabegerät meldet kein nutzbares Format ({e})."))?;
@@ -1039,7 +1064,7 @@ pub(crate) fn systemton_oeffnen(
             device
                 .build_input_stream(
                     sc.clone(),
-                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele),
+                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele, rate),
                     bei_fehler,
                     None,
                 )

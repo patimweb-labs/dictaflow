@@ -216,6 +216,38 @@ fn zeile(ui: &mut Ui, f: &Farben, trenner: bool, titel: &str, rechts: impl FnOnc
     });
 }
 
+/// Wie [`zeile`], aber der Titel trägt einen Hinweis beim Überfahren.
+fn zeile_mit_hinweis(
+    ui: &mut Ui,
+    f: &Farben,
+    trenner: bool,
+    titel: &str,
+    hinweis: &str,
+    rechts: impl FnOnce(&mut Ui),
+) {
+    if trenner {
+        let r = ui.cursor();
+        ui.painter().hline(
+            r.left()..=(r.left() + ui.available_width()),
+            r.top(),
+            Stroke::new(1.0, f.border_subtle),
+        );
+    }
+    ui.horizontal(|ui| {
+        ui.set_min_height(38.0);
+        ui.label(
+            egui::RichText::new(titel)
+                .font(schrift(thema::FONT_SIZE_MD))
+                .color(f.text_default),
+        )
+        .on_hover_text(hinweis);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+            rechts(ui);
+        });
+    });
+}
+
 fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let k = m.modell();
     let fuss = format!("{} erkennt die Sprache selbst. Die Auswahl zeigt im Hauptfenster nur die Fehlerrate für deine Sprache.", k.titel);
@@ -288,6 +320,31 @@ fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 a.push(Aktion::EchoFiltern(an));
             }
         });
+        zeile_mit_hinweis(
+            ui,
+            f,
+            true,
+            "Lautsprecher",
+            "Nur was über dieses Gerät läuft, wird aus dem Mikrofon herausgerechnet. Mit Kopfhörer: hier nicht wählen oder Filter ausschalten.",
+            |ui| {
+                let mut namen: Vec<&str> = vec!["Standardausgabe"];
+                namen.extend(m.ausgaben.iter().map(String::as_str));
+                let aktuell = m
+                    .einstellungen
+                    .echo_ausgabe
+                    .as_deref()
+                    .filter(|n| m.ausgaben.iter().any(|g| g == n))
+                    .unwrap_or("Standardausgabe");
+                let aktiv = m.einstellungen.echo_filtern && !m.beschaeftigt();
+                if let Some(i) = wahl::aufklapp(ui, f, "Lautsprecher", aktuell, &namen, aktiv) {
+                    a.push(Aktion::EchoAusgabe(if i == 0 {
+                        None
+                    } else {
+                        Some(namen[i].to_string())
+                    }));
+                }
+            },
+        );
         zeile(
             ui,
             f,

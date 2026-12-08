@@ -245,6 +245,8 @@ pub struct Modell {
     pub aktueller_eintrag: Option<String>,
     pub geraete: Vec<String>,
     pub standardgeraet: Option<String>,
+    /// Wählbare Ausgabegeräte (Lautsprecher) für den Echo-Filter.
+    pub ausgaben: Vec<String>,
     pub problem: Option<Problem>,
     pub hinweis: Option<String>,
     pub offen: Offen,
@@ -305,6 +307,7 @@ impl Modell {
             aktueller_eintrag: None,
             geraete: Vec::new(),
             standardgeraet: None,
+            ausgaben: Vec::new(),
             problem: None,
             hinweis: None,
             offen: Offen::Nichts,
