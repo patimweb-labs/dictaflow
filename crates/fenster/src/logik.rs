@@ -244,6 +244,7 @@ impl App {
         app.alte_modelle_lesen();
         app.gespraeche_lesen();
         app.motor_starten();
+        system::rohe_eingabe_abmelden();
         app.tasten_pruefen();
         protokoll!("start: {} {:?}", env!("CARGO_PKG_VERSION"), MOTOR);
         // Entwicklerhilfe (CI-Probe): `DICTAFLOW_TASTE_AUFNEHMEN=1` startet

@@ -481,6 +481,14 @@ pub fn oeffnen(pfad: &std::path::Path) {
     }
 }
 
+/// Windows: die Raw-Input-Anmeldung der Fensterschicht (winit) zurücknehmen,
+/// sonst erreichen die globalen Tastenhaken nichts. Einmal nach dem Bau des
+/// Fensters aufrufen; auf Mac und Linux ohne Wirkung.
+pub fn rohe_eingabe_abmelden() {
+    #[cfg(target_os = "windows")]
+    plattform::rohe_eingabe_abmelden();
+}
+
 /// Startet die App neu (nach einer neuen Freigabe nötig).
 pub fn neu_starten() -> ! {
     if let Ok(ich) = std::env::current_exe() {

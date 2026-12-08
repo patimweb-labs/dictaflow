@@ -1071,6 +1071,49 @@ fn haken(art: i32, proc_: HOOKPROC, was: &str) -> HHOOK {
     h
 }
 
+// MARK: Raw Input der Fensterschicht
+
+/// winit meldet beim Bau der Ereignisschleife Raw Input für Maus und Tastatur
+/// an (`DeviceEvents::WhenFocused`, eframe ändert das nicht). Solange das gilt,
+/// rief Windows unsere Low-Level-Haken im selben Prozess nie auf: weder
+/// Push-to-Talk noch „Taste aufnehmen“ sahen eine Taste — obwohl die Haken
+/// gesetzt waren (nachgestellt in der CI mit der echten App). Gleicher Befund
+/// und gleiche Lösung bei Tauri (tao, `device_event_filter`). egui braucht
+/// die Geräteereignisse nicht (Tasten kommen über `WM_KEYDOWN`), also abmelden.
+pub fn rohe_eingabe_abmelden() {
+    use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
+    // HID: Seite „Generic Desktop“ (1), Maus (2), Tastatur (6).
+    let geraete = [
+        RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 2,
+            dwFlags: RIDEV_REMOVE,
+            hwndTarget: std::ptr::null_mut(),
+        },
+        RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 6,
+            dwFlags: RIDEV_REMOVE,
+            hwndTarget: std::ptr::null_mut(),
+        },
+    ];
+    // SAFETY: gültiges Feld, Größe passend.
+    let ok = unsafe {
+        RegisterRawInputDevices(
+            geraete.as_ptr(),
+            geraete.len() as u32,
+            std::mem::size_of::<RAWINPUTDEVICE>() as u32,
+        )
+    };
+    if ok == 0 {
+        // SAFETY: liest nur den letzten Fehler dieses Fadens.
+        let fehler = unsafe { GetLastError() };
+        protokoll!("ptt: Raw Input nicht abgemeldet (Fehler {fehler})");
+    } else {
+        protokoll!("ptt: Raw Input der Fensterschicht abgemeldet");
+    }
+}
+
 // MARK: Systemisches
 
 pub fn freigabe() -> bool {
