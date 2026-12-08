@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.3.4" date="2026-12-08">
+      <description><p>Windows: push-to-talk and "record key" work again. Conversations: no more crash after long stretches of background noise; on Windows, sound from every output device (e.g. a headset in Teams) is captured; different voices on the other side are shown as Person 1, Person 2, and so on.</p></description>
+    </release>
     <release version="0.3.3" date="2026-12-08">
       <description><p>Echo filter: sound from the speakers is now reliably removed from the microphone, even when the microphone starts later than the system sound. The speaker device to filter can be chosen in the settings.</p></description>
     </release>
