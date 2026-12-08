@@ -173,7 +173,18 @@ impl App {
         let (tasten_tx, tasten_rx) = channel();
         let (befehl_tx, befehle) = channel();
         let c = ctx.clone();
-        dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint()));
+        if !dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint())) {
+            // Zwei gleichzeitig gestartete Instanzen: die zweite gibt auf und
+            // holt die erste nach vorn. Sonst setzen beide Tastenhaken, und der
+            // zuletzt gesetzte verschluckt die Taste für die sichtbare App.
+            for _ in 0..20 {
+                if dictaflow_kern::einzeln::senden("zeigen") {
+                    protokoll!("einzeln: läuft schon, beende diese Instanz");
+                    std::process::exit(0);
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
         m.ptt_freigabe = system::freigabe();
         m.portal = system::portal_stand();
         m.linux_freigabe = if m.plattform == Plattform::Linux && m.ptt_freigabe {
