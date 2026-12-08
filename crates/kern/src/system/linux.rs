@@ -299,7 +299,7 @@ pub(crate) fn systemton_oeffnen(
     geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
     geraet: Option<&str>,
 ) -> Result<super::SystemtonStrom, String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::traits::{DeviceTrait, StreamTrait};
     let host = super::mikrofon_host();
     let mut ersatz = false;
     let device = match geraet {
