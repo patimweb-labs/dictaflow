@@ -1021,66 +1021,129 @@ pub(crate) fn systemton_hinweis() -> Option<&'static str> {
     None
 }
 
-/// Öffnet die Standardausgabe als Eingang: cpal schaltet auf WASAPI damit
-/// Loopback ein (cpal 0.18, siehe `AUDCLNT_STREAMFLAGS_LOOPBACK`), aufgenommen
-/// wird also, was der Rechner abspielt. Mit `geraet` wird genau dieses
-/// Ausgabegerät als Loopback geöffnet (cpal `wasapi/mod.rs`: ein WASAPI-
-/// Ausgabegerät als Eingang schaltet Loopback transparent ein).
+/// Öffnet Ausgabegeräte als Eingang: cpal schaltet auf WASAPI damit Loopback
+/// ein (cpal 0.18, `AUDCLNT_STREAMFLAGS_LOOPBACK`), aufgenommen wird also, was
+/// der Rechner abspielt.
+///
+/// - Mit `geraet` genau dieses Gerät (Echo-Filter nur für die Boxen); fehlt es,
+///   die Standardausgabe.
+/// - Ohne `geraet` ALLE Ausgabegeräte, gemischt — wie der globale Tap auf dem
+///   Mac. Sonst hört der Mitschnitt nichts, wenn etwa Teams über das Headset
+///   (Kommunikationsgerät) ausgibt und die Standardausgabe die Boxen sind.
+///
+/// WASAPI-Loopback liefert nichts, solange auf dem Gerät nichts spielt. Dann
+/// fehlten Anker und Gleichlauf mit dem Mikrofon (Echo-Filter). Deshalb spielt
+/// auf jedem Gerät ein stiller Strom mit: der Loopback läuft lückenlos.
 pub(crate) fn systemton_oeffnen(
     geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
     geraet: Option<&str>,
 ) -> Result<super::SystemtonStrom, String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::traits::HostTrait;
     let host = super::mikrofon_host();
-    let mut ersatz = false;
-    let device = match geraet {
+    let geraete: Vec<cpal::Device> = match geraet {
         Some(name) => match super::ausgabegeraet_suchen(name) {
-            Some(d) => d,
+            Some(d) => vec![d],
             None => {
-                ersatz = true;
-                host.default_output_device()
-                    .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?
+                let d = host
+                    .default_output_device()
+                    .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?;
+                crate::protokoll!(
+                    "systemton: {name} fehlt, nehme {}",
+                    geraetename(&d).unwrap_or_else(|| "Standardausgabe".into())
+                );
+                vec![d]
             }
         },
-        None => host
-            .default_output_device()
-            .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?,
+        None => {
+            let alle: Vec<cpal::Device> = host
+                .output_devices()
+                .map(|g| g.collect())
+                .unwrap_or_default();
+            if alle.is_empty() {
+                host.default_output_device().into_iter().collect()
+            } else {
+                alle
+            }
+        }
     };
-    if ersatz {
-        let gefallen = device
-            .description()
-            .ok()
-            .map(|b| b.name().trim().to_string())
-            .unwrap_or_else(|| "Standardausgabe".into());
-        crate::protokoll!(
-            "systemton: {} fehlt, nehme {gefallen}",
-            geraet.unwrap_or_default()
+    if geraete.is_empty() {
+        return Err("Kein Ausgabegerät für den Systemton gefunden.".into());
+    }
+    if let Ok(mut g) = geteilt.lock() {
+        // Die Quellen rechnen selbst auf 16 kHz um; hier kommt fertig Gemischtes an.
+        g.umrechner = None;
+    }
+    let mut quellen = Vec::new();
+    let mut stroeme = Vec::new();
+    let mut letzter_fehler = None;
+    for d in &geraete {
+        let name = geraetename(d).unwrap_or_else(|| "?".into());
+        let puffer = std::sync::Arc::new(std::sync::Mutex::new(super::SystemtonPuffer::default()));
+        match loopback_oeffnen(d, &puffer) {
+            Ok(strom) => {
+                // Stille abspielen, damit der Loopback auch ohne Ton liefert.
+                match stille_oeffnen(d) {
+                    Ok(s) => stroeme.push(s),
+                    Err(f) => crate::protokoll!("systemton: {name}: keine Stille ({f})"),
+                }
+                stroeme.push(strom);
+                quellen.push(puffer);
+                crate::protokoll!("systemton: Loopback auf {name}");
+            }
+            Err(f) => {
+                crate::protokoll!("systemton: {name}: {f}");
+                letzter_fehler = Some(f);
+            }
+        }
+    }
+    if quellen.is_empty() {
+        return Err(
+            letzter_fehler.unwrap_or_else(|| "Der Systemton ließ sich nicht öffnen.".into())
         );
     }
-    let config = device
+    Ok(super::SystemtonStrom::Windows(Loopbacks::starten(
+        stroeme,
+        quellen,
+        geteilt.clone(),
+    )))
+}
+
+fn geraetename(d: &cpal::Device) -> Option<String> {
+    use cpal::traits::DeviceTrait;
+    d.description().ok().map(|b| b.name().trim().to_string())
+}
+
+/// Ein Loopback-Strom auf `d`, der in `puffer` (16 kHz mono, mit Anker) schreibt.
+fn loopback_oeffnen(
+    d: &cpal::Device,
+    puffer: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, StreamTrait};
+    let config = d
         .default_output_config()
         .map_err(|e| format!("Das Ausgabegerät meldet kein nutzbares Format ({e})."))?;
     let rate = config.sample_rate();
     let kanaele = config.channels() as usize;
-    if let Ok(mut g) = geteilt.lock() {
+    if let Ok(mut g) = puffer.lock() {
         g.umrechner = Some(super::Umrechner::neu(rate, super::TARGET_RATE));
     }
     let sc: cpal::StreamConfig = config.into();
-    let ziel = geteilt.clone();
-    let bei_fehler = move |f: cpal::Error| {
-        crate::protokoll!("systemton: Stromfehler {f}");
-    };
     macro_rules! bauen {
         ($t:ty) => {{
-            let ziel = ziel.clone();
-            device
-                .build_input_stream(
-                    sc.clone(),
-                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele, rate),
-                    bei_fehler,
-                    None,
-                )
-                .map_err(|e| format!("Der Systemton ließ sich nicht öffnen ({e})."))
+            let ziel = puffer.clone();
+            let f = puffer.clone();
+            d.build_input_stream(
+                sc.clone(),
+                move |daten: &[$t], _| super::systemton_anhaengen(daten, &ziel, kanaele, rate),
+                move |e: cpal::Error| {
+                    crate::protokoll!("systemton: Stromfehler {e}");
+                    if let Ok(mut g) = f.lock() {
+                        g.fehler = Some(e.to_string());
+                    }
+                },
+                None,
+            )
+            .map_err(|e| format!("Der Systemton ließ sich nicht öffnen ({e})."))
         }};
     }
     let strom = match config.sample_format() {
@@ -1099,7 +1162,124 @@ pub(crate) fn systemton_oeffnen(
     strom
         .play()
         .map_err(|e| format!("Der Systemton ließ sich nicht starten ({e})."))?;
-    Ok(super::SystemtonStrom::Cpal(strom))
+    Ok(strom)
+}
+
+/// Ein Ausgabestrom, der nur Stille spielt (hält den Loopback am Laufen).
+fn stille_oeffnen(d: &cpal::Device) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, StreamTrait};
+    let config = d.default_output_config().map_err(|e| e.to_string())?;
+    let sc: cpal::StreamConfig = config.into();
+    macro_rules! bauen {
+        ($t:ty) => {
+            d.build_output_stream(
+                sc.clone(),
+                |daten: &mut [$t], _| {
+                    for v in daten.iter_mut() {
+                        *v = <$t as cpal::Sample>::EQUILIBRIUM;
+                    }
+                },
+                |_e: cpal::Error| {},
+                None,
+            )
+            .map_err(|e| e.to_string())
+        };
+    }
+    let strom = match config.sample_format() {
+        cpal::SampleFormat::F32 => bauen!(f32),
+        cpal::SampleFormat::I16 => bauen!(i16),
+        cpal::SampleFormat::I32 => bauen!(i32),
+        cpal::SampleFormat::U16 => bauen!(u16),
+        cpal::SampleFormat::I8 => bauen!(i8),
+        cpal::SampleFormat::U8 => bauen!(u8),
+        f => return Err(format!("{f:?}")),
+    }?;
+    strom.play().map_err(|e| e.to_string())?;
+    Ok(strom)
+}
+
+/// Die laufenden Loopbacks samt Mischfaden: holt alle 20 ms die Proben jeder
+/// Quelle, mischt sie über ihre Anker und hängt das Ergebnis an den
+/// gemeinsamen Puffer an (Anker = gemeinsame Probe 0).
+pub(crate) struct Loopbacks {
+    stroeme: Vec<cpal::Stream>,
+    stopp: std::sync::Arc<AtomicBool>,
+    faden: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Loopbacks {
+    fn starten(
+        stroeme: Vec<cpal::Stream>,
+        quellen: Vec<std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>>,
+        ziel: std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+    ) -> Loopbacks {
+        let stopp = std::sync::Arc::new(AtomicBool::new(false));
+        let s = stopp.clone();
+        let faden = std::thread::Builder::new()
+            .name("systemton-mischen".into())
+            .spawn(move || {
+                let mut mischer = super::Mischer::neu(quellen.len(), super::TARGET_RATE);
+                let mut aus = vec![false; quellen.len()];
+                loop {
+                    let ende = s.load(Ordering::SeqCst);
+                    for (i, q) in quellen.iter().enumerate() {
+                        let Ok(mut g) = q.lock() else { continue };
+                        if !aus[i] && g.fehler.take().is_some() {
+                            aus[i] = true;
+                            mischer.quelle_aus(i);
+                        }
+                        if ende {
+                            g.beendet = true;
+                            let rest = g
+                                .umrechner
+                                .as_mut()
+                                .map(super::Umrechner::abschliessen)
+                                .unwrap_or_default();
+                            g.proben.extend(rest);
+                        }
+                        let neu = std::mem::take(&mut g.proben);
+                        if let (Some(start), false) = (g.start, neu.is_empty()) {
+                            mischer.zufuegen(i, start, &neu);
+                        }
+                    }
+                    let gemischt = if ende {
+                        mischer.abschliessen()
+                    } else {
+                        mischer.mischen()
+                    };
+                    if let Ok(mut g) = ziel.lock() {
+                        if g.start.is_none() {
+                            g.start = mischer.start();
+                        }
+                        g.proben.extend(gemischt);
+                        if !aus.is_empty() && aus.iter().all(|&a| a) && g.fehler.is_none() {
+                            g.fehler = Some("Der Systemton ist ausgefallen.".into());
+                        }
+                    }
+                    if ende {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            })
+            .ok();
+        Loopbacks {
+            stroeme,
+            stopp,
+            faden: Mutex::new(faden),
+        }
+    }
+
+    pub(crate) fn anhalten(&self) {
+        use cpal::traits::StreamTrait;
+        for s in &self.stroeme {
+            let _ = s.pause();
+        }
+        self.stopp.store(true, Ordering::SeqCst);
+        if let Some(f) = self.faden.lock().ok().and_then(|mut f| f.take()) {
+            let _ = f.join();
+        }
+    }
 }
 
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).

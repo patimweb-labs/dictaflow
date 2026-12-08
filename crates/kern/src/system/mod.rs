@@ -4,7 +4,7 @@
 use dictaflow_domain::einstellungen::{Einfuegen, Taste};
 use dictaflow_domain::ptt::Ereignis;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use cpal::traits::StreamTrait;
 use cpal::{FromSample, Sample, SizedSample};
 use std::sync::mpsc::Sender;
@@ -29,7 +29,10 @@ mod windows;
 use windows as plattform;
 
 mod leiste;
+mod mischer;
 pub use leiste::{Leiste, LeistenBefehl};
+#[cfg(target_os = "windows")]
+pub(crate) use mischer::Mischer;
 
 /// Der cpal-Host für das Mikrofon (Diktat **und** Gesprächs-Mikrofonspur).
 ///
@@ -664,8 +667,10 @@ pub fn systemton_hinweis() -> Option<&'static str> {
 /// Ein laufender Systemton-Strom — auf Windows/Linux ein cpal-Strom, auf dem
 /// Mac ein Core-Audio-Prozess-Tap. Beide kennen nur „anhalten“.
 pub(crate) enum SystemtonStrom {
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     Cpal(cpal::Stream),
+    #[cfg(target_os = "windows")]
+    Windows(windows::Loopbacks),
     #[cfg(target_os = "macos")]
     Mac(mac::ProzessTap),
 }
@@ -673,10 +678,12 @@ pub(crate) enum SystemtonStrom {
 impl SystemtonStrom {
     fn anhalten(&self) {
         match self {
-            #[cfg(not(target_os = "macos"))]
+            #[cfg(target_os = "linux")]
             SystemtonStrom::Cpal(s) => {
                 let _ = s.pause();
             }
+            #[cfg(target_os = "windows")]
+            SystemtonStrom::Windows(l) => l.anhalten(),
             #[cfg(target_os = "macos")]
             SystemtonStrom::Mac(p) => p.anhalten(),
         }
