@@ -415,7 +415,6 @@ impl Mitschnitt {
     /// Beendet beide Spuren und schließt die offenen Reste als Abschnitte ab.
     pub fn beenden(mut self) -> Vec<Segment> {
         let mut aus = Vec::new();
-        const RATE: usize = TARGET_RATE as usize;
         let hatte_systemton = self.system.is_some();
         // Sobald beide Anker da sind, wird die Zuordnung verankert (falls
         // `takt` nie mit beiden Strömen lief).
