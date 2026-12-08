@@ -172,7 +172,9 @@ const GESPRAECH_UEBER_GRUND: f32 = 2.0;
 
 /// Ein fertig zugeschnittener Abschnitt als Probenindizes in der übergebenen
 /// Folge. `von` ist der Beginn (Stille davor gekürzt, Rand behalten), `bis`
-/// das Ende (Stille danach gekürzt, Rand behalten).
+/// das Ende (Stille danach gekürzt, Rand behalten). Immer gilt
+/// `von <= bis <= proben.len()`. Ein leeres Stück (`von == bis`) heißt: bis
+/// `bis` war nur Geräusch oder Stille — räumen, aber nichts erkennen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GespraechStueck {
     pub von: usize,
@@ -283,8 +285,8 @@ pub fn gespraech_schnitt(proben: &[f32]) -> Option<GespraechStueck> {
             }
             if i - anfang >= min_stille {
                 if sprach_frames >= min_abschnitt_frames {
-                    let von = (von_frame * RAHMEN).saturating_sub(rand);
                     let bis = ((anfang * RAHMEN) + rand).min(proben.len());
+                    let von = (von_frame * RAHMEN).saturating_sub(rand).min(bis);
                     return Some(GespraechStueck { von, bis });
                 }
                 // Zu kurz: Geräusch oder zu kurzer Beitrag — verwerfen.
@@ -298,8 +300,16 @@ pub fn gespraech_schnitt(proben: &[f32]) -> Option<GespraechStueck> {
     // Not-Schnitt nach Höchstlänge.
     if proben.len() >= (GESPRAECH_MAX_ABSCHNITT_S * RATE as f32) as usize {
         if let Some(bis_frame) = gespraech_leiseste_stelle(&r, &still) {
-            let von = (von_frame * RAHMEN).saturating_sub(rand);
             let bis = ((bis_frame * RAHMEN) + rand).min(proben.len());
+            // Nur kurze Geräusche, oder die laufende Rede beginnt erst nach
+            // der leisesten Stelle: bis dorthin ist nichts zu erkennen — ein
+            // leeres Stück räumt den Puffer (sonst lag `von` hinter `bis`,
+            // und der Mitschnitt stürzte beim Zuschneiden ab).
+            let von = if sprach_frames == 0 || von_frame >= bis_frame {
+                bis
+            } else {
+                (von_frame * RAHMEN).saturating_sub(rand).min(bis)
+            };
             return Some(GespraechStueck { von, bis });
         }
     }
@@ -332,6 +342,87 @@ pub fn gespraech_trimmen(proben: &[f32]) -> Option<GespraechStueck> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Zufall(u32);
+    impl Zufall {
+        fn neu(seed: u32) -> Zufall {
+            Zufall(seed.wrapping_mul(2_654_435_761) | 1)
+        }
+        fn zahl(&mut self) -> f32 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 17;
+            self.0 ^= self.0 << 5;
+            (self.0 as f32 / u32::MAX as f32) * 2.0 - 1.0
+        }
+    }
+
+    /// 31 s leises Rauschen mit 0,3-s-Geräuschen alle 1,5–2,5 s: genau das
+    /// Muster, bei dem der Not-Schnitt `von > bis` lieferte und der
+    /// Gesprächsmitschnitt auf dem Mac abstürzte (164 von 200 Seeds).
+    fn nur_geraeusche(seed: u32) -> Vec<f32> {
+        let mut z = Zufall::neu(seed);
+        let mut p: Vec<f32> = (0..RATE * 31).map(|_| z.zahl() * 0.001).collect();
+        let mut t = RATE;
+        while t + RATE * 3 / 10 < p.len() {
+            for i in 0..RATE * 3 / 10 {
+                p[t + i] = z.zahl() * 0.3;
+            }
+            t += RATE * 3 / 2 + (z.zahl().abs() * RATE as f32) as usize;
+        }
+        p
+    }
+
+    #[test]
+    fn not_schnitt_nur_geraeusche_liefert_gueltiges_stueck() {
+        for seed in 0..200 {
+            let p = nur_geraeusche(seed);
+            let s = gespraech_schnitt(&p).expect("nach 30 s muss geschnitten werden");
+            assert!(s.von <= s.bis && s.bis <= p.len(), "seed {seed}: {s:?}");
+            assert!(s.bis > 0, "seed {seed}: Puffer würde nie geräumt");
+        }
+    }
+
+    #[test]
+    fn not_schnitt_rede_nach_der_leisesten_stelle_bleibt_im_rest() {
+        // 28 s Geräusche, dann 0,5 s Pause, dann 3 s Rede ohne Pause.
+        let mut p = nur_geraeusche(7);
+        p.truncate(RATE * 28);
+        p.extend(std::iter::repeat_n(0.0005, RATE / 2));
+        p.extend((0..RATE * 3).map(|i| (i as f32 * 0.05).sin() * 0.4));
+        let s = gespraech_schnitt(&p).expect("Not-Schnitt");
+        assert!(s.von <= s.bis && s.bis <= p.len(), "{s:?}");
+        // Die Rede beginnt bei 28,5 s und darf nicht abgeschnitten werden.
+        assert!(
+            s.bis <= RATE * 28 + RATE / 2 + GESPRAECH_RAND_MS * RATE / 1000,
+            "{s:?}"
+        );
+    }
+
+    #[test]
+    fn schnitt_und_trimmen_liefern_immer_gueltige_grenzen() {
+        for seed in 0..300u32 {
+            let mut z = Zufall::neu(seed + 1000);
+            let laenge = (z.zahl().abs() * 35.0 * RATE as f32) as usize;
+            let mut p = Vec::with_capacity(laenge);
+            let mut pegel = 0.0f32;
+            for i in 0..laenge {
+                if i % (RATE / 5) == 0 {
+                    pegel = if z.zahl() > 0.3 {
+                        z.zahl().abs() * 0.5
+                    } else {
+                        0.001
+                    };
+                }
+                p.push(z.zahl() * pegel);
+            }
+            for s in [gespraech_schnitt(&p), gespraech_trimmen(&p)]
+                .into_iter()
+                .flatten()
+            {
+                assert!(s.von <= s.bis && s.bis <= p.len(), "seed {seed}: {s:?}");
+            }
+        }
+    }
 
     /// Ein Ton (`ton`) für `s` Sekunden, dann `s` Sekunden Stille.
     fn ton_und_stille(ton_s: f32, stille_s: f32) -> Vec<f32> {

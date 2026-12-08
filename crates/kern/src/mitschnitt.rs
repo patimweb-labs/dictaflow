@@ -456,32 +456,50 @@ impl Mitschnitt {
         } else {
             self.mikro_fertig.extend_from_slice(&mic_rest);
         }
-        if self.mikro_fertig.len() > self.mikro_offen {
-            let rest = &self.mikro_fertig[self.mikro_offen..];
-            if let Some(s) = pausen::gespraech_trimmen(rest) {
-                let basis = self.mikro_pos_ms + (self.mikro_offen * 1000 / RATE) as u64;
-                aus.push(Segment {
-                    spur: Spur::Mikro,
-                    start_ms: basis + (s.von * 1000 / RATE) as u64,
-                    ende_ms: basis + (s.bis * 1000 / RATE) as u64,
-                    proben: rest[s.von..s.bis].to_vec(),
-                });
-            }
-        }
-        if self.system_fertig.len() > self.system_offen {
-            let rest = &self.system_fertig[self.system_offen..];
-            if let Some(s) = pausen::gespraech_trimmen(rest) {
-                let basis = self.system_pos_ms + (self.system_offen * 1000 / RATE) as u64;
-                aus.push(Segment {
-                    spur: Spur::System,
-                    start_ms: basis + (s.von * 1000 / RATE) as u64,
-                    ende_ms: basis + (s.bis * 1000 / RATE) as u64,
-                    proben: rest[s.von..s.bis].to_vec(),
-                });
-            }
-        }
+        rest_abschliessen(
+            &self.mikro_fertig,
+            self.mikro_offen,
+            self.mikro_pos_ms,
+            Spur::Mikro,
+            &mut aus,
+        );
+        rest_abschliessen(
+            &self.system_fertig,
+            self.system_offen,
+            self.system_pos_ms,
+            Spur::System,
+            &mut aus,
+        );
         aus
     }
+}
+
+/// Kürzt den letzten Rest einer Spur auf die Sprache und hängt ihn als
+/// Abschnitt an — ohne je per Index zu stürzen.
+fn rest_abschliessen(
+    puffer: &[f32],
+    offen: usize,
+    pos_ms: u64,
+    spur: Spur,
+    segmente: &mut Vec<Segment>,
+) {
+    const RATE: usize = TARGET_RATE as usize;
+    let Some(rest) = puffer.get(offen..).filter(|r| !r.is_empty()) else {
+        return;
+    };
+    let Some(s) = pausen::gespraech_trimmen(rest) else {
+        return;
+    };
+    let Some(proben) = rest.get(s.von..s.bis).filter(|p| !p.is_empty()) else {
+        return;
+    };
+    let basis = pos_ms + (offen * 1000 / RATE) as u64;
+    segmente.push(Segment {
+        spur,
+        start_ms: basis + (s.von * 1000 / RATE) as u64,
+        ende_ms: basis + (s.bis * 1000 / RATE) as u64,
+        proben: proben.to_vec(),
+    });
 }
 
 /// Schneidet am Pausenpunkt einen fertigen Abschnitt ab und räumt den Puffer.
@@ -499,19 +517,80 @@ fn schneiden(
     if puffer.len() < *offen + RATE / 2 {
         return;
     }
-    let stueck = &puffer[*offen..];
+    let Some(stueck) = puffer.get(*offen..) else {
+        return;
+    };
     if let Some(s) = pausen::gespraech_schnitt(stueck) {
-        let proben = stueck[s.von..s.bis].to_vec();
-        let basis = *pos_ms + (*offen * 1000 / RATE) as u64;
-        segmente.push(Segment {
-            spur,
-            start_ms: basis + (s.von * 1000 / RATE) as u64,
-            ende_ms: basis + (s.bis * 1000 / RATE) as u64,
-            proben,
-        });
-        let fertig = *offen + s.bis;
+        let bis = s.bis.min(stueck.len());
+        // Ein leeres Stück (nur Geräusch) räumt nur, es wird nichts erkannt.
+        if let Some(proben) = stueck.get(s.von..bis).filter(|p| !p.is_empty()) {
+            let basis = *pos_ms + (*offen * 1000 / RATE) as u64;
+            segmente.push(Segment {
+                spur,
+                start_ms: basis + (s.von * 1000 / RATE) as u64,
+                ende_ms: basis + (bis * 1000 / RATE) as u64,
+                proben: proben.to_vec(),
+            });
+        }
+        let fertig = *offen + bis;
         puffer.drain(..fertig);
         *pos_ms += (fertig * 1000 / RATE) as u64;
         *offen = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 31 s leises Rauschen mit kurzen Geräuschen: hier lag beim Not-Schnitt
+    /// `von` hinter `bis`, und `schneiden` stürzte im Hauptthread ab — die App
+    /// beendete sich mitten im Gespräch.
+    fn nur_geraeusche(seed: u32) -> Vec<f32> {
+        let mut x = seed.wrapping_mul(2_654_435_761) | 1;
+        let mut zahl = move || {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            (x as f32 / u32::MAX as f32) * 2.0 - 1.0
+        };
+        let rate = TARGET_RATE as usize;
+        let mut p: Vec<f32> = (0..rate * 31).map(|_| zahl() * 0.001).collect();
+        let mut t = rate;
+        while t + rate * 3 / 10 < p.len() {
+            for i in 0..rate * 3 / 10 {
+                p[t + i] = zahl() * 0.3;
+            }
+            t += rate * 3 / 2 + (zahl().abs() * rate as f32) as usize;
+        }
+        p
+    }
+
+    #[test]
+    fn schneiden_mit_nur_geraeuschen_stuerzt_nicht_und_raeumt() {
+        for seed in 0..50 {
+            let mut puffer = nur_geraeusche(seed);
+            let vorher = puffer.len();
+            let mut offen = 0;
+            let mut pos_ms = 0;
+            let mut segmente = Vec::new();
+            schneiden(
+                &mut puffer,
+                &mut offen,
+                &mut pos_ms,
+                Spur::System,
+                &mut segmente,
+            );
+            assert!(puffer.len() < vorher, "seed {seed}: nichts geräumt");
+            assert!(segmente.iter().all(|s| !s.proben.is_empty()));
+            assert!(segmente.iter().all(|s| s.start_ms <= s.ende_ms));
+        }
+    }
+
+    #[test]
+    fn rest_abschliessen_mit_offen_hinter_dem_ende_stuerzt_nicht() {
+        let mut aus = Vec::new();
+        rest_abschliessen(&[0.1; 100], 500, 0, Spur::Mikro, &mut aus);
+        assert!(aus.is_empty());
     }
 }

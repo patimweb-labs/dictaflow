@@ -31,6 +31,25 @@ impl eframe::App for Fenster {
 }
 
 fn main() -> eframe::Result {
+    // Ein Absturz (Panik) im Hauptthread beendet die App ohne Absturzbericht;
+    // aus dem Finder/Startmenü gestartet geht stderr verloren. Deshalb Ort und
+    // Meldung ins Protokoll — nie Audio oder Text, nur was der Code meldet.
+    let vorher = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let meldung = info
+            .payload()
+            .downcast_ref::<&str>()
+            .map(|s| s.to_string())
+            .or_else(|| info.payload().downcast_ref::<String>().cloned())
+            .unwrap_or_default();
+        let ort = info
+            .location()
+            .map(|o| format!("{}:{}", o.file(), o.line()))
+            .unwrap_or_default();
+        let faden = std::thread::current().name().unwrap_or("?").to_string();
+        dictaflow_kern::protokoll::schreiben(&format!("panik in {faden} bei {ort}: {meldung}"));
+        vorher(info);
+    }));
     let args: Vec<String> = std::env::args().collect();
     // `dictaflow --toggle`: an ein Tastenkürzel des Desktops binden.
     if args.iter().any(|a| a == "--toggle") {
