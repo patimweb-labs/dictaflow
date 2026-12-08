@@ -392,20 +392,37 @@ impl Mitschnitt {
     pub fn beenden(mut self) -> Vec<Segment> {
         let mut aus = Vec::new();
         const RATE: usize = TARGET_RATE as usize;
-        if let Some(s) = self.system.take() {
-            let rest = s.beenden();
-            if self.system_gelesen < rest.len() {
-                self.system_fertig
-                    .extend_from_slice(&rest[self.system_gelesen..]);
+        let hatte_systemton = self.system.is_some();
+        let sys_rest = match self.system.take() {
+            Some(s) => {
+                let alle = s.beenden();
+                let rest = alle
+                    .get(self.system_gelesen..)
+                    .map(<[f32]>::to_vec)
+                    .unwrap_or_default();
+                self.system_fertig.extend_from_slice(&rest);
+                rest
             }
-        }
-        if let Some(m) = self.mikro.take() {
-            let rest = m.beenden();
-            if self.mikro_gelesen < rest.len() {
-                // Der letzte Rest kommt ohne weitere Referenz durch.
-                self.mikro_fertig
-                    .extend_from_slice(&rest[self.mikro_gelesen..]);
+            None => Vec::new(),
+        };
+        let mic_rest = match self.mikro.take() {
+            Some(m) => {
+                let alle = m.beenden();
+                alle.get(self.mikro_gelesen..)
+                    .map(<[f32]>::to_vec)
+                    .unwrap_or_default()
             }
+            None => Vec::new(),
+        };
+        if hatte_systemton {
+            // Der letzte Mikrofon-Rest läuft noch durch die AEC: einspeisen,
+            // dann mit der letzten Referenz alles Wartende durchschieben.
+            let vor = self.aec.stroeme(&mic_rest, &[]);
+            self.mikro_fertig.extend_from_slice(&vor);
+            let nach = self.aec.abschliessen(&sys_rest);
+            self.mikro_fertig.extend_from_slice(&nach);
+        } else {
+            self.mikro_fertig.extend_from_slice(&mic_rest);
         }
         if self.mikro_fertig.len() > self.mikro_offen {
             let rest = &self.mikro_fertig[self.mikro_offen..];

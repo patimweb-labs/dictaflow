@@ -202,24 +202,27 @@ impl Aufnahme {
             .unwrap_or_default()
     }
 
-    /// Pegel der letzten ~80 ms auf der Skala −62 … −2 dBFS, 0…1.
+    /// Pegel der letzten ~80 ms auf der Skala −62 … −2 dBFS, 0…1. Rechnet auf
+    /// dem rohen Mikrofon (`proben`), damit die Anzeige sofort reagiert und
+    /// nicht um die 200–500 ms der Echounterdrückung hinterherhinkt.
     pub fn pegel(&self) -> f32 {
         self.bereinigen();
         let Ok(g) = self.geteilt.lock() else {
             return 0.0;
         };
-        let n = g.sauber.len();
-        let ende = &g.sauber[n.saturating_sub(1280)..];
+        let n = g.proben.len();
+        let ende = &g.proben[n.saturating_sub(1280)..];
         pegel(ende)
     }
 
     /// Nur exakte Nullen bisher — so sieht eine verweigerte Mikrofonfreigabe aus
-    /// (echte Stille rauscht immer ein wenig).
+    /// (echte Stille rauscht immer ein wenig). Rechnet auf dem rohen Mikrofon:
+    /// dort ist die Stille sofort sichtbar, nicht erst nach dem Vorlauf der AEC.
     pub fn stumm(&self) -> bool {
         self.bereinigen();
         self.geteilt
             .lock()
-            .map(|g| !g.sauber.is_empty() && g.sauber.iter().all(|&p| p == 0.0))
+            .map(|g| !g.proben.is_empty() && g.proben.iter().all(|&p| p == 0.0))
             .unwrap_or(false)
     }
 
@@ -259,6 +262,10 @@ impl Aufnahme {
     /// das Schließen des Geräts erledigt der Audio-Thread danach.
     pub fn beenden(self) -> Vec<f32> {
         let _ = self.stopp.send(());
+        // Erst das zuletzt eingegangene Mikrofon mit der bisherigen Referenz
+        // einspeisen (wie sonst auch) — unten wartet dann nur noch der Rest
+        // des Abtastratenwandlers.
+        self.bereinigen();
         // Finale Referenz einsammeln, bevor das Mikrofon abgeschlossen wird.
         let sys_rest = match self.system {
             Some(s) => {
@@ -286,10 +293,12 @@ impl Aufnahme {
             .unwrap_or_default();
         let platz = GRENZE.saturating_sub(g.proben.len());
         g.proben.extend(rest.into_iter().take(platz));
-        // Letzte Bereinigung über alles Neue, einschließlich des Systemton-Rests.
+        // Letzter Rest (nur der Umrechner): einspeisen, dann mit der letzten
+        // Referenz alles noch Wartende durchschieben.
         let mic_neu: Vec<f32> = g.proben[g.mikro_bereinigt..].to_vec();
-        if g.aec.is_some() {
-            let bereinigt = bereinigen_abschnitt(g.aec.as_mut(), &mic_neu, &sys_rest);
+        if let Some(aec) = g.aec.as_mut() {
+            let mut bereinigt = aec.stroeme(&mic_neu, &[]);
+            bereinigt.extend(aec.abschliessen(&sys_rest));
             g.sauber.extend_from_slice(&bereinigt);
         } else {
             g.sauber.extend_from_slice(&mic_neu);
@@ -302,8 +311,9 @@ impl Aufnahme {
 }
 
 /// Rechnet das Echo aus `mic` mit der Referenz `referenz` heraus. `None` (kein
-/// AEC) reicht `mic` unverändert durch. Proben ohne Referenz (der Systemton
-/// hinkt kurz hinterher) bleiben unangetastet — die ersten Millisekunden sind ok.
+/// AEC) reicht `mic` unverändert durch. Bei fehlender Referenz wartet das
+/// Mikrofon und `stroeme` gibt ggf. weniger zurück als hineingeht; den
+/// wartenden Rest schiebt [`Echounterdruecker::abschliessen`] durch.
 fn bereinigen_abschnitt(
     aec: Option<&mut Echounterdruecker>,
     mic: &[f32],
@@ -692,45 +702,57 @@ mod tests {
         // Ohne AEC: exakt identisch.
         assert_eq!(bereinigen_abschnitt(None, &mic, &[]), mic);
         // Mit AEC, aber ohne Referenz: still → durchgeschaltet, nur um die
-        // Rahmenlänge verzögert.
+        // Rahmenlänge verzögert. Ohne Referenz wartet das Mikrofon erst bis
+        // WARTEN_MAX; abschliessen schiebt den Rest durch.
         let mut aec = aec_neu();
-        let aus = bereinigen_abschnitt(Some(&mut aec), &mic, &[]);
+        let mut aus = bereinigen_abschnitt(Some(&mut aec), &mic, &[]);
+        aus.extend(aec.abschliessen(&[]));
         let d = aec.verzoegerung();
         assert_eq!(aus.len(), mic.len());
         assert_eq!(&aus[d..], &mic[..mic.len() - d]);
     }
 
     /// Der Diktat-Pfad mit synthetischer Referenz senkt das Echo deutlich:
-    /// Mikrofon = verzögertes Echo der Boxen, Referenz = was die Boxen spielen.
-    /// In Blöcken wie beim Live-Transkript; gemessen wird die letzte Sekunde.
+    /// Mikrofon = Echo der Boxen, das VOR der Referenz liegt (wie gemessen),
+    /// Referenz = was die Boxen spielen. In Blöcken wie beim Live-Transkript;
+    /// gemessen wird die letzte Sekunde.
     #[test]
     fn diktat_pfad_mit_referenz_senkt_das_echo() {
         let mut aec = aec_neu();
         let mut r = Rauschen(1);
         let rate = TARGET_RATE as usize;
-        let verz = 480; // 30 ms Laufzeit Boxen → Mikrofon
+        let verz = 480; // 30 ms: Echo liegt VOR der Referenz
         const BLOCK: usize = 1_280; // 80 ms, wie ein Live-Stück
-        let mut verlauf = vec![0.0f32; verz];
+
+        // Boxen erst fertig aufbauen (30 ms Vorlauf + VORLAUF + Rand), damit
+        // das Mikrofon mit `boxen[i + verz]` vorausgreifen kann.
+        let mut boxen = vec![0.0f32; rate * 6 + verz + 3_200 + 1_920];
+        for b in boxen.iter_mut() {
+            *b = 0.3 * r.next();
+        }
         let mut mic = Vec::new();
         let mut referenz = Vec::new();
-        let (mut roh_end, mut aus_end) = (Vec::new(), Vec::new());
+        let (mut roh_end, mut aus_alle) = (Vec::new(), Vec::new());
         for i in 0..rate * 6 {
-            let boxen = 0.3 * r.next();
-            verlauf.push(boxen);
-            let m = 0.5 * verlauf[verlauf.len() - 1 - verz];
+            let m = 0.5 * boxen[i + verz];
             mic.push(m);
-            referenz.push(boxen);
+            referenz.push(boxen[i]);
             if mic.len() >= BLOCK {
                 let bereinigt = bereinigen_abschnitt(Some(&mut aec), &mic, &referenz);
+                aus_alle.extend_from_slice(&bereinigt);
                 if i >= rate * 5 {
                     roh_end.extend_from_slice(&mic);
-                    aus_end.extend_from_slice(&bereinigt);
                 }
                 mic.clear();
                 referenz.clear();
             }
         }
-        let erle = 10.0 * (leistung(&roh_end) / leistung(&aus_end).max(1e-20)).log10();
+        // Letzte Referenz nachliefern und alles Wartende durchschieben.
+        aus_alle.extend(aec.abschliessen(&boxen[rate * 6..]));
+        assert_eq!(aus_alle.len(), rate * 6);
+        // Ausgabe j entspricht Eingabe j: die letzte Sekunde liegt an gleicher Stelle.
+        let aus_end = &aus_alle[rate * 5..];
+        let erle = 10.0 * (leistung(&roh_end) / leistung(aus_end).max(1e-20)).log10();
         eprintln!("ERLE {erle:.1} dB");
         assert!(erle > 15.0, "ERLE nur {erle:.1} dB");
     }
