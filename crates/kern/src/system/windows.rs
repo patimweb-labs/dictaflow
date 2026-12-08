@@ -28,10 +28,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, EnumWindows, GetForegroundWindow, GetMessageW, GetWindow,
     GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindowVisible, PeekMessageW, PostThreadMessageW, SetForegroundWindow, SetWindowsHookExW,
-    TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, GW_OWNER, HC_ACTION, KBDLLHOOKSTRUCT,
-    LLKHF_UP, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_QUIT, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOOLWINDOW,
+    IsWindowVisible, KillTimer, PeekMessageW, PostThreadMessageW, SetForegroundWindow, SetTimer,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, GW_OWNER, HC_ACTION,
+    KBDLLHOOKSTRUCT, LLKHF_UP, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_QUIT, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOOLWINDOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{HHOOK, HOOKPROC};
 
@@ -446,8 +446,9 @@ fn modifikatoren_unten() -> u32 {
 
 struct Kontext {
     taste: Taste,
+    /// Geht an den Weiterleiter, nie direkt an die Oberfläche (siehe
+    /// [`weiterleiter`]).
     ziel: Sender<Ereignis>,
-    wecken: Arc<dyn Fn() + Send + Sync>,
     start: Instant,
     unten: AtomicBool,
     /// Zeit (ms ab `start`) des letzten „runter“ der eigenen Taste. Beim
@@ -463,10 +464,36 @@ const HALTEN_OHNE_WIEDERHOLUNG_MS: u64 = 2_000;
 static TASTEN_KONTEXT: Mutex<Option<Arc<Kontext>>> = Mutex::new(None);
 
 fn sende(ctx: &Kontext, e: Ereignis) {
-    if ctx.ziel.send(e).is_ok() {
-        (ctx.wecken)();
-    }
+    let _ = ctx.ziel.send(e);
 }
+
+/// Windows entfernt einen Low-Level-Haken still und für immer, wenn sein
+/// Rückruf einmal länger als `LowLevelHooksTimeout` (höchstens 1 s) braucht.
+/// Deshalb tut der Rückruf nur das Nötigste: Ereignis in einen Kanal. Ein
+/// eigener Faden reicht es an die Oberfläche weiter und weckt sie — das
+/// Wecken nimmt die egui-Sperre, die beim Zeichnen gehalten wird, und darf
+/// den Haken nie aufhalten.
+fn weiterleiter<T: Send + 'static>(
+    ziel: Sender<T>,
+    wecken: Arc<dyn Fn() + Send + Sync>,
+) -> Sender<T> {
+    let (tx, rx) = std::sync::mpsc::channel::<T>();
+    let _ = std::thread::Builder::new()
+        .name("dictaflow-win-wecken".into())
+        .spawn(move || {
+            while let Ok(e) = rx.recv() {
+                if ziel.send(e).is_err() {
+                    break;
+                }
+                wecken();
+            }
+        });
+    tx
+}
+
+/// Alle so viele ms setzt der Haken-Faden seine Haken neu (erst neu, dann alt
+/// weg): ein still entfernter Haken heilt so von selbst.
+const HAKEN_ERNEUERN_MS: u32 = 30_000;
 
 /// Eine frische, leere `MSG`-Struktur; `POINT` hat kein `Default`.
 fn leere_msg() -> MSG {
@@ -647,15 +674,14 @@ fn strg_gehoert_zu_altgr(zeit: u32) -> bool {
 /// Einmal ins Protokoll, dass ein Haken überhaupt Ereignisse sieht (ohne Taste).
 static HAKEN_GESEHEN: AtomicBool = AtomicBool::new(false);
 
-fn haken_gesehen(was: &str) {
-    if !HAKEN_GESEHEN.swap(true, Ordering::SeqCst) {
-        protokoll!("ptt: erstes Ereignis im Haken ({was})");
-    }
+/// Nur ein Merker — kein Protokoll im Rückruf (Dateizugriff kann dauern).
+fn haken_gesehen() {
+    HAKEN_GESEHEN.store(true, Ordering::SeqCst);
 }
 
 unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code as u32 == HC_ACTION {
-        haken_gesehen("Tastatur");
+        haken_gesehen();
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let unten = (info.flags & LLKHF_UP) == 0;
@@ -764,16 +790,18 @@ impl Tasten {
     ) -> Option<Self> {
         let ctx = Arc::new(Kontext {
             taste,
-            ziel,
-            wecken,
+            ziel: weiterleiter(ziel, wecken),
             start: Instant::now(),
             unten: AtomicBool::new(false),
             zuletzt_ms: AtomicU64::new(0),
         });
         *TASTEN_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
-            let tastatur = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
-            let maus = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
+            let mut tastatur = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
+            let mut maus = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
+            // SAFETY: Faden-Zeitgeber ohne Fenster; WM_TIMER kommt in diese Schleife.
+            let zeitgeber = unsafe { SetTimer(std::ptr::null_mut(), 0, HAKEN_ERNEUERN_MS, None) };
+            let mut gesehen = false;
             let mut msg = leere_msg();
             loop {
                 // SAFETY: `GetMessageW` holt das nächste Ereignis; 0 = WM_QUIT.
@@ -784,11 +812,40 @@ impl Tasten {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
+                if msg.message == WM_TIMER {
+                    // Erst die neuen Haken, dann die alten weg: keine Lücke.
+                    let t = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
+                    let m = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
+                    // SAFETY: die Griffe stammen aus `SetWindowsHookExW`.
+                    unsafe {
+                        if !t.is_null() && !tastatur.is_null() {
+                            UnhookWindowsHookEx(tastatur);
+                        }
+                        if !m.is_null() && !maus.is_null() {
+                            UnhookWindowsHookEx(maus);
+                        }
+                    }
+                    if !t.is_null() {
+                        tastatur = t;
+                    }
+                    if !m.is_null() {
+                        maus = m;
+                    }
+                    if !gesehen && HAKEN_GESEHEN.load(Ordering::SeqCst) {
+                        gesehen = true;
+                        protokoll!("ptt: Haken sieht Ereignisse");
+                    }
+                    continue;
+                }
                 // SAFETY: `msg` stammt aus `GetMessageW`.
                 unsafe {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+            }
+            if zeitgeber != 0 {
+                // SAFETY: der Zeitgeber stammt aus `SetTimer` dieses Fadens.
+                unsafe { KillTimer(std::ptr::null_mut(), zeitgeber) };
             }
             if !tastatur.is_null() {
                 // SAFETY: der Griff stammt aus `SetWindowsHookExW`.
@@ -828,8 +885,8 @@ impl Tasten {
 // MARK: Taste aufnehmen
 
 struct LauscherKontext {
+    /// Geht an den Weiterleiter (siehe [`weiterleiter`]).
     ziel: Sender<Option<Taste>>,
-    wecken: Arc<dyn Fn() + Send + Sync>,
     fertig: AtomicBool,
 }
 
@@ -851,7 +908,7 @@ unsafe extern "system" fn lauscher_tastatur_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if code as u32 == HC_ACTION {
-        haken_gesehen("Lauscher-Tastatur");
+        haken_gesehen();
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let oben = (info.flags & LLKHF_UP) != 0;
@@ -883,8 +940,8 @@ unsafe extern "system" fn lauscher_tastatur_proc(
                 return unsafe { CallNextHookEx(std::ptr::null_mut(), code, _wparam, lparam) };
             };
             if let Some(ctx) = guard.as_ref() {
-                if !ctx.fertig.swap(true, Ordering::SeqCst) && ctx.ziel.send(gefunden).is_ok() {
-                    (ctx.wecken)();
+                if !ctx.fertig.swap(true, Ordering::SeqCst) {
+                    let _ = ctx.ziel.send(gefunden);
                 }
             }
         }
@@ -911,9 +968,7 @@ unsafe extern "system" fn lauscher_maus_proc(code: i32, wparam: WPARAM, lparam: 
             };
             if let Some(ctx) = guard.as_ref() {
                 ctx.fertig.store(true, Ordering::SeqCst);
-                if ctx.ziel.send(Some(Taste::Maus(knopf))).is_ok() {
-                    (ctx.wecken)();
-                }
+                let _ = ctx.ziel.send(Some(Taste::Maus(knopf)));
             }
         }
     }
@@ -932,8 +987,7 @@ impl Lauscher {
         wecken: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
         let ctx = Arc::new(LauscherKontext {
-            ziel,
-            wecken,
+            ziel: weiterleiter(ziel, wecken),
             fertig: AtomicBool::new(false),
         });
         *LAUSCHER_KONTEXT.lock().ok()? = Some(ctx.clone());
@@ -944,7 +998,11 @@ impl Lauscher {
                 "Lauscher-Tastatur",
             );
             let maus = haken(WH_MOUSE_LL, Some(lauscher_maus_proc), "Lauscher-Maus");
-            protokoll!("ptt: Lauscher-Haken aktiv");
+            protokoll!(
+                "ptt: Lauscher-Haken aktiv (Tastatur: {}, Maus: {})",
+                !tastatur.is_null(),
+                !maus.is_null()
+            );
             let mut msg = leere_msg();
             loop {
                 let fertig = ctx.fertig.load(Ordering::SeqCst);

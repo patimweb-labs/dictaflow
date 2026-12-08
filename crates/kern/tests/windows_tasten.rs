@@ -210,3 +210,57 @@ fn strg_links_und_win_links_als_tastatur_modifikator() {
         assert!(runter && hoch, "{vk}: runter={runter} hoch={hoch}");
     }
 }
+
+/// Windows entfernt einen Low-Level-Haken still und für immer, wenn sein
+/// Rückruf einmal länger als `LowLevelHooksTimeout` (≤ 1 s) braucht. In der
+/// App weckt der Rückruf die Oberfläche (egui-Sperre, beim Zeichnen gehalten)
+/// — ein langsames Bild genügte, und danach kam keine Taste mehr an. Hier
+/// blockiert das Wecken 1,5 s: alle Tastendrücke müssen trotzdem ankommen.
+#[test]
+fn langsames_wecken_kostet_keinen_haken() {
+    let _reihe = reihe();
+    let (tx, rx) = channel();
+    let tasten = Tasten::starten(
+        Taste::BefehlRechts,
+        tx,
+        Arc::new(|| std::thread::sleep(Duration::from_millis(1_500))),
+    )
+    .expect("Tasten");
+    std::thread::sleep(Duration::from_millis(300));
+    for _ in 0..3 {
+        druecken(VK_RCONTROL, false, true);
+        std::thread::sleep(Duration::from_millis(150));
+        druecken(VK_RCONTROL, true, true);
+        std::thread::sleep(Duration::from_millis(300));
+    }
+    let mut taste = 0;
+    while let Ok(e) = rx.recv_timeout(Duration::from_secs(4)) {
+        if matches!(e, Ereignis::Taste { .. }) {
+            taste += 1;
+            if taste == 6 {
+                break;
+            }
+        }
+    }
+    drop(tasten);
+    assert_eq!(taste, 6, "nur {taste} von 6 Ereignissen angekommen");
+}
+
+/// Dasselbe für „Taste aufnehmen“: ein langsames Wecken darf den Lauscher
+/// nicht taub machen.
+#[test]
+fn langsames_wecken_kostet_keinen_lauscher() {
+    let _reihe = reihe();
+    let (tx, rx) = channel();
+    let lauscher = Lauscher::starten(
+        tx,
+        Arc::new(|| std::thread::sleep(Duration::from_millis(1_500))),
+    )
+    .expect("Lauscher");
+    std::thread::sleep(Duration::from_millis(300));
+    druecken(VK_F9, false, false);
+    druecken(VK_F9, true, false);
+    let gefunden = rx.recv_timeout(Duration::from_secs(4));
+    drop(lauscher);
+    assert_eq!(gefunden, Ok(Some(Taste::Tastatur(VK_F9))));
+}
