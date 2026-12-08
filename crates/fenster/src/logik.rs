@@ -229,6 +229,11 @@ impl App {
         app.motor_starten();
         app.tasten_pruefen();
         protokoll!("start: {} {:?}", env!("CARGO_PKG_VERSION"), MOTOR);
+        // Entwicklerhilfe (CI-Probe): `DICTAFLOW_TASTE_AUFNEHMEN=1` startet
+        // gleich das Aufnehmen einer neuen Push-to-Talk-Taste.
+        if std::env::var_os("DICTAFLOW_TASTE_AUFNEHMEN").is_some() {
+            app.aktion_ausfuehren(Aktion::TasteAufnehmen(true), ctx);
+        }
         app.aufraeumen();
         app
     }
@@ -1770,6 +1775,8 @@ impl App {
         }
         while let Ok(e) = self.tasten_rx.try_recv() {
             if let Some(b) = self.ptt.verarbeiten(e) {
+                // Nur der Befehl (Start/Ende/Abbruch), nie andere Tasten.
+                protokoll!("ptt: {b:?} (Modell bereit: {})", self.m.bereit());
                 self.ptt_befehl(b);
             }
         }
@@ -1778,6 +1785,7 @@ impl App {
             .as_ref()
             .and_then(|(_, rx)| rx.try_recv().ok());
         if let Some(t) = gelauscht {
+            protokoll!("ptt: Taste aufgenommen: {t:?}");
             self.lauscher = None;
             self.m.taste_aufnehmen = false;
             match t {

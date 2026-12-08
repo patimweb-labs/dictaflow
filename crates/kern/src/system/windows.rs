@@ -644,8 +644,18 @@ fn strg_gehoert_zu_altgr(zeit: u32) -> bool {
         && zeit.wrapping_sub(STRG_ZEIT.load(Ordering::SeqCst)) <= ALTGR_FENSTER_MS
 }
 
+/// Einmal ins Protokoll, dass ein Haken überhaupt Ereignisse sieht (ohne Taste).
+static HAKEN_GESEHEN: AtomicBool = AtomicBool::new(false);
+
+fn haken_gesehen(was: &str) {
+    if !HAKEN_GESEHEN.swap(true, Ordering::SeqCst) {
+        protokoll!("ptt: erstes Ereignis im Haken ({was})");
+    }
+}
+
 unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code as u32 == HC_ACTION {
+        haken_gesehen("Tastatur");
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let unten = (info.flags & LLKHF_UP) == 0;
@@ -841,6 +851,7 @@ unsafe extern "system" fn lauscher_tastatur_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if code as u32 == HC_ACTION {
+        haken_gesehen("Lauscher-Tastatur");
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let oben = (info.flags & LLKHF_UP) != 0;
@@ -933,6 +944,7 @@ impl Lauscher {
                 "Lauscher-Tastatur",
             );
             let maus = haken(WH_MOUSE_LL, Some(lauscher_maus_proc), "Lauscher-Maus");
+            protokoll!("ptt: Lauscher-Haken aktiv");
             let mut msg = leere_msg();
             loop {
                 let fertig = ctx.fertig.load(Ordering::SeqCst);
