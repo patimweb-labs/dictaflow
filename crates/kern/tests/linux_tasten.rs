@@ -5,7 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use std::sync::mpsc::channel;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dictaflow_domain::einstellungen::Taste;
@@ -16,6 +16,15 @@ use evdev::{AttributeSet, EventType, InputEvent, Key};
 
 const KEY_LEFTALT: u16 = 56; // KEY_LEFTALT
 const KEY_F9: u16 = 67; // KEY_F9
+
+/// Die Proben laufen nacheinander: Lauscher und Tasten lesen ALLE Geräte unter
+/// /dev/input, also auch das virtuelle Gerät der jeweils anderen Probe. Parallel
+/// sah der Lauscher sonst die linke Alt-Taste der PTT-Probe statt F9.
+static REIHE: Mutex<()> = Mutex::new(());
+
+fn reihe() -> std::sync::MutexGuard<'static, ()> {
+    REIHE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn geraet() -> VirtualDevice {
     VirtualDeviceBuilder::new()
@@ -43,6 +52,7 @@ fn druecken(g: &mut VirtualDevice, code: u16, unten: bool) {
 #[test]
 #[ignore = "braucht root und das Modul uinput (läuft in der Linux-CI mit sudo)"]
 fn ptt_taste_kommt_ueber_evdev_an() {
+    let _reihe = reihe();
     let mut g = geraet();
     let (tx, rx) = channel();
     let tasten = Tasten::starten(Taste::WahlLinks, tx, Arc::new(|| {})).expect("Tasten");
@@ -73,6 +83,7 @@ fn ptt_taste_kommt_ueber_evdev_an() {
 #[test]
 #[ignore = "braucht root und das Modul uinput (läuft in der Linux-CI mit sudo)"]
 fn taste_aufnehmen_kommt_ueber_evdev_an() {
+    let _reihe = reihe();
     let mut g = geraet();
     let (tx, rx) = channel();
     let lauscher = Lauscher::starten(tx, Arc::new(|| {})).expect("Lauscher");

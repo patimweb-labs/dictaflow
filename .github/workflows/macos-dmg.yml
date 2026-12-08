@@ -64,15 +64,16 @@ jobs:
 
       # Baut build/DictaFlow.app samt Swift-Brücke und PhononCoreML, signiert
       # mit „DictaFlow“ (sonst ad-hoc). Bei Tag-Läufen muss die Signatur ein
-      # echtes Zertifikat tragen („certificate root“), sonst Abbruch.
+      # echtes Zertifikat tragen („certificate root“ oder „certificate leaf“ – je
+      # nach Zertifikat schreibt codesign das eine oder andere), sonst Abbruch.
       - name: App-Bündel bauen
         run: |
           ./Scripts/bundle-macos.sh
           SIGNATUR="$(codesign -dr - build/DictaFlow.app 2>&1 || true)"
           echo "$SIGNATUR"
           if [ "${{ github.ref_type }}" = "tag" ]; then
-            if ! echo "$SIGNATUR" | grep -q "certificate root"; then
-              echo "::error::Ad-hoc signiert — „certificate root“ fehlt in der Signatur."
+            if ! echo "$SIGNATUR" | grep -qE "certificate (root|leaf)"; then
+              echo "::error::Ad-hoc signiert — kein Zertifikat in der Signatur."
               exit 1
             fi
           fi
