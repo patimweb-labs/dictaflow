@@ -85,7 +85,7 @@ jobs:
             if ($aufnehmen) { $env:DICTAFLOW_TASTE_AUFNEHMEN = '1' } else { Remove-Item Env:DICTAFLOW_TASTE_AUFNEHMEN -ErrorAction SilentlyContinue }
             $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt') -RedirectStandardOutput (Join-Path $d 'stdout.txt')
             Start-Sleep -Seconds 15
-            Write-Host "===== $name: läuft: $(-not $p.HasExited) ====="
+            Write-Host "===== ${name} – läuft: $(-not $p.HasExited) ====="
             if ($aufnehmen) { [K]::Halten(0x77, 0, 100) }        # F8
             else { [K]::Halten(0xA5, 1, 1200); Start-Sleep 1; [K]::Halten(0xA5, 1, 1200) }  # rechte Alt
             Start-Sleep -Seconds 3
