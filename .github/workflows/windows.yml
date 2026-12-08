@@ -91,7 +91,7 @@ jobs:
             [K]::Maus()
             if ($aufnehmen) { [K]::Halten(0x77, 0, 100) }        # F8
             else { [K]::Halten(0xA5, 1, 1200); Start-Sleep 1; [K]::Halten(0xA5, 1, 1200) }  # rechte Alt
-            Start-Sleep -Seconds 22   # Haken-Erneuerung (10 s) meldet, ob die Haken etwas sahen
+            Start-Sleep -Seconds 5
             if ($p.HasExited) { Write-Host "Exit-Code: $($p.ExitCode)" }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
@@ -100,6 +100,14 @@ jobs:
           Lauf 'ptt' $false
           Lauf 'aufnehmen' $true
           Remove-Item "$bin/*.dll" -ErrorAction SilentlyContinue
+          # Muss ankommen: zweimal Push-to-Talk und die aufgenommene F8 (119).
+          $ptt = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-ptt/DictaFlow.log') -ErrorAction SilentlyContinue
+          $auf = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-aufnehmen/DictaFlow.log') -ErrorAction SilentlyContinue
+          $start = @($ptt | Select-String 'ptt: Starten').Count
+          $ende = @($ptt | Select-String 'ptt: Beenden').Count
+          if ($start -lt 2 -or $ende -lt 2) { throw "Push-to-Talk kam in der App nicht an (Starten $start, Beenden $ende)." }
+          if (-not ($auf | Select-String 'Taste aufgenommen: Some\(Tastatur\(119\)\)')) { throw '„Taste aufnehmen“ sah F8 nicht.' }
+          Write-Host 'App-Probe bestanden.'
 
       - name: Icon erzeugen
         run: |

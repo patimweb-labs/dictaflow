@@ -498,7 +498,7 @@ fn weiterleiter<T: Send + 'static>(
 
 /// Alle so viele ms setzt der Haken-Faden seine Haken neu (erst neu, dann alt
 /// weg): ein still entfernter Haken heilt so von selbst.
-const HAKEN_ERNEUERN_MS: u32 = 10_000;
+const HAKEN_ERNEUERN_MS: u32 = 30_000;
 
 /// Eine frische, leere `MSG`-Struktur; `POINT` hat kein `Default`.
 fn leere_msg() -> MSG {
@@ -815,6 +815,7 @@ impl Tasten {
             // SAFETY: Faden-Zeitgeber ohne Fenster; WM_TIMER kommt in diese Schleife.
             let zeitgeber = unsafe { SetTimer(std::ptr::null_mut(), 0, HAKEN_ERNEUERN_MS, None) };
             let mut gesehen = false;
+            let mut takte = 0u32;
             let mut msg = leere_msg();
             loop {
                 // SAFETY: `GetMessageW` holt das nächste Ereignis; 0 = WM_QUIT.
@@ -845,8 +846,9 @@ impl Tasten {
                         maus = m;
                     }
                     let jetzt = HAKEN_GESEHEN.load(Ordering::SeqCst);
-                    if !gesehen {
-                        // Bis der Tastaturhaken etwas sah: bei jedem Takt ein
+                    takte += 1;
+                    if !gesehen && takte <= 3 {
+                        // Bis der Tastaturhaken etwas sah, die ersten Takte ein
                         // Lebenszeichen (nur Zähler, keine Tasten).
                         protokoll!(
                             "ptt: Haken erneuert (Tastatur gesehen: {jetzt}, Maus-Aufrufe: {})",
