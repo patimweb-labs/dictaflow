@@ -14,7 +14,10 @@
 //! aus. Mikrofon und Systemton sind zwei getrennte Ströme mit eigenen Uhren:
 //! bei gleicher Probennummer liegt das Echo vor der Referenz (live gemessen
 //! 44 bzw. 88 ms). Deshalb wird das Mikrofon nach Probennummer mit festem
-//! Vorlauf gepaart (`mic[k]` bekommt `ref[k + VORLAUF]`, 200 ms). Spielt nichts
+//! Vorlauf gepaart (`mic[k]` bekommt `ref[k + VORLAUF]`, 200 ms). Startet der
+//! Systemton dazu zeitlich verschoben (ein Bluetooth-Mikrofon kommt oft 0,3–2 s
+//! später), verankert [`Echounterdruecker::verankern`] beide Ströme an ihrer
+//! Probe 0: gepaart wird dann `ref[k + ref_minus_mic + VORLAUF]`. Spielt nichts
 //! (Referenz still), kommt das Mikrofon unverändert durch, nur verzögert.
 
 use sonora::config::EchoCanceller;
@@ -42,7 +45,7 @@ const STILL_RAHMEN: u32 = 20;
 /// N=0 → 5,4 dB · 50 → 8,2 · 100 → 21,9 · 150 → 22,0 · 200 → 22,0 · 300 →
 /// 21,4 dB Senkung (ab Sekunde 2). 200 ms liegen auf dem Plateau und lassen
 /// zugleich Luft für die Schwankung 44 ↔ 88 ms.
-const VORLAUF: usize = 16_000 / 5;
+pub const VORLAUF: usize = 16_000 / 5;
 
 /// So lange darf das Mikrofon höchstens auf seine Referenz warten (300 ms),
 /// bevor die ältesten Proben mit Referenz 0 verarbeitet werden.
@@ -76,6 +79,10 @@ pub struct Echounterdruecker {
     mic_konsumiert: u64,
     /// Mikrofonproben, die noch auf ihre Referenz warten.
     mikro_warte: std::collections::VecDeque<f32>,
+    /// Versatz der Referenz-Probe 0 gegen die Mikrofon-Probe 0 in
+    /// 16-kHz-Proben (positiv: der Systemton startete früher). `None`: noch
+    /// nicht verankert — dann zählt nur der feste [`VORLAUF`].
+    ref_minus_mic: Option<i64>,
 }
 
 impl Echounterdruecker {
@@ -106,6 +113,7 @@ impl Echounterdruecker {
             ref_basis: 0,
             mic_konsumiert: 0,
             mikro_warte: std::collections::VecDeque::new(),
+            ref_minus_mic: None,
         };
         // Ein grober Startwert genügt; die Zuordnung macht der feste Vorlauf.
         let _ = e.apm.set_stream_delay_ms(0);
@@ -115,6 +123,17 @@ impl Echounterdruecker {
     /// Samples, um die der still/durchgeschaltete Weg (Brücke + Rahmen) verzögert.
     pub fn verzoegerung(&self) -> usize {
         RAHMEN + AEC3_VERZOEGERUNG
+    }
+
+    /// Verankert beide Ströme zeitlich: `ref_minus_mic` ist, um wie viele
+    /// 16-kHz-Proben die Referenz-Probe 0 VOR der Mikrofon-Probe 0 aufgenommen
+    /// wurde (positiv: der Systemton startete früher). Danach paart
+    /// [`Echounterdruecker::stroeme`] `mic[k]` mit `ref[k + ref_minus_mic +
+    /// VORLAUF]`. Nur der erste Aufruf zählt.
+    pub fn verankern(&mut self, ref_minus_mic: i64) {
+        if self.ref_minus_mic.is_none() {
+            self.ref_minus_mic = Some(ref_minus_mic);
+        }
     }
 
     /// Ein Sample: `mic` mit Echo hinein, Referenz `referenz` (was die Boxen
@@ -179,12 +198,14 @@ impl Echounterdruecker {
 
     /// Zwei Ströme mit getrennten Uhren (Mikrofon und Systemton), die in
     /// ungleich großen Stücken ankommen. Gepaart wird streng nach Probennummer
-    /// mit festem Vorlauf: `mic[k]` bekommt `ref[k + VORLAUF]`. Fehlt die
-    /// nötige Referenz noch, wartet das Mikrofon (eigener Puffer), höchstens
-    /// [`WARTEN_MAX`] über das Verarbeitbare hinaus; danach werden die ältesten
-    /// Proben mit Referenz 0 verarbeitet und der Zähler läuft weiter. Später
-    /// eintreffende Referenzproben mit schon vorbei gezogenen Nummern werden
-    /// verworfen — so bleibt die Zuordnung auch nach einer Lücke exakt.
+    /// mit festem Vorlauf: `mic[k]` bekommt `ref[k + VORLAUF]`; nach
+    /// [`Echounterdruecker::verankern`] `ref[k + ref_minus_mic + VORLAUF]`
+    /// (Referenzindizes < 0 zählen als Stille). Fehlt die nötige Referenz
+    /// noch, wartet das Mikrofon (eigener Puffer), höchstens [`WARTEN_MAX`]
+    /// über das Verarbeitbare hinaus; danach werden die ältesten Proben mit
+    /// Referenz 0 verarbeitet und der Zähler läuft weiter. Später eintreffende
+    /// Referenzproben mit schon vorbei gezogenen Nummern werden verworfen — so
+    /// bleibt die Zuordnung auch nach einer Lücke exakt.
     ///
     /// Darf deshalb weniger Proben zurückgeben als hineingehen; den wartenden
     /// Rest schiebt [`Echounterdruecker::abschliessen`] durch.
@@ -193,20 +214,22 @@ impl Echounterdruecker {
         self.mikro_warte.extend(mic.iter().copied());
         self.raeumen();
 
+        let versatz = self.ref_minus_mic.unwrap_or(0);
         let mut aus = Vec::with_capacity(mic.len());
         while let Some(&m) = self.mikro_warte.front() {
             let k = self.mic_konsumiert;
-            let ref_num = k + VORLAUF as u64;
-            let vorhanden = ref_num >= self.ref_basis
-                && ref_num < self.ref_basis + self.ref_puffer.len() as u64;
+            let ref_num = k as i64 + versatz + VORLAUF as i64;
+            let vorhanden = ref_num >= 0
+                && (ref_num as u64) >= self.ref_basis
+                && (ref_num as u64) < self.ref_basis + self.ref_puffer.len() as u64;
             if vorhanden {
                 self.mikro_warte.pop_front();
-                let r = self.ref_puffer[(ref_num - self.ref_basis) as usize];
+                let r = self.ref_puffer[(ref_num as u64 - self.ref_basis) as usize];
                 aus.push(self.process(m, r));
                 self.mic_konsumiert += 1;
-            } else if self.mikro_warte.len() > WARTEN_MAX {
-                // Referenz stockt länger als WARTEN_MAX: älteste Probe ohne
-                // Referenz verarbeiten; der absolute Zähler läuft weiter.
+            } else if ref_num < 0 || self.mikro_warte.len() > WARTEN_MAX {
+                // Referenzprobe liegt vor Probe 0 (Stille) oder der Puffer
+                // stockt länger als WARTEN_MAX: ohne Referenz verarbeiten.
                 self.mikro_warte.pop_front();
                 aus.push(self.process(m, 0.0));
                 self.mic_konsumiert += 1;
@@ -227,14 +250,16 @@ impl Echounterdruecker {
     pub fn abschliessen(&mut self, referenz_rest: &[f32]) -> Vec<f32> {
         self.ref_puffer.extend(referenz_rest.iter().copied());
         self.raeumen();
+        let versatz = self.ref_minus_mic.unwrap_or(0);
         let mut aus = Vec::with_capacity(self.mikro_warte.len());
         while let Some(&m) = self.mikro_warte.front() {
             let k = self.mic_konsumiert;
-            let ref_num = k + VORLAUF as u64;
-            let r = if ref_num >= self.ref_basis
-                && ref_num < self.ref_basis + self.ref_puffer.len() as u64
+            let ref_num = k as i64 + versatz + VORLAUF as i64;
+            let r = if ref_num >= 0
+                && (ref_num as u64) >= self.ref_basis
+                && (ref_num as u64) < self.ref_basis + self.ref_puffer.len() as u64
             {
-                self.ref_puffer[(ref_num - self.ref_basis) as usize]
+                self.ref_puffer[(ref_num as u64 - self.ref_basis) as usize]
             } else {
                 0.0
             };
@@ -252,7 +277,8 @@ impl Echounterdruecker {
     /// — sie werden gebraucht, sobald das Mikrofon aufholt. Bei 1:1 laufenden
     /// Strömen (beide 16 kHz) hält der Puffer so nur den festen Vorlauf.
     fn raeumen(&mut self) {
-        let vorbei = self.mic_konsumiert + VORLAUF as u64;
+        let versatz = self.ref_minus_mic.unwrap_or(0);
+        let vorbei = (self.mic_konsumiert as i64 + versatz + VORLAUF as i64).max(0) as u64;
         while !self.ref_puffer.is_empty() && self.ref_basis < vorbei {
             self.ref_puffer.pop_front();
             self.ref_basis += 1;
@@ -271,9 +297,28 @@ impl Echounterdruecker {
     }
 }
 
+/// Rechnet aus den beiden Zeitankern (Probe 0 der Ströme in 16-kHz-Zählung),
+/// um wie viele Proben die Referenz-Probe 0 VOR der Mikrofon-Probe 0 liegt.
+/// Positiv: der Systemton startete früher. `Instant` lässt sich nicht negativ
+/// subtrahieren, deshalb wird in beide Richtungen geprüft.
+pub fn ref_minus_mic(
+    mic_t0: std::time::Instant,
+    ref_t0: std::time::Instant,
+    abtastrate: u32,
+) -> i64 {
+    let rate = abtastrate as f64;
+    if let Some(d) = mic_t0.checked_duration_since(ref_t0) {
+        (d.as_secs_f64() * rate).round() as i64
+    } else {
+        let d = ref_t0.checked_duration_since(mic_t0).unwrap_or_default();
+        -((d.as_secs_f64() * rate).round() as i64)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     /// Reproduzierbares Rauschen (xorshift), −1…1.
     struct Rauschen(u32);
@@ -574,5 +619,131 @@ mod tests {
         }
         aus.extend(aec.abschliessen(&[]));
         assert_eq!(aus.len(), eingabe);
+    }
+
+    /// Der Versatz aus zwei Zeitankern ist vorzeichenrichtig und rundet.
+    #[test]
+    fn versatz_aus_zwei_ankern_ist_vorzeichenrichtig() {
+        let t = Instant::now();
+        assert_eq!(ref_minus_mic(t, t, 16_000), 0);
+        // Systemton startete 1,4 s früher → positiv.
+        let mic_t0 = t.checked_add(Duration::from_millis(1_400)).unwrap();
+        assert_eq!(ref_minus_mic(mic_t0, t, 16_000), 22_400);
+        // Mikrofon startete 0,5 s früher → negativ.
+        let ref_t0 = t.checked_add(Duration::from_millis(500)).unwrap();
+        assert_eq!(ref_minus_mic(t, ref_t0, 16_000), -8_000);
+        // 100 µs bei 16 kHz = 1,6 Proben → rundet auf 2.
+        let mic_t0 = t.checked_add(Duration::from_micros(100)).unwrap();
+        assert_eq!(ref_minus_mic(mic_t0, t, 16_000), 2);
+    }
+
+    /// Liefert `mic` und `referenz` mit einem Zeitversatz ab: `versatz` > 0
+    /// heißt, die Referenz beginnt `versatz` Proben vor dem Mikrofon (sie hat
+    /// Vorsprung); `versatz` < 0 heißt, das Mikrofon beginnt vor der Referenz.
+    fn verankert_abspielen(
+        aec: &mut Echounterdruecker,
+        mic: &[f32],
+        referenz: &[f32],
+        versatz: i64,
+    ) -> Vec<f32> {
+        let mut aus = Vec::new();
+        let (mut m_pos, mut r_pos) = (0usize, 0usize);
+        if versatz > 0 {
+            // Die Referenz läuft schon, bevor das Mikrofon einsetzt.
+            let vor = versatz as usize;
+            aec.stroeme(&[], &referenz[..vor.min(referenz.len())]);
+            r_pos = vor.min(referenz.len());
+        } else {
+            // Das Mikrofon läuft schon, bevor die Referenz einsetzt.
+            let vor = (-versatz) as usize;
+            aus.extend(aec.stroeme(&mic[..vor.min(mic.len())], &[]));
+            m_pos = vor.min(mic.len());
+        }
+        while m_pos < mic.len() {
+            let m_bis = (m_pos + 1_280).min(mic.len());
+            let r_bis = (r_pos + 1_280).min(referenz.len());
+            aus.extend(aec.stroeme(&mic[m_pos..m_bis], &referenz[r_pos..r_bis]));
+            m_pos = m_bis;
+            r_pos = r_bis;
+        }
+        aus.extend(aec.abschliessen(&referenz[r_pos..]));
+        aus
+    }
+
+    /// Wie im Befund: der Systemton läuft 1,4 s vor dem Mikrofon los (die
+    /// Referenz hat 1,4 s mehr Proben), das Echo liegt 88 ms vor der Referenz
+    /// bei gleicher Zeit. Mit `verankern(1,4 s)` muss das Echo ab Sekunde 2
+    /// stark sinken; ohne Verankern (alter Stand) bleibt es fast unverändert.
+    #[test]
+    fn spaet_startendes_mikrofon_wird_verankert() {
+        let rate = 16_000usize;
+        let vor = 1_408; // 88 ms Echo vor der Referenz
+        let versatz = 22_400i64; // 1,4 s Vorsprung der Referenz
+        let dauer = rate * 8;
+        let mut r = Rauschen(23);
+        let mut boxen = vec![0.0f32; versatz as usize + dauer + vor + VORLAUF + 1_920];
+        for b in boxen.iter_mut() {
+            *b = 0.3 * r.next();
+        }
+        let referenz = boxen.clone();
+        let mut mic = vec![0.0f32; dauer];
+        for (i, m) in mic.iter_mut().enumerate() {
+            *m = 0.5 * boxen[versatz as usize + i + vor]
+                + 0.12 * boxen[versatz as usize + i + vor - 160]
+                + 0.06 * boxen[versatz as usize + i + vor - 320];
+        }
+
+        // Ohne Verankerung (alter Stand): nur der feste Vorlauf greift — die
+        // Zuordnung ist um 1,4 s verrutscht, das Echo bleibt stehen.
+        let mut aec_alt = neu();
+        let aus_alt = verankert_abspielen(&mut aec_alt, &mic, &referenz, versatz);
+        assert_eq!(aus_alt.len(), mic.len());
+        let anfang = rate * 2;
+        let erle_alt =
+            10.0 * (leistung(&mic[anfang..]) / leistung(&aus_alt[anfang..]).max(1e-20)).log10();
+        eprintln!("ERLE ohne Verankern {erle_alt:.1} dB");
+        assert!(
+            erle_alt < 15.0,
+            "ohne Verankern müsste das Echo unbereinigt bleiben, ERLE {erle_alt:.1} dB"
+        );
+
+        // Mit Verankerung greift die Zuordnung exakt.
+        let mut aec = neu();
+        aec.verankern(versatz);
+        let aus = verankert_abspielen(&mut aec, &mic, &referenz, versatz);
+        assert_eq!(aus.len(), mic.len());
+        let erle = 10.0 * (leistung(&mic[anfang..]) / leistung(&aus[anfang..]).max(1e-20)).log10();
+        eprintln!("ERLE verankert {erle:.1} dB");
+        assert!(erle > 15.0, "ERLE nur {erle:.1} dB");
+    }
+
+    /// Umgekehrt: das Mikrofon startet 0,5 s vor dem Systemton (negativer
+    /// Versatz). Auch dann muss die Verankerung das Echo ab Sekunde 2 senken.
+    #[test]
+    fn frueher_startendes_mikrofon_wird_verankert() {
+        let rate = 16_000usize;
+        let vor = 1_408; // 88 ms Echo vor der Referenz
+        let versatz = -8_000i64; // Referenz beginnt 0,5 s nach dem Mikrofon
+        let dauer = rate * 8;
+        let mut r = Rauschen(29);
+        // boxen ab Mikrofon-Zeit 0; die Referenz beginnt bei boxen[8000].
+        let mut boxen = vec![0.0f32; dauer + vor + VORLAUF + 1_920];
+        for b in boxen.iter_mut() {
+            *b = 0.3 * r.next();
+        }
+        let mut mic = vec![0.0f32; dauer];
+        for (i, m) in mic.iter_mut().enumerate() {
+            *m = 0.5 * boxen[i + vor] + 0.12 * boxen[i + vor - 160] + 0.06 * boxen[i + vor - 320];
+        }
+        let referenz: Vec<f32> = boxen[(-versatz) as usize..].to_vec();
+
+        let mut aec = neu();
+        aec.verankern(versatz);
+        let aus = verankert_abspielen(&mut aec, &mic, &referenz, versatz);
+        assert_eq!(aus.len(), mic.len());
+        let anfang = rate * 2;
+        let erle = 10.0 * (leistung(&mic[anfang..]) / leistung(&aus[anfang..]).max(1e-20)).log10();
+        eprintln!("ERLE früher {erle:.1} dB");
+        assert!(erle > 15.0, "ERLE nur {erle:.1} dB");
     }
 }

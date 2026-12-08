@@ -3,7 +3,7 @@
 
 use std::os::raw::c_void;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -331,6 +331,12 @@ struct Ring {
     maske: usize,
     lesen: AtomicUsize,
     schreiben: AtomicUsize,
+    /// Zeitanker der ersten Probe: Nanosekunden seit `start`, 0 = noch keiner.
+    anker_ns: AtomicU64,
+    /// Gemeinsamer Nullpunkt, damit `anker_ns` wieder ein `Instant` ergibt.
+    start: Instant,
+    rate: u32,
+    kanaele: usize,
 }
 
 // SAFETY: Zugriffe sind über die Atomare gegeneinander abgesichert; der Puffer
@@ -338,18 +344,35 @@ struct Ring {
 unsafe impl Sync for Ring {}
 
 impl Ring {
-    fn neu(kapazitaet: usize) -> Ring {
+    fn neu(kapazitaet: usize, rate: u32, kanaele: usize) -> Ring {
         let kap = kapazitaet.next_power_of_two();
         Ring {
             puffer: std::cell::UnsafeCell::new(vec![0.0f32; kap].into_boxed_slice()),
             maske: kap - 1,
             lesen: AtomicUsize::new(0),
             schreiben: AtomicUsize::new(0),
+            anker_ns: AtomicU64::new(0),
+            start: Instant::now(),
+            rate,
+            kanaele,
         }
     }
 
-    /// IOProc: hängt Proben an, verwirft bei Überlauf das Älteste.
+    /// IOProc: hängt Proben an, verwirft bei Überlauf das Älteste. Beim ersten
+    /// Datenblock rechnet es den Zeitanker der Probe 0 aus.
     fn schieben(&self, v: &[f32]) {
+        if self.anker_ns.load(Ordering::Relaxed) == 0 && !v.is_empty() {
+            // Erster Callback mit Daten: Probe 0 liegt `n_roh` Geräte-Proben
+            // zurück (Proben pro Kanal in Geräterate).
+            let n_roh = v.len() / self.kanaele.max(1);
+            let dauer = n_roh as f64 / self.rate.max(1) as f64;
+            let t0 = Instant::now() - Duration::from_secs_f64(dauer);
+            let ns = t0
+                .checked_duration_since(self.start)
+                .map(|d| d.as_nanos() as u64)
+                .unwrap_or(0);
+            self.anker_ns.store(ns, Ordering::Release);
+        }
         // SAFETY: nur der Erzeuger schreibt; der Index liegt garantiert in dem
         // Schlitz, den der Verbraucher gerade nicht liest (siehe `holen`).
         let puffer = unsafe { &mut *self.puffer.get() };
@@ -364,6 +387,16 @@ impl Ring {
             s = s.wrapping_add(1);
         }
         self.schreiben.store(s, Ordering::Release);
+    }
+
+    /// Zeitanker der ersten Probe, falls schon eine eingetroffen ist.
+    fn anker(&self) -> Option<Instant> {
+        let ns = self.anker_ns.load(Ordering::Acquire);
+        (ns != 0).then(|| self.start + Duration::from_nanos(ns))
+    }
+
+    fn rate(&self) -> u32 {
+        self.rate
     }
 
     /// Drainer: holt alles Verfügbare; `true` heißt: es gab etwas.
@@ -538,7 +571,7 @@ impl ProzessTap {
 
         // 4) Ringpuffer + Drainer: der IOProc schiebt rohe Proben hinein, der
         //    Drainer rechnet um und hängt an den gemeinsamen Puffer an.
-        let ring = Arc::new(Ring::neu(rate as usize * 2));
+        let ring = Arc::new(Ring::neu(rate as usize * 2, rate, kanaele));
         let stopp = Arc::new(AtomicBool::new(false));
         {
             let geteilt = Arc::clone(geteilt);
@@ -641,11 +674,24 @@ fn drainierer(
     kanaele: usize,
 ) {
     let mut stueck = Vec::with_capacity(4096);
+    let mut verankert = false;
     loop {
         stueck.clear();
         let hatte = ring.holen(&mut stueck);
         if hatte {
-            super::systemton_anhaengen(&stueck, &geteilt, kanaele);
+            if !verankert {
+                // Zeitanker der ersten Probe übernehmen (der IOProc rechnet ihn
+                // aus, weil er die Sperre nicht anfassen darf).
+                if let Some(anker) = ring.anker() {
+                    if let Ok(mut g) = geteilt.lock() {
+                        if g.start.is_none() {
+                            g.start = Some(anker);
+                        }
+                    }
+                    verankert = true;
+                }
+            }
+            super::systemton_anhaengen(&stueck, &geteilt, kanaele, ring.rate());
         }
         if stopp.load(Ordering::Acquire) && ring.leer() {
             break;

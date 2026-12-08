@@ -10,7 +10,7 @@
 
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -60,6 +60,9 @@ struct Kanal {
     fehler: Option<String>,
     beendet: bool,
     ersatz: Option<String>,
+    /// Zeitanker der Mikrofon-Probe 0 (16-kHz-Zählung), gesetzt beim ersten
+    /// Callback mit Daten.
+    start: Option<Instant>,
 }
 
 /// Das Mikrofon des Mitschnitts — wie [`crate::aufnahme::Aufnahme`], aber ohne
@@ -77,6 +80,7 @@ impl Mikrofon {
             fehler: None,
             beendet: false,
             ersatz: None,
+            start: None,
         }));
         let (stopp, warten) = channel::<()>();
         let g = Arc::clone(&geteilt);
@@ -106,6 +110,12 @@ impl Mikrofon {
 
     fn ersatz(&self) -> Option<String> {
         self.geteilt.lock().ok().and_then(|mut g| g.ersatz.take())
+    }
+
+    /// Zeitanker der Mikrofon-Probe 0 (16-kHz-Zählung); `None`, solange noch
+    /// kein Puffer eingetroffen ist.
+    fn start(&self) -> Option<Instant> {
+        self.geteilt.lock().ok().and_then(|g| g.start)
     }
 
     fn stueck(&self, index: usize) -> Vec<f32> {
@@ -191,7 +201,7 @@ fn oeffnen(geraet: Option<&str>, geteilt: &Arc<Mutex<Kanal>>) -> Result<cpal::St
             device
                 .build_input_stream(
                     sc.clone(),
-                    move |d: &[$t], _| anhaengen(d, &ziel, kanaele),
+                    move |d: &[$t], _| anhaengen(d, &ziel, kanaele, rate),
                     bei_fehler,
                     None,
                 )
@@ -214,7 +224,7 @@ fn oeffnen(geraet: Option<&str>, geteilt: &Arc<Mutex<Kanal>>) -> Result<cpal::St
     Ok(strom)
 }
 
-fn anhaengen<T>(daten: &[T], geteilt: &Arc<Mutex<Kanal>>, kanaele: usize)
+fn anhaengen<T>(daten: &[T], geteilt: &Arc<Mutex<Kanal>>, kanaele: usize, rate: u32)
 where
     T: Sample + SizedSample,
     f32: FromSample<T>,
@@ -233,6 +243,11 @@ where
     let Ok(mut g) = geteilt.lock() else { return };
     if g.beendet {
         return;
+    }
+    if g.start.is_none() && !daten.is_empty() {
+        // Probe 0 dieses ersten Callbacks liegt `n_roh` Geräte-Proben zurück.
+        let n_roh = daten.len() / kanaele.max(1);
+        g.start = Some(Instant::now() - Duration::from_secs_f64(n_roh as f64 / rate.max(1) as f64));
     }
     let Some(neu) = g.umrechner.as_mut().map(|u| u.verarbeiten(&mono)) else {
         return;
@@ -359,6 +374,15 @@ impl Mitschnitt {
             .unwrap_or_default();
         self.system_gelesen += sys_neu.len();
 
+        // Sobald beide Ströme einen Zeitanker haben, wird die Zuordnung
+        // verankert (Referenz-Probe 0 gegen Mikrofon-Probe 0).
+        let mic_t0 = self.mikro.as_ref().and_then(|m| m.start());
+        let ref_t0 = self.system.as_ref().and_then(|s| s.start());
+        if let (Some(mic_t0), Some(ref_t0)) = (mic_t0, ref_t0) {
+            self.aec
+                .verankern(crate::aec::ref_minus_mic(mic_t0, ref_t0, TARGET_RATE));
+        }
+
         if self.system.is_some() {
             // Echo herausrechnen: Mikrofon minus Systemton, beide Ströme in
             // Reihenfolge abgeglichen (siehe `Echounterdruecker::stroeme`).
@@ -393,6 +417,14 @@ impl Mitschnitt {
         let mut aus = Vec::new();
         const RATE: usize = TARGET_RATE as usize;
         let hatte_systemton = self.system.is_some();
+        // Sobald beide Anker da sind, wird die Zuordnung verankert (falls
+        // `takt` nie mit beiden Strömen lief).
+        let mic_t0 = self.mikro.as_ref().and_then(|m| m.start());
+        let ref_t0 = self.system.as_ref().and_then(|s| s.start());
+        if let (Some(mic_t0), Some(ref_t0)) = (mic_t0, ref_t0) {
+            self.aec
+                .verankern(crate::aec::ref_minus_mic(mic_t0, ref_t0, TARGET_RATE));
+        }
         let sys_rest = match self.system.take() {
             Some(s) => {
                 let alle = s.beenden();

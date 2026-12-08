@@ -313,7 +313,7 @@ pub(crate) fn systemton_oeffnen(
             device
                 .build_input_stream(
                     sc.clone(),
-                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele),
+                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele, rate),
                     bei_fehler,
                     None,
                 )

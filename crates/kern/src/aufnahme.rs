@@ -6,6 +6,7 @@
 //! ein Stück herausnehmen.
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -48,6 +49,9 @@ struct Geteilt {
     beendet: bool,
     /// Das gewählte Mikrofon fehlte; aufgenommen wird mit diesem (einmalig abzuholen).
     ersatz: Option<String>,
+    /// Zeitanker der Mikrofon-Probe 0 (16-kHz-Zählung), gesetzt beim ersten
+    /// Callback mit Daten.
+    start: Option<Instant>,
     /// Echounterdrückung, wenn ein Systemton als Referenz läuft.
     aec: Option<Echounterdruecker>,
     /// Das bereinigte Mikrofon (16 kHz mono) — was erkannt wird.
@@ -106,6 +110,7 @@ impl Aufnahme {
             fehler: None,
             beendet: false,
             ersatz: None,
+            start: None,
             aec: None,
             sauber: Vec::with_capacity(TARGET_RATE as usize * 60),
             mikro_bereinigt: 0,
@@ -177,6 +182,12 @@ impl Aufnahme {
         self.geteilt.lock().ok().and_then(|mut g| g.fehler.take())
     }
 
+    /// Zeitanker der Mikrofon-Probe 0 (16-kHz-Zählung); `None`, solange noch
+    /// kein Puffer eingetroffen ist.
+    pub fn start(&self) -> Option<Instant> {
+        self.geteilt.lock().ok().and_then(|g| g.start)
+    }
+
     /// Anzahl der 16-kHz-Proben bisher (nach der Echounterdrückung).
     pub fn anzahl(&self) -> usize {
         self.bereinigen();
@@ -233,6 +244,13 @@ impl Aufnahme {
         let Ok(mut g) = self.geteilt.lock() else {
             return;
         };
+        // Sobald beide Ströme einen Zeitanker haben, wird die Zuordnung
+        // verankert (Referenz-Probe 0 gegen Mikrofon-Probe 0).
+        let mic_t0 = g.start;
+        let ref_t0 = self.system.as_ref().and_then(|s| s.start());
+        if let (Some(aec), Some(mic_t0), Some(ref_t0)) = (g.aec.as_mut(), mic_t0, ref_t0) {
+            aec.verankern(crate::aec::ref_minus_mic(mic_t0, ref_t0, TARGET_RATE));
+        }
         let von = g.mikro_bereinigt;
         let mic_neu: Vec<f32> = g.proben[von..].to_vec();
         let sys_neu = self
@@ -427,13 +445,14 @@ fn strom_bauen(
         }
     };
     let sc: cpal::StreamConfig = (*config).into();
+    let rate = config.sample_rate();
     macro_rules! bauen {
         ($t:ty) => {{
             let ziel = Arc::clone(&geteilt);
             device
                 .build_input_stream(
                     sc.clone(),
-                    move |d: &[$t], _| anhaengen(d, &ziel, kanaele),
+                    move |d: &[$t], _| anhaengen(d, &ziel, kanaele, rate),
                     bei_fehler,
                     None,
                 )
@@ -457,7 +476,7 @@ fn strom_bauen(
     }
 }
 
-fn anhaengen<T>(daten: &[T], geteilt: &Arc<Mutex<Geteilt>>, kanaele: usize)
+fn anhaengen<T>(daten: &[T], geteilt: &Arc<Mutex<Geteilt>>, kanaele: usize, rate: u32)
 where
     T: Sample + SizedSample,
     f32: FromSample<T>,
@@ -476,6 +495,11 @@ where
     let Ok(mut g) = geteilt.lock() else { return };
     if g.beendet {
         return;
+    }
+    if g.start.is_none() && !daten.is_empty() {
+        // Probe 0 dieses ersten Callbacks liegt `n_roh` Geräte-Proben zurück.
+        let n_roh = daten.len() / kanaele.max(1);
+        g.start = Some(Instant::now() - Duration::from_secs_f64(n_roh as f64 / rate.max(1) as f64));
     }
     if g.proben.len() >= GRENZE {
         g.unterbrechung.get_or_insert(Unterbrechung::ZuLang);

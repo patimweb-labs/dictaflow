@@ -8,7 +8,7 @@
 //! `open -W --stdout datei EchoMessung.app --args 15 "Mikrofon"`
 //!
 //! `cargo run --release -p dictaflow-kern --example echo_messung -- [sekunden] [mikrofon]`
-use dictaflow_kern::aec::Echounterdruecker;
+use dictaflow_kern::aec::{ref_minus_mic, Echounterdruecker, VORLAUF};
 use dictaflow_kern::aufnahme::{Aufnahme, TARGET_RATE};
 use dictaflow_kern::system::Systemton;
 use std::time::{Duration, Instant};
@@ -60,6 +60,7 @@ fn main() {
     let (mut m_pos, mut r_pos) = (0usize, 0usize);
     let (mut roh, mut refz, mut aus) = (Vec::new(), Vec::new(), Vec::new());
     let mut defizite = 0usize;
+    let mut versatz_proben = 0i64;
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(sekunden) {
         std::thread::sleep(Duration::from_millis(16));
@@ -67,6 +68,18 @@ fn main() {
         let r = sys.stueck(r_pos);
         m_pos += m.len();
         r_pos += r.len();
+        // Sobald beide Ströme einen Zeitanker haben, wird verankert — wie in
+        // der App, bevor weiter gepaart wird.
+        if versatz_proben == 0 {
+            if let (Some(mic_t0), Some(ref_t0)) = (mic.start(), sys.start()) {
+                versatz_proben = ref_minus_mic(mic_t0, ref_t0, TARGET_RATE);
+                aec.verankern(versatz_proben);
+                println!(
+                    "Systemton startete {:+.1} ms vor dem Mikrofon (Anker)",
+                    versatz_proben as f32 / TARGET_RATE as f32 * 1000.0
+                );
+            }
+        }
         if r_pos < m_pos {
             defizite += 1;
         }
@@ -129,6 +142,27 @@ fn main() {
         let erste = (rate).min(len);
         println!(
             "Vorlauf {vor:3} ms: Senkung erste Sekunde {:5.1} dB, ab Sekunde 2 {:5.1} dB",
+            db(leistung(&roh[..erste])) - db(leistung(&o[..erste])),
+            db(leistung(&roh[ab..len])) - db(leistung(&o[ab..len]))
+        );
+    }
+    // Gegenprobe offline mit dem Anker: Referenz um Versatz + Vorlauf verschieben.
+    let n = (versatz_proben + VORLAUF as i64).max(0) as usize;
+    {
+        let mut aec = std::thread::Builder::new()
+            .stack_size(16 * 1024 * 1024)
+            .spawn(|| Echounterdruecker::neu(TARGET_RATE))
+            .expect("Thread")
+            .join()
+            .expect("AEC");
+        let r = &refz[n.min(refz.len())..];
+        let len = roh.len().min(r.len());
+        let o = aec.process_block(&roh[..len], &r[..len]);
+        let ab = (2 * rate).min(len);
+        let erste = rate.min(len);
+        println!(
+            "Anker (Versatz {:+.1} ms + Vorlauf): Senkung erste Sekunde {:5.1} dB, ab Sekunde 2 {:5.1} dB",
+            versatz_proben as f32 / TARGET_RATE as f32 * 1000.0,
             db(leistung(&roh[..erste])) - db(leistung(&o[..erste])),
             db(leistung(&roh[ab..len])) - db(leistung(&o[ab..len]))
         );

@@ -9,6 +9,7 @@ use cpal::traits::StreamTrait;
 use cpal::{FromSample, Sample, SizedSample};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::aufnahme::{Umrechner, TARGET_RATE};
 
@@ -507,12 +508,19 @@ pub(crate) struct SystemtonPuffer {
     pub umrechner: Option<Umrechner>,
     pub fehler: Option<String>,
     pub beendet: bool,
+    /// Zeitanker der Systemton-Probe 0 (16-kHz-Zählung), gesetzt beim ersten
+    /// Callback mit Daten.
+    pub start: Option<Instant>,
 }
 
 /// Mischt `daten` auf Mono, filtert NaN/Inf, rechnet auf 16 kHz um und hängt
 /// unter der Sperre an `p` an. Genutzt von den Audio-Callbacks der Plattform.
-pub(crate) fn systemton_anhaengen<T>(daten: &[T], p: &Arc<Mutex<SystemtonPuffer>>, kanaele: usize)
-where
+pub(crate) fn systemton_anhaengen<T>(
+    daten: &[T],
+    p: &Arc<Mutex<SystemtonPuffer>>,
+    kanaele: usize,
+    rate: u32,
+) where
     T: Sample + SizedSample,
     f32: FromSample<T>,
 {
@@ -530,6 +538,11 @@ where
     let Ok(mut g) = p.lock() else { return };
     if g.beendet {
         return;
+    }
+    if g.start.is_none() && !daten.is_empty() {
+        // Probe 0 dieses ersten Callbacks liegt `n_roh` Geräte-Proben zurück.
+        let n_roh = daten.len() / kanaele.max(1);
+        g.start = Some(Instant::now() - Duration::from_secs_f64(n_roh as f64 / rate.max(1) as f64));
     }
     let Some(neu) = g.umrechner.as_mut().map(|u| u.verarbeiten(&mono)) else {
         return;
@@ -583,6 +596,7 @@ impl Systemton {
             umrechner: None,
             fehler: None,
             beendet: false,
+            start: None,
         }));
         let (stopp, warten) = std::sync::mpsc::channel::<()>();
         let g = Arc::clone(&geteilt);
@@ -608,6 +622,12 @@ impl Systemton {
     /// Ließ sich der Systemton nicht öffnen? Einmalig abholen.
     pub fn fehler(&self) -> Option<String> {
         self.geteilt.lock().ok().and_then(|mut g| g.fehler.take())
+    }
+
+    /// Zeitanker der Systemton-Probe 0 (16-kHz-Zählung); `None`, solange noch
+    /// kein Puffer eingetroffen ist.
+    pub fn start(&self) -> Option<Instant> {
+        self.geteilt.lock().ok().and_then(|g| g.start)
     }
 
     /// Anzahl der 16-kHz-Proben bisher.
