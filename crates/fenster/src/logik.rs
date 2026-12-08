@@ -136,6 +136,7 @@ pub struct App {
     welle_glatt: f32,
     anzeige: Option<system::Anzeige>,
     anzeige_versucht: bool,
+    tasten_gesehen: bool,
     lauscher: Option<(
         system::Lauscher,
         Receiver<Option<dictaflow_domain::einstellungen::Taste>>,
@@ -223,6 +224,7 @@ impl App {
             welle_glatt: 0.0,
             anzeige: None,
             anzeige_versucht: false,
+            tasten_gesehen: false,
             lauscher: None,
             probe_schritt: 0,
             leiste: None,
@@ -1810,6 +1812,10 @@ impl App {
             self.nachricht(n);
         }
         while let Ok(e) = self.tasten_rx.try_recv() {
+            if !self.tasten_gesehen {
+                self.tasten_gesehen = true;
+                protokoll!("ptt: Oberfläche erhält Tastenereignisse");
+            }
             if let Some(b) = self.ptt.verarbeiten(e) {
                 // Nur der Befehl (Start/Ende/Abbruch), nie andere Tasten.
                 protokoll!("ptt: {b:?} (Modell bereit: {})", self.m.bereit());

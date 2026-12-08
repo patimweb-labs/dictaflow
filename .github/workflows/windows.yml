@@ -88,7 +88,7 @@ jobs:
             Write-Host "===== ${name} – läuft: $(-not $p.HasExited) ====="
             if ($aufnehmen) { [K]::Halten(0x77, 0, 100) }        # F8
             else { [K]::Halten(0xA5, 1, 1200); Start-Sleep 1; [K]::Halten(0xA5, 1, 1200) }  # rechte Alt
-            Start-Sleep -Seconds 3
+            Start-Sleep -Seconds 33   # Haken-Erneuerung (30 s) meldet, ob der Haken etwas sah
             if ($p.HasExited) { Write-Host "Exit-Code: $($p.ExitCode)" }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue

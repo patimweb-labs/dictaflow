@@ -481,7 +481,12 @@ fn weiterleiter<T: Send + 'static>(
     let _ = std::thread::Builder::new()
         .name("dictaflow-win-wecken".into())
         .spawn(move || {
+            let mut erstes = true;
             while let Ok(e) = rx.recv() {
+                if erstes {
+                    erstes = false;
+                    protokoll!("ptt: erstes Ereignis weitergeleitet");
+                }
                 if ziel.send(e).is_err() {
                     break;
                 }
@@ -799,6 +804,11 @@ impl Tasten {
         let faden = Faden::starten(move |stop| {
             let mut tastatur = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
             let mut maus = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
+            protokoll!(
+                "ptt: Haken gesetzt (Tastatur: {}, Maus: {})",
+                !tastatur.is_null(),
+                !maus.is_null()
+            );
             // SAFETY: Faden-Zeitgeber ohne Fenster; WM_TIMER kommt in diese Schleife.
             let zeitgeber = unsafe { SetTimer(std::ptr::null_mut(), 0, HAKEN_ERNEUERN_MS, None) };
             let mut gesehen = false;
