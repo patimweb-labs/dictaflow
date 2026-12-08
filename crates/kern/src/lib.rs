@@ -13,4 +13,5 @@ pub mod mitschnitt;
 pub mod pfade;
 pub mod protokoll;
 pub mod speicher;
+pub mod stimmen;
 pub mod system;

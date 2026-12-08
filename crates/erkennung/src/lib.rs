@@ -11,6 +11,8 @@ use std::sync::Arc;
 use dictaflow_domain::katalog::{Modell, Motor};
 
 mod onnx;
+mod stimmen;
+pub use stimmen::Stimmerkennung;
 #[cfg(target_os = "macos")]
 mod phonon;
 

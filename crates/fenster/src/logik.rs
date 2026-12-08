@@ -13,10 +13,11 @@ use dictaflow_domain::pausen;
 use dictaflow_domain::ptt::{Abbruch as PttAbbruch, Befehl, Ereignis, Ptt};
 use dictaflow_domain::text;
 use dictaflow_domain::verlauf::{Eintrag, APPLE_EPOCHE};
+use dictaflow_erkennung::Stimmerkennung;
 use dictaflow_erkennung::{Erkenner, MOTOR};
 use dictaflow_kern::aufnahme::{Aufnahme, Unterbrechung, TARGET_RATE};
 use dictaflow_kern::laden::{self, Abbruch};
-use dictaflow_kern::mitschnitt::{Mitschnitt, Segment};
+use dictaflow_kern::mitschnitt::{Mitschnitt, Segment, Spur};
 use dictaflow_kern::system::{self, Tasten, Zustellung};
 use dictaflow_kern::{aufraeumen, gespraeche, pfade, protokoll, speicher};
 use dictaflow_oberflaeche::egui;
@@ -73,6 +74,9 @@ pub enum Nachricht {
     Datei(Result<(String, f64, f64), String>),
     GespraechAbschnitt {
         lauf: u64,
+        /// Kennung der Spur (`ich`/`andere`), unter der der Platzhalter steht.
+        spur_id: String,
+        /// Erkannte Person (`person-n`) oder wie `spur_id`.
         sprecher_id: String,
         start_ms: u64,
         ende_ms: u64,
@@ -887,6 +891,7 @@ impl App {
             }
             Nachricht::GespraechAbschnitt {
                 lauf,
+                spur_id,
                 sprecher_id,
                 start_ms,
                 ende_ms,
@@ -899,7 +904,7 @@ impl App {
                 match &mut self.m.gespraech {
                     GespraechZustand::Laeuft(l) => {
                         l.offen
-                            .retain(|o| !(o.sprecher_id == sprecher_id && o.start_ms == start_ms));
+                            .retain(|o| !(o.sprecher_id == spur_id && o.start_ms == start_ms));
                         match ergebnis {
                             Ok(text) => abschnitt_hinzufuegen(
                                 &mut l.gespraech,
@@ -1007,19 +1012,37 @@ impl App {
         std::thread::Builder::new()
             .name("gespraech-erkennen".into())
             .spawn(move || {
+                // Sprechertrennung auf der Systemton-Spur: je Gespräch (Lauf)
+                // eine frische Zuordnung; das Modell kommt, sobald es geladen ist.
+                let mut stimmerkennung: Option<Stimmerkennung> = None;
+                let mut stimmen = (0u64, gespraech::Stimmen::default());
                 while let Ok((lauf, segment)) = rx.recv() {
                     let t = std::time::Instant::now();
                     let ergebnis = e.erkennen(&segment.proben).map_err(|f| f.to_string());
                     let ms = t.elapsed().as_millis();
                     // Nur Zahlen ins Protokoll — nie erkannter Text.
                     let laenge_s = segment.ende_ms.saturating_sub(segment.start_ms) as f64 / 1000.0;
-                    protokoll!(
-                        "gespraech: {} {laenge_s:.1} s in {ms} ms",
-                        segment.spur.sprecher_id()
-                    );
+                    let spur_id = segment.spur.sprecher_id().to_string();
+                    let mut sprecher_id = spur_id.clone();
+                    if segment.spur == Spur::System {
+                        if stimmerkennung.is_none() {
+                            stimmerkennung = dictaflow_kern::stimmen::datei()
+                                .and_then(|d| Stimmerkennung::laden(&d));
+                        }
+                        if let Some(se) = &stimmerkennung {
+                            if stimmen.0 != lauf {
+                                stimmen = (lauf, gespraech::Stimmen::default());
+                            }
+                            let sig = se.signatur(&segment.proben);
+                            let n = stimmen.1.zuordnen(sig.as_deref(), laenge_s as f32);
+                            sprecher_id = gespraech::person_id(n);
+                        }
+                    }
+                    protokoll!("gespraech: {sprecher_id} {laenge_s:.1} s in {ms} ms");
                     let _ = antwort.send(Nachricht::GespraechAbschnitt {
                         lauf,
-                        sprecher_id: segment.spur.sprecher_id().to_string(),
+                        spur_id,
+                        sprecher_id,
                         start_ms: segment.start_ms,
                         ende_ms: segment.ende_ms,
                         ergebnis,
@@ -1046,6 +1069,8 @@ impl App {
         let mikro = self.m.gespraech_mikrofon().map(str::to_string);
         match Mitschnitt::starten(mikro.as_deref(), mikrofon_ich, true) {
             Ok(mi) => {
+                // Das Stimmenmodell (28 MB) beim ersten Gespräch nachladen.
+                dictaflow_kern::stimmen::laden_falls_noetig(|| {});
                 self.gespraech_lauf += 1;
                 self.gespraech_arbeiter_starten();
                 let jetzt = std::time::SystemTime::now()
@@ -2134,10 +2159,11 @@ fn abschnitt_hinzufuegen(
     g.abschnitte.push(Abschnitt {
         start_ms,
         ende_ms,
-        sprecher_id,
+        sprecher_id: sprecher_id.clone(),
         text: text.to_string(),
     });
     g.abschnitte.sort_by_key(|a| a.start_ms);
+    g.sprecher_sicherstellen(&sprecher_id);
 }
 
 /// „mm:ss“ aus Millisekunden.

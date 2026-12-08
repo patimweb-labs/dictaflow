@@ -276,6 +276,26 @@ pub const PHONON_25_ONNX: Modell = Modell {
     ],
 };
 
+/// Datei des Stimmenmodells (Sprechertrennung im Gespräch).
+pub const STIMMEN_DATEI: &str = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx";
+/// Veröffentlichte SHA-256-Summe von [`STIMMEN_DATEI`] (GitHub-Release).
+pub const STIMMEN_SHA256: &str = "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b";
+
+/// Stimm-Signaturen für die Sprechertrennung im Gespräch: 3D-Speaker CAM++
+/// (Apache-2.0), frei ladbar aus den sherpa-onnx-Releases, 28 MB. Auf allen
+/// Plattformen gleich (sherpa-onnx, CPU); wird beim ersten Gespräch geladen.
+pub const STIMMEN: Modell = Modell {
+    id: "stimmen-campplus",
+    motor: Motor::Onnx,
+    titel: "Stimmen",
+    beschreibung: "Erkennt, wer im Gespräch spricht",
+    repo: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models",
+    ordner: "stimmen-campplus",
+    sprachen_text: "",
+    pruefsummen: true,
+    dateien: &[d(STIMMEN_DATEI, 28_281_165)],
+};
+
 /// Die Modelle einer Plattform: je Motor genau eines.
 pub fn alle(motor: Motor) -> &'static [Modell] {
     match motor {
