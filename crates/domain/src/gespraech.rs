@@ -102,6 +102,118 @@ pub fn standard_sprecher() -> Vec<Sprecher> {
     ]
 }
 
+/// Präfix der erkannten Stimmen auf der Systemton-Spur: `person-1`, `person-2`, …
+pub const PERSON: &str = "person-";
+
+/// Kennung der n-ten erkannten Stimme (ab 1).
+pub fn person_id(n: usize) -> String {
+    format!("{PERSON}{n}")
+}
+
+/// Der Sprecher-Eintrag der n-ten erkannten Stimme: „Person n“, eigene Farbe
+/// (1…6, 0 bleibt „Ich“).
+pub fn person_sprecher(n: usize) -> Sprecher {
+    Sprecher {
+        id: person_id(n),
+        name: Some(format!("Person {n}")),
+        ist_ich: false,
+        farbe_index: (1 + (n.saturating_sub(1) % 6)) as u8,
+    }
+}
+
+/// Ab dieser Ähnlichkeit (Kosinus) gilt eine Stimm-Signatur als dieselbe Person.
+pub const STIMME_GLEICH: f32 = 0.5;
+/// Darunter ist eine kurze Äußerung zu unsicher für eine Zuordnung: sie geht
+/// an die zuletzt Sprechende.
+pub const STIMME_SCHWACH: f32 = 0.3;
+/// Erst ab dieser Länge (s) darf eine Äußerung eine neue Person anlegen —
+/// kurze Einwürfe („ja“, „mhm“) haben zu wenig Stimme dafür.
+pub const STIMME_NEU_AB_S: f32 = 1.5;
+/// Mehr Personen legt die Zuordnung nicht an.
+pub const STIMMEN_MAX: usize = 8;
+
+/// Ordnet die Abschnitte einer Spur laufend Personen zu (Online-Clustering
+/// über Stimm-Signaturen): ähnlichste bekannte Stimme, sonst eine neue Person.
+/// Rein — die Signaturen rechnet die Erkennung.
+#[derive(Debug, Clone, Default)]
+pub struct Stimmen {
+    /// Je Person der normierte Mittelwert ihrer Signaturen und deren Anzahl.
+    zentren: Vec<(Vec<f32>, u32)>,
+    zuletzt: Option<usize>,
+}
+
+fn normiert(v: &[f32]) -> Option<Vec<f32>> {
+    let n = v.iter().map(|x| x * x).sum::<f32>().sqrt();
+    (n.is_finite() && n > 1e-6).then(|| v.iter().map(|x| x / n).collect())
+}
+
+fn kosinus(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+impl Stimmen {
+    /// Wie viele Personen bisher erkannt sind.
+    pub fn anzahl(&self) -> usize {
+        self.zentren.len()
+    }
+
+    /// Die Person (ab 1) für eine Äußerung von `sekunden` Länge. Ohne
+    /// Signatur (zu kurz, Fehler) gilt die zuletzt Sprechende.
+    pub fn zuordnen(&mut self, signatur: Option<&[f32]>, sekunden: f32) -> usize {
+        let Some(sig) = signatur.and_then(normiert) else {
+            return self.zuletzt_oder_erste();
+        };
+        let beste = self
+            .zentren
+            .iter()
+            .enumerate()
+            .map(|(i, (z, _))| (i, kosinus(z, &sig)))
+            .max_by(|a, b| a.1.total_cmp(&b.1));
+        let i = match beste {
+            Some((i, wert)) if wert >= STIMME_GLEICH => {
+                self.lernen(i, &sig);
+                i
+            }
+            _ if sekunden >= STIMME_NEU_AB_S && self.zentren.len() < STIMMEN_MAX => {
+                self.zentren.push((sig, 1));
+                self.zentren.len() - 1
+            }
+            Some((i, wert)) if wert >= STIMME_SCHWACH || self.zuletzt.is_none() => i,
+            Some(_) => return self.zuletzt_oder_erste(),
+            None => {
+                // Die allererste Äußerung legt Person 1 an, egal wie kurz.
+                self.zentren.push((sig, 1));
+                0
+            }
+        };
+        self.zuletzt = Some(i);
+        i + 1
+    }
+
+    fn zuletzt_oder_erste(&mut self) -> usize {
+        let i = self.zuletzt.unwrap_or(0);
+        if self.zentren.is_empty() {
+            // Noch keine Stimme bekannt: Person 1 ohne Zentrum (lernt später).
+            self.zuletzt = Some(0);
+            return 1;
+        }
+        i + 1
+    }
+
+    fn lernen(&mut self, i: usize, sig: &[f32]) {
+        if let Some((z, n)) = self.zentren.get_mut(i) {
+            let gewicht = (*n).min(20) as f32;
+            for (a, b) in z.iter_mut().zip(sig) {
+                *a = (*a * gewicht + b) / (gewicht + 1.0);
+            }
+            if let Some(neu) = normiert(z) {
+                *z = neu;
+            }
+            *n += 1;
+        }
+    }
+}
+
 impl Gespraech {
     /// Liest JSON; fehlende oder unbekannte Felder nehmen die Voreinstellung an.
     pub fn aus_json(text: &str) -> Result<Self, String> {
@@ -114,6 +226,32 @@ impl Gespraech {
 
     /// Der Anzeigename eines Sprechers: „Ich“, der gesetzte Name oder
     /// „Andere“ als Rückfall der Etappe 1.
+    /// Sorgt dafür, dass eine erkannte Person (`person-n`) in der Sprecherliste
+    /// steht. Sobald Personen erkannt werden, fällt der Platzhalter „Andere“
+    /// weg, solange kein Abschnitt ihn nutzt.
+    pub fn sprecher_sicherstellen(&mut self, id: &str) {
+        let Some(n) = id
+            .strip_prefix(PERSON)
+            .and_then(|n| n.parse::<usize>().ok())
+        else {
+            return;
+        };
+        if !self.sprecher.iter().any(|s| s.id == id) {
+            self.sprecher.push(person_sprecher(n));
+            self.sprecher.sort_by_key(|s| {
+                (
+                    !s.ist_ich,
+                    s.id.strip_prefix(PERSON)
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .unwrap_or(0),
+                )
+            });
+        }
+        if !self.abschnitte.iter().any(|a| a.sprecher_id == ANDERE) {
+            self.sprecher.retain(|s| s.id != ANDERE);
+        }
+    }
+
     pub fn sprecher_name(&self, id: &str) -> String {
         self.sprecher
             .iter()
@@ -338,6 +476,116 @@ mod tests {
         let mikro = vec![a(ICH, 1_500, 2_500, "Hallo zusammen")];
         let aus = zusammenfuehren(mikro, system);
         assert_eq!(aus.len(), 2);
+    }
+
+    fn stimme(seed: u32, rauschen: f32, n: u32) -> Vec<f32> {
+        // Eine „Stimme“ ist eine feste Richtung, jede Äußerung weicht etwas ab.
+        let mut x = seed.wrapping_mul(2_654_435_761) | 1;
+        let mut basis = Vec::new();
+        for _ in 0..64 {
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            basis.push((x as f32 / u32::MAX as f32) * 2.0 - 1.0);
+        }
+        let mut y = n.wrapping_mul(97) ^ seed | 1;
+        basis
+            .iter()
+            .map(|b| {
+                y ^= y << 13;
+                y ^= y >> 17;
+                y ^= y << 5;
+                b + rauschen * ((y as f32 / u32::MAX as f32) * 2.0 - 1.0)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stimmen_trennt_zwei_personen() {
+        let mut s = Stimmen::default();
+        let folge = [1u32, 2, 1, 1, 2, 2, 1, 2];
+        let erkannt: Vec<usize> = folge
+            .iter()
+            .enumerate()
+            .map(|(k, &p)| s.zuordnen(Some(&stimme(p, 0.3, k as u32)), 3.0))
+            .collect();
+        assert_eq!(erkannt, vec![1, 2, 1, 1, 2, 2, 1, 2]);
+        assert_eq!(s.anzahl(), 2);
+    }
+
+    #[test]
+    fn stimmen_drei_personen_stabil() {
+        let mut s = Stimmen::default();
+        for k in 0..30u32 {
+            let p = k % 3 + 1;
+            assert_eq!(s.zuordnen(Some(&stimme(p + 10, 0.4, k)), 2.0), p as usize);
+        }
+        assert_eq!(s.anzahl(), 3);
+    }
+
+    #[test]
+    fn kurzer_einwurf_legt_keine_neue_person_an() {
+        let mut s = Stimmen::default();
+        assert_eq!(s.zuordnen(Some(&stimme(1, 0.2, 0)), 3.0), 1);
+        // Fremde Stimme, aber nur 0,6 s: keine neue Person.
+        assert_eq!(s.zuordnen(Some(&stimme(2, 0.2, 1)), 0.6), 1);
+        assert_eq!(s.anzahl(), 1);
+        // Lang genug: Person 2.
+        assert_eq!(s.zuordnen(Some(&stimme(2, 0.2, 2)), 2.0), 2);
+    }
+
+    #[test]
+    fn ohne_signatur_zaehlt_die_zuletzt_sprechende() {
+        let mut s = Stimmen::default();
+        assert_eq!(s.zuordnen(None, 0.5), 1);
+        assert_eq!(s.zuordnen(Some(&stimme(1, 0.2, 0)), 3.0), 1);
+        assert_eq!(s.zuordnen(Some(&stimme(2, 0.2, 1)), 3.0), 2);
+        assert_eq!(s.zuordnen(None, 0.4), 2);
+        assert_eq!(s.zuordnen(Some(&[0.0; 64]), 3.0), 2);
+    }
+
+    #[test]
+    fn hoechstens_stimmen_max_personen() {
+        let mut s = Stimmen::default();
+        for k in 0..20u32 {
+            let p = s.zuordnen(Some(&stimme(100 + k, 0.0, 0)), 3.0);
+            assert!(p <= STIMMEN_MAX);
+        }
+        assert_eq!(s.anzahl(), STIMMEN_MAX);
+    }
+
+    #[test]
+    fn person_sprecher_heisst_person_n_mit_eigener_farbe() {
+        let p = person_sprecher(3);
+        assert_eq!(p.id, "person-3");
+        assert_eq!(p.name.as_deref(), Some("Person 3"));
+        assert!(!p.ist_ich);
+        assert_eq!(p.farbe_index, 3);
+        assert_eq!(person_sprecher(7).farbe_index, 1);
+        assert!((1..=6).contains(&person_sprecher(1).farbe_index));
+    }
+
+    #[test]
+    fn erkannte_person_ersetzt_den_platzhalter() {
+        let mut g = Gespraech::default();
+        g.sprecher_sicherstellen("person-2");
+        g.sprecher_sicherstellen("person-1");
+        g.sprecher_sicherstellen("person-1");
+        let ids: Vec<&str> = g.sprecher.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec![ICH, "person-1", "person-2"]);
+        assert_eq!(g.sprecher_name("person-2"), "Person 2");
+        // „Ich“ und Unbekanntes ändern nichts.
+        g.sprecher_sicherstellen(ICH);
+        g.sprecher_sicherstellen("x");
+        assert_eq!(g.sprecher.len(), 3);
+    }
+
+    #[test]
+    fn platzhalter_bleibt_solange_er_genutzt_wird() {
+        let mut g = Gespraech::default();
+        g.abschnitte.push(a(ANDERE, 0, 1_000, "alt"));
+        g.sprecher_sicherstellen("person-1");
+        assert!(g.sprecher.iter().any(|s| s.id == ANDERE));
     }
 
     #[test]

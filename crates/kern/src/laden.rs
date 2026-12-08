@@ -244,9 +244,11 @@ pub fn entfernen(ordner: &Path) -> Result<()> {
 /// (alte Modelle aus früheren Versionen), mit ihrer Größe in Bytes, nach Name
 /// sortiert. Das aktuelle Modell liegt im Katalog und wird nie genannt.
 pub fn alte_modelle(motor: Motor, verzeichnis: &Path) -> Vec<(String, u64)> {
+    // Das Stimmenmodell der Gespräche ist kein altes Modell.
     let bekannte: Vec<&str> = dictaflow_domain::katalog::alle(motor)
         .iter()
         .map(|m| m.ordner)
+        .chain([dictaflow_domain::katalog::STIMMEN.ordner])
         .collect();
     alte_ordner(&bekannte, verzeichnis)
 }

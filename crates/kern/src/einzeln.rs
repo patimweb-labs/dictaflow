@@ -31,7 +31,7 @@ mod unix {
     }
 
     /// Horcht auf Befehle; jeder kommt als Zeichenkette in `ziel`.
-    pub fn horchen(ziel: Sender<String>, wecken: Arc<dyn Fn() + Send + Sync>) {
+    pub fn horchen(ziel: Sender<String>, wecken: Arc<dyn Fn() + Send + Sync>) -> bool {
         let pfad = socket();
         // Eine verwaiste Datei vom letzten Absturz blockiert sonst das Binden.
         if UnixStream::connect(&pfad).is_err() {
@@ -39,7 +39,7 @@ mod unix {
         }
         let Ok(horcher) = UnixListener::bind(&pfad) else {
             protokoll!("einzeln: {} belegt", pfad.display());
-            return;
+            return false;
         };
         std::thread::Builder::new()
             .name("einzeln".into())
@@ -55,6 +55,7 @@ mod unix {
                 }
             })
             .ok();
+        true
     }
 }
 
@@ -77,10 +78,10 @@ mod windows {
         }
     }
 
-    pub fn horchen(ziel: Sender<String>, wecken: Arc<dyn Fn() + Send + Sync>) {
+    pub fn horchen(ziel: Sender<String>, wecken: Arc<dyn Fn() + Send + Sync>) -> bool {
         let Ok(horcher) = TcpListener::bind(ADRESSE) else {
             protokoll!("einzeln: {ADRESSE} belegt");
-            return;
+            return false;
         };
         std::thread::Builder::new()
             .name("einzeln".into())
@@ -96,6 +97,7 @@ mod windows {
                 }
             })
             .ok();
+        true
     }
 }
 
@@ -107,13 +109,14 @@ pub fn senden(befehl: &str) -> bool {
     return windows::senden(befehl);
 }
 
-/// Horcht auf Befehle; jeder kommt als Zeichenkette in `ziel`.
+/// Horcht auf Befehle; jeder kommt als Zeichenkette in `ziel`. `false`:
+/// eine andere Instanz horcht schon (zwei gleichzeitig gestartete Apps).
 pub fn horchen(
     ziel: std::sync::mpsc::Sender<String>,
     wecken: std::sync::Arc<dyn Fn() + Send + Sync>,
-) {
+) -> bool {
     #[cfg(unix)]
-    unix::horchen(ziel, wecken);
+    return unix::horchen(ziel, wecken);
     #[cfg(windows)]
-    windows::horchen(ziel, wecken);
+    return windows::horchen(ziel, wecken);
 }

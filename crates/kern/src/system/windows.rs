@@ -28,10 +28,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, EnumWindows, GetForegroundWindow, GetMessageW, GetWindow,
     GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-    IsWindowVisible, PeekMessageW, PostThreadMessageW, SetForegroundWindow, SetWindowsHookExW,
-    TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, GW_OWNER, HC_ACTION, KBDLLHOOKSTRUCT,
-    LLKHF_UP, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_QUIT, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOOLWINDOW,
+    IsWindowVisible, KillTimer, PeekMessageW, PostThreadMessageW, SetForegroundWindow, SetTimer,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, GWL_EXSTYLE, GW_OWNER, HC_ACTION,
+    KBDLLHOOKSTRUCT, LLKHF_UP, MSG, MSLLHOOKSTRUCT, WH_KEYBOARD_LL, WH_MOUSE_LL, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_QUIT, WM_TIMER, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_EX_TOOLWINDOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{HHOOK, HOOKPROC};
 
@@ -446,8 +446,9 @@ fn modifikatoren_unten() -> u32 {
 
 struct Kontext {
     taste: Taste,
+    /// Geht an den Weiterleiter, nie direkt an die Oberfläche (siehe
+    /// [`weiterleiter`]).
     ziel: Sender<Ereignis>,
-    wecken: Arc<dyn Fn() + Send + Sync>,
     start: Instant,
     unten: AtomicBool,
     /// Zeit (ms ab `start`) des letzten „runter“ der eigenen Taste. Beim
@@ -463,10 +464,41 @@ const HALTEN_OHNE_WIEDERHOLUNG_MS: u64 = 2_000;
 static TASTEN_KONTEXT: Mutex<Option<Arc<Kontext>>> = Mutex::new(None);
 
 fn sende(ctx: &Kontext, e: Ereignis) {
-    if ctx.ziel.send(e).is_ok() {
-        (ctx.wecken)();
-    }
+    let _ = ctx.ziel.send(e);
 }
+
+/// Windows entfernt einen Low-Level-Haken still und für immer, wenn sein
+/// Rückruf einmal länger als `LowLevelHooksTimeout` (höchstens 1 s) braucht.
+/// Deshalb tut der Rückruf nur das Nötigste: Ereignis in einen Kanal. Ein
+/// eigener Faden reicht es an die Oberfläche weiter und weckt sie — das
+/// Wecken nimmt die egui-Sperre, die beim Zeichnen gehalten wird, und darf
+/// den Haken nie aufhalten.
+fn weiterleiter<T: Send + 'static>(
+    ziel: Sender<T>,
+    wecken: Arc<dyn Fn() + Send + Sync>,
+) -> Sender<T> {
+    let (tx, rx) = std::sync::mpsc::channel::<T>();
+    let _ = std::thread::Builder::new()
+        .name("dictaflow-win-wecken".into())
+        .spawn(move || {
+            let mut erstes = true;
+            while let Ok(e) = rx.recv() {
+                if erstes {
+                    erstes = false;
+                    protokoll!("ptt: erstes Ereignis weitergeleitet");
+                }
+                if ziel.send(e).is_err() {
+                    break;
+                }
+                wecken();
+            }
+        });
+    tx
+}
+
+/// Alle so viele ms setzt der Haken-Faden seine Haken neu (erst neu, dann alt
+/// weg): ein still entfernter Haken heilt so von selbst.
+const HAKEN_ERNEUERN_MS: u32 = 30_000;
 
 /// Eine frische, leere `MSG`-Struktur; `POINT` hat kein `Default`.
 fn leere_msg() -> MSG {
@@ -644,8 +676,19 @@ fn strg_gehoert_zu_altgr(zeit: u32) -> bool {
         && zeit.wrapping_sub(STRG_ZEIT.load(Ordering::SeqCst)) <= ALTGR_FENSTER_MS
 }
 
+/// Einmal ins Protokoll, dass ein Haken überhaupt Ereignisse sieht (ohne Taste).
+static HAKEN_GESEHEN: AtomicBool = AtomicBool::new(false);
+/// Wie oft der Maushaken gerufen wurde (nur Zähler, kein Ort, keine Taste).
+static MAUS_GESEHEN: AtomicU32 = AtomicU32::new(0);
+
+/// Nur ein Merker — kein Protokoll im Rückruf (Dateizugriff kann dauern).
+fn haken_gesehen() {
+    HAKEN_GESEHEN.store(true, Ordering::SeqCst);
+}
+
 unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code as u32 == HC_ACTION {
+        haken_gesehen();
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let unten = (info.flags & LLKHF_UP) == 0;
@@ -691,6 +734,7 @@ unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARA
 }
 
 unsafe extern "system" fn maus_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    MAUS_GESEHEN.fetch_add(1, Ordering::Relaxed);
     if code as u32 == HC_ACTION {
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
@@ -754,16 +798,24 @@ impl Tasten {
     ) -> Option<Self> {
         let ctx = Arc::new(Kontext {
             taste,
-            ziel,
-            wecken,
+            ziel: weiterleiter(ziel, wecken),
             start: Instant::now(),
             unten: AtomicBool::new(false),
             zuletzt_ms: AtomicU64::new(0),
         });
         *TASTEN_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
-            let tastatur = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
-            let maus = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
+            let mut tastatur = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
+            let mut maus = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
+            protokoll!(
+                "ptt: Haken gesetzt (Tastatur: {}, Maus: {})",
+                !tastatur.is_null(),
+                !maus.is_null()
+            );
+            // SAFETY: Faden-Zeitgeber ohne Fenster; WM_TIMER kommt in diese Schleife.
+            let zeitgeber = unsafe { SetTimer(std::ptr::null_mut(), 0, HAKEN_ERNEUERN_MS, None) };
+            let mut gesehen = false;
+            let mut takte = 0u32;
             let mut msg = leere_msg();
             loop {
                 // SAFETY: `GetMessageW` holt das nächste Ereignis; 0 = WM_QUIT.
@@ -774,11 +826,47 @@ impl Tasten {
                 if stop.load(Ordering::SeqCst) {
                     break;
                 }
+                if msg.message == WM_TIMER {
+                    // Erst die neuen Haken, dann die alten weg: keine Lücke.
+                    let t = haken(WH_KEYBOARD_LL, Some(tastatur_proc), "Tastatur");
+                    let m = haken(WH_MOUSE_LL, Some(maus_proc), "Maus");
+                    // SAFETY: die Griffe stammen aus `SetWindowsHookExW`.
+                    unsafe {
+                        if !t.is_null() && !tastatur.is_null() {
+                            UnhookWindowsHookEx(tastatur);
+                        }
+                        if !m.is_null() && !maus.is_null() {
+                            UnhookWindowsHookEx(maus);
+                        }
+                    }
+                    if !t.is_null() {
+                        tastatur = t;
+                    }
+                    if !m.is_null() {
+                        maus = m;
+                    }
+                    let jetzt = HAKEN_GESEHEN.load(Ordering::SeqCst);
+                    takte += 1;
+                    if !gesehen && takte <= 3 {
+                        // Bis der Tastaturhaken etwas sah, die ersten Takte ein
+                        // Lebenszeichen (nur Zähler, keine Tasten).
+                        protokoll!(
+                            "ptt: Haken erneuert (Tastatur gesehen: {jetzt}, Maus-Aufrufe: {})",
+                            MAUS_GESEHEN.load(Ordering::Relaxed)
+                        );
+                    }
+                    gesehen = jetzt;
+                    continue;
+                }
                 // SAFETY: `msg` stammt aus `GetMessageW`.
                 unsafe {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
+            }
+            if zeitgeber != 0 {
+                // SAFETY: der Zeitgeber stammt aus `SetTimer` dieses Fadens.
+                unsafe { KillTimer(std::ptr::null_mut(), zeitgeber) };
             }
             if !tastatur.is_null() {
                 // SAFETY: der Griff stammt aus `SetWindowsHookExW`.
@@ -818,8 +906,8 @@ impl Tasten {
 // MARK: Taste aufnehmen
 
 struct LauscherKontext {
+    /// Geht an den Weiterleiter (siehe [`weiterleiter`]).
     ziel: Sender<Option<Taste>>,
-    wecken: Arc<dyn Fn() + Send + Sync>,
     fertig: AtomicBool,
 }
 
@@ -841,6 +929,7 @@ unsafe extern "system" fn lauscher_tastatur_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if code as u32 == HC_ACTION {
+        haken_gesehen();
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const KBDLLHOOKSTRUCT) };
         let oben = (info.flags & LLKHF_UP) != 0;
@@ -872,8 +961,8 @@ unsafe extern "system" fn lauscher_tastatur_proc(
                 return unsafe { CallNextHookEx(std::ptr::null_mut(), code, _wparam, lparam) };
             };
             if let Some(ctx) = guard.as_ref() {
-                if !ctx.fertig.swap(true, Ordering::SeqCst) && ctx.ziel.send(gefunden).is_ok() {
-                    (ctx.wecken)();
+                if !ctx.fertig.swap(true, Ordering::SeqCst) {
+                    let _ = ctx.ziel.send(gefunden);
                 }
             }
         }
@@ -900,9 +989,7 @@ unsafe extern "system" fn lauscher_maus_proc(code: i32, wparam: WPARAM, lparam: 
             };
             if let Some(ctx) = guard.as_ref() {
                 ctx.fertig.store(true, Ordering::SeqCst);
-                if ctx.ziel.send(Some(Taste::Maus(knopf))).is_ok() {
-                    (ctx.wecken)();
-                }
+                let _ = ctx.ziel.send(Some(Taste::Maus(knopf)));
             }
         }
     }
@@ -921,8 +1008,7 @@ impl Lauscher {
         wecken: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Self> {
         let ctx = Arc::new(LauscherKontext {
-            ziel,
-            wecken,
+            ziel: weiterleiter(ziel, wecken),
             fertig: AtomicBool::new(false),
         });
         *LAUSCHER_KONTEXT.lock().ok()? = Some(ctx.clone());
@@ -933,6 +1019,11 @@ impl Lauscher {
                 "Lauscher-Tastatur",
             );
             let maus = haken(WH_MOUSE_LL, Some(lauscher_maus_proc), "Lauscher-Maus");
+            protokoll!(
+                "ptt: Lauscher-Haken aktiv (Tastatur: {}, Maus: {})",
+                !tastatur.is_null(),
+                !maus.is_null()
+            );
             let mut msg = leere_msg();
             loop {
                 let fertig = ctx.fertig.load(Ordering::SeqCst);
@@ -982,6 +1073,49 @@ fn haken(art: i32, proc_: HOOKPROC, was: &str) -> HHOOK {
     h
 }
 
+// MARK: Raw Input der Fensterschicht
+
+/// winit meldet beim Bau der Ereignisschleife Raw Input für Maus und Tastatur
+/// an (`DeviceEvents::WhenFocused`, eframe ändert das nicht). Solange das gilt,
+/// rief Windows unsere Low-Level-Haken im selben Prozess nie auf: weder
+/// Push-to-Talk noch „Taste aufnehmen“ sahen eine Taste — obwohl die Haken
+/// gesetzt waren (nachgestellt in der CI mit der echten App). Gleicher Befund
+/// und gleiche Lösung bei Tauri (tao, `device_event_filter`). egui braucht
+/// die Geräteereignisse nicht (Tasten kommen über `WM_KEYDOWN`), also abmelden.
+pub fn rohe_eingabe_abmelden() {
+    use windows_sys::Win32::UI::Input::{RegisterRawInputDevices, RAWINPUTDEVICE, RIDEV_REMOVE};
+    // HID: Seite „Generic Desktop“ (1), Maus (2), Tastatur (6).
+    let geraete = [
+        RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 2,
+            dwFlags: RIDEV_REMOVE,
+            hwndTarget: std::ptr::null_mut(),
+        },
+        RAWINPUTDEVICE {
+            usUsagePage: 1,
+            usUsage: 6,
+            dwFlags: RIDEV_REMOVE,
+            hwndTarget: std::ptr::null_mut(),
+        },
+    ];
+    // SAFETY: gültiges Feld, Größe passend.
+    let ok = unsafe {
+        RegisterRawInputDevices(
+            geraete.as_ptr(),
+            geraete.len() as u32,
+            std::mem::size_of::<RAWINPUTDEVICE>() as u32,
+        )
+    };
+    if ok == 0 {
+        // SAFETY: liest nur den letzten Fehler dieses Fadens.
+        let fehler = unsafe { GetLastError() };
+        protokoll!("ptt: Raw Input nicht abgemeldet (Fehler {fehler})");
+    } else {
+        protokoll!("ptt: Raw Input der Fensterschicht abgemeldet");
+    }
+}
+
 // MARK: Systemisches
 
 pub fn freigabe() -> bool {
@@ -1009,66 +1143,129 @@ pub(crate) fn systemton_hinweis() -> Option<&'static str> {
     None
 }
 
-/// Öffnet die Standardausgabe als Eingang: cpal schaltet auf WASAPI damit
-/// Loopback ein (cpal 0.18, siehe `AUDCLNT_STREAMFLAGS_LOOPBACK`), aufgenommen
-/// wird also, was der Rechner abspielt. Mit `geraet` wird genau dieses
-/// Ausgabegerät als Loopback geöffnet (cpal `wasapi/mod.rs`: ein WASAPI-
-/// Ausgabegerät als Eingang schaltet Loopback transparent ein).
+/// Öffnet Ausgabegeräte als Eingang: cpal schaltet auf WASAPI damit Loopback
+/// ein (cpal 0.18, `AUDCLNT_STREAMFLAGS_LOOPBACK`), aufgenommen wird also, was
+/// der Rechner abspielt.
+///
+/// - Mit `geraet` genau dieses Gerät (Echo-Filter nur für die Boxen); fehlt es,
+///   die Standardausgabe.
+/// - Ohne `geraet` ALLE Ausgabegeräte, gemischt — wie der globale Tap auf dem
+///   Mac. Sonst hört der Mitschnitt nichts, wenn etwa Teams über das Headset
+///   (Kommunikationsgerät) ausgibt und die Standardausgabe die Boxen sind.
+///
+/// WASAPI-Loopback liefert nichts, solange auf dem Gerät nichts spielt. Dann
+/// fehlten Anker und Gleichlauf mit dem Mikrofon (Echo-Filter). Deshalb spielt
+/// auf jedem Gerät ein stiller Strom mit: der Loopback läuft lückenlos.
 pub(crate) fn systemton_oeffnen(
     geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
     geraet: Option<&str>,
 ) -> Result<super::SystemtonStrom, String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    use cpal::traits::HostTrait;
     let host = super::mikrofon_host();
-    let mut ersatz = false;
-    let device = match geraet {
+    let geraete: Vec<cpal::Device> = match geraet {
         Some(name) => match super::ausgabegeraet_suchen(name) {
-            Some(d) => d,
+            Some(d) => vec![d],
             None => {
-                ersatz = true;
-                host.default_output_device()
-                    .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?
+                let d = host
+                    .default_output_device()
+                    .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?;
+                crate::protokoll!(
+                    "systemton: {name} fehlt, nehme {}",
+                    geraetename(&d).unwrap_or_else(|| "Standardausgabe".into())
+                );
+                vec![d]
             }
         },
-        None => host
-            .default_output_device()
-            .ok_or_else(|| "Kein Ausgabegerät für den Systemton gefunden.".to_string())?,
+        None => {
+            let alle: Vec<cpal::Device> = host
+                .output_devices()
+                .map(|g| g.collect())
+                .unwrap_or_default();
+            if alle.is_empty() {
+                host.default_output_device().into_iter().collect()
+            } else {
+                alle
+            }
+        }
     };
-    if ersatz {
-        let gefallen = device
-            .description()
-            .ok()
-            .map(|b| b.name().trim().to_string())
-            .unwrap_or_else(|| "Standardausgabe".into());
-        crate::protokoll!(
-            "systemton: {} fehlt, nehme {gefallen}",
-            geraet.unwrap_or_default()
+    if geraete.is_empty() {
+        return Err("Kein Ausgabegerät für den Systemton gefunden.".into());
+    }
+    if let Ok(mut g) = geteilt.lock() {
+        // Die Quellen rechnen selbst auf 16 kHz um; hier kommt fertig Gemischtes an.
+        g.umrechner = None;
+    }
+    let mut quellen = Vec::new();
+    let mut stroeme = Vec::new();
+    let mut letzter_fehler = None;
+    for d in &geraete {
+        let name = geraetename(d).unwrap_or_else(|| "?".into());
+        let puffer = std::sync::Arc::new(std::sync::Mutex::new(super::SystemtonPuffer::default()));
+        match loopback_oeffnen(d, &puffer) {
+            Ok(strom) => {
+                // Stille abspielen, damit der Loopback auch ohne Ton liefert.
+                match stille_oeffnen(d) {
+                    Ok(s) => stroeme.push(s),
+                    Err(f) => crate::protokoll!("systemton: {name}: keine Stille ({f})"),
+                }
+                stroeme.push(strom);
+                quellen.push(puffer);
+                crate::protokoll!("systemton: Loopback auf {name}");
+            }
+            Err(f) => {
+                crate::protokoll!("systemton: {name}: {f}");
+                letzter_fehler = Some(f);
+            }
+        }
+    }
+    if quellen.is_empty() {
+        return Err(
+            letzter_fehler.unwrap_or_else(|| "Der Systemton ließ sich nicht öffnen.".into())
         );
     }
-    let config = device
+    Ok(super::SystemtonStrom::Windows(Loopbacks::starten(
+        stroeme,
+        quellen,
+        geteilt.clone(),
+    )))
+}
+
+fn geraetename(d: &cpal::Device) -> Option<String> {
+    use cpal::traits::DeviceTrait;
+    d.description().ok().map(|b| b.name().trim().to_string())
+}
+
+/// Ein Loopback-Strom auf `d`, der in `puffer` (16 kHz mono, mit Anker) schreibt.
+fn loopback_oeffnen(
+    d: &cpal::Device,
+    puffer: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, StreamTrait};
+    let config = d
         .default_output_config()
         .map_err(|e| format!("Das Ausgabegerät meldet kein nutzbares Format ({e})."))?;
     let rate = config.sample_rate();
     let kanaele = config.channels() as usize;
-    if let Ok(mut g) = geteilt.lock() {
+    if let Ok(mut g) = puffer.lock() {
         g.umrechner = Some(super::Umrechner::neu(rate, super::TARGET_RATE));
     }
     let sc: cpal::StreamConfig = config.into();
-    let ziel = geteilt.clone();
-    let bei_fehler = move |f: cpal::Error| {
-        crate::protokoll!("systemton: Stromfehler {f}");
-    };
     macro_rules! bauen {
         ($t:ty) => {{
-            let ziel = ziel.clone();
-            device
-                .build_input_stream(
-                    sc.clone(),
-                    move |d: &[$t], _| super::systemton_anhaengen(d, &ziel, kanaele, rate),
-                    bei_fehler,
-                    None,
-                )
-                .map_err(|e| format!("Der Systemton ließ sich nicht öffnen ({e})."))
+            let ziel = puffer.clone();
+            let f = puffer.clone();
+            d.build_input_stream(
+                sc.clone(),
+                move |daten: &[$t], _| super::systemton_anhaengen(daten, &ziel, kanaele, rate),
+                move |e: cpal::Error| {
+                    crate::protokoll!("systemton: Stromfehler {e}");
+                    if let Ok(mut g) = f.lock() {
+                        g.fehler = Some(e.to_string());
+                    }
+                },
+                None,
+            )
+            .map_err(|e| format!("Der Systemton ließ sich nicht öffnen ({e})."))
         }};
     }
     let strom = match config.sample_format() {
@@ -1087,7 +1284,124 @@ pub(crate) fn systemton_oeffnen(
     strom
         .play()
         .map_err(|e| format!("Der Systemton ließ sich nicht starten ({e})."))?;
-    Ok(super::SystemtonStrom::Cpal(strom))
+    Ok(strom)
+}
+
+/// Ein Ausgabestrom, der nur Stille spielt (hält den Loopback am Laufen).
+fn stille_oeffnen(d: &cpal::Device) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, StreamTrait};
+    let config = d.default_output_config().map_err(|e| e.to_string())?;
+    let sc: cpal::StreamConfig = config.into();
+    macro_rules! bauen {
+        ($t:ty) => {
+            d.build_output_stream(
+                sc.clone(),
+                |daten: &mut [$t], _| {
+                    for v in daten.iter_mut() {
+                        *v = <$t as cpal::Sample>::EQUILIBRIUM;
+                    }
+                },
+                |_e: cpal::Error| {},
+                None,
+            )
+            .map_err(|e| e.to_string())
+        };
+    }
+    let strom = match config.sample_format() {
+        cpal::SampleFormat::F32 => bauen!(f32),
+        cpal::SampleFormat::I16 => bauen!(i16),
+        cpal::SampleFormat::I32 => bauen!(i32),
+        cpal::SampleFormat::U16 => bauen!(u16),
+        cpal::SampleFormat::I8 => bauen!(i8),
+        cpal::SampleFormat::U8 => bauen!(u8),
+        f => return Err(format!("{f:?}")),
+    }?;
+    strom.play().map_err(|e| e.to_string())?;
+    Ok(strom)
+}
+
+/// Die laufenden Loopbacks samt Mischfaden: holt alle 20 ms die Proben jeder
+/// Quelle, mischt sie über ihre Anker und hängt das Ergebnis an den
+/// gemeinsamen Puffer an (Anker = gemeinsame Probe 0).
+pub(crate) struct Loopbacks {
+    stroeme: Vec<cpal::Stream>,
+    stopp: std::sync::Arc<AtomicBool>,
+    faden: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+impl Loopbacks {
+    fn starten(
+        stroeme: Vec<cpal::Stream>,
+        quellen: Vec<std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>>,
+        ziel: std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+    ) -> Loopbacks {
+        let stopp = std::sync::Arc::new(AtomicBool::new(false));
+        let s = stopp.clone();
+        let faden = std::thread::Builder::new()
+            .name("systemton-mischen".into())
+            .spawn(move || {
+                let mut mischer = super::Mischer::neu(quellen.len(), super::TARGET_RATE);
+                let mut aus = vec![false; quellen.len()];
+                loop {
+                    let ende = s.load(Ordering::SeqCst);
+                    for (i, q) in quellen.iter().enumerate() {
+                        let Ok(mut g) = q.lock() else { continue };
+                        if !aus[i] && g.fehler.take().is_some() {
+                            aus[i] = true;
+                            mischer.quelle_aus(i);
+                        }
+                        if ende {
+                            g.beendet = true;
+                            let rest = g
+                                .umrechner
+                                .as_mut()
+                                .map(super::Umrechner::abschliessen)
+                                .unwrap_or_default();
+                            g.proben.extend(rest);
+                        }
+                        let neu = std::mem::take(&mut g.proben);
+                        if let (Some(start), false) = (g.start, neu.is_empty()) {
+                            mischer.zufuegen(i, start, &neu);
+                        }
+                    }
+                    let gemischt = if ende {
+                        mischer.abschliessen()
+                    } else {
+                        mischer.mischen()
+                    };
+                    if let Ok(mut g) = ziel.lock() {
+                        if g.start.is_none() {
+                            g.start = mischer.start();
+                        }
+                        g.proben.extend(gemischt);
+                        if !aus.is_empty() && aus.iter().all(|&a| a) && g.fehler.is_none() {
+                            g.fehler = Some("Der Systemton ist ausgefallen.".into());
+                        }
+                    }
+                    if ende {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            })
+            .ok();
+        Loopbacks {
+            stroeme,
+            stopp,
+            faden: Mutex::new(faden),
+        }
+    }
+
+    pub(crate) fn anhalten(&self) {
+        use cpal::traits::StreamTrait;
+        for s in &self.stroeme {
+            let _ = s.pause();
+        }
+        self.stopp.store(true, Ordering::SeqCst);
+        if let Some(f) = self.faden.lock().ok().and_then(|mut f| f.take()) {
+            let _ = f.join();
+        }
+    }
 }
 
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).
