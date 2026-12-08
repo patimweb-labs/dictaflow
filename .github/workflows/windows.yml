@@ -71,6 +71,8 @@ jobs:
           using System; using System.Runtime.InteropServices;
           public static class K {
             [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+            public static void Maus() { for (int i = 0; i < 20; i++) { mouse_event(1, 5, 5, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(20); } }
             public static void Halten(byte vk, uint ext, int ms) {
               keybd_event(vk, 0, ext, UIntPtr.Zero); System.Threading.Thread.Sleep(ms);
               keybd_event(vk, 0, ext | 2, UIntPtr.Zero);
@@ -86,9 +88,10 @@ jobs:
             $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt') -RedirectStandardOutput (Join-Path $d 'stdout.txt')
             Start-Sleep -Seconds 15
             Write-Host "===== ${name} – läuft: $(-not $p.HasExited) ====="
+            [K]::Maus()
             if ($aufnehmen) { [K]::Halten(0x77, 0, 100) }        # F8
             else { [K]::Halten(0xA5, 1, 1200); Start-Sleep 1; [K]::Halten(0xA5, 1, 1200) }  # rechte Alt
-            Start-Sleep -Seconds 33   # Haken-Erneuerung (30 s) meldet, ob der Haken etwas sah
+            Start-Sleep -Seconds 22   # Haken-Erneuerung (10 s) meldet, ob die Haken etwas sahen
             if ($p.HasExited) { Write-Host "Exit-Code: $($p.ExitCode)" }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
             Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue

@@ -498,7 +498,7 @@ fn weiterleiter<T: Send + 'static>(
 
 /// Alle so viele ms setzt der Haken-Faden seine Haken neu (erst neu, dann alt
 /// weg): ein still entfernter Haken heilt so von selbst.
-const HAKEN_ERNEUERN_MS: u32 = 30_000;
+const HAKEN_ERNEUERN_MS: u32 = 10_000;
 
 /// Eine frische, leere `MSG`-Struktur; `POINT` hat kein `Default`.
 fn leere_msg() -> MSG {
@@ -678,6 +678,8 @@ fn strg_gehoert_zu_altgr(zeit: u32) -> bool {
 
 /// Einmal ins Protokoll, dass ein Haken überhaupt Ereignisse sieht (ohne Taste).
 static HAKEN_GESEHEN: AtomicBool = AtomicBool::new(false);
+/// Wie oft der Maushaken gerufen wurde (nur Zähler, kein Ort, keine Taste).
+static MAUS_GESEHEN: AtomicU32 = AtomicU32::new(0);
 
 /// Nur ein Merker — kein Protokoll im Rückruf (Dateizugriff kann dauern).
 fn haken_gesehen() {
@@ -732,6 +734,7 @@ unsafe extern "system" fn tastatur_proc(code: i32, wparam: WPARAM, lparam: LPARA
 }
 
 unsafe extern "system" fn maus_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    MAUS_GESEHEN.fetch_add(1, Ordering::Relaxed);
     if code as u32 == HC_ACTION {
         // SAFETY: `lparam` zeigt für die Dauer des Aufrufs auf ein gültiges Ereignis.
         let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
@@ -841,10 +844,16 @@ impl Tasten {
                     if !m.is_null() {
                         maus = m;
                     }
-                    if !gesehen && HAKEN_GESEHEN.load(Ordering::SeqCst) {
-                        gesehen = true;
-                        protokoll!("ptt: Haken sieht Ereignisse");
+                    let jetzt = HAKEN_GESEHEN.load(Ordering::SeqCst);
+                    if !gesehen {
+                        // Bis der Tastaturhaken etwas sah: bei jedem Takt ein
+                        // Lebenszeichen (nur Zähler, keine Tasten).
+                        protokoll!(
+                            "ptt: Haken erneuert (Tastatur gesehen: {jetzt}, Maus-Aufrufe: {})",
+                            MAUS_GESEHEN.load(Ordering::Relaxed)
+                        );
                     }
+                    gesehen = jetzt;
                     continue;
                 }
                 // SAFETY: `msg` stammt aus `GetMessageW`.
