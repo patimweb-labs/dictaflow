@@ -57,7 +57,16 @@ jobs:
       # und im Protokoll nachsehen, ob Push-to-Talk und „Taste aufnehmen“ ankommen.
       - name: "App-Probe: Push-to-Talk"
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Der Runner hat kein OpenGL 3: Mesa (llvmpipe, Software) neben die EXE.
+          $mesa = Join-Path $env:RUNNER_TEMP 'mesa'
+          gh release download 26.3.1 --repo pal1000/mesa-dist-win --pattern 'mesa3d-*-release-msvc.7z' --dir $mesa
+          7z x -y "-o$mesa" (Get-ChildItem "$mesa/*.7z").FullName | Out-Null
+          $bin = Resolve-Path target/x86_64-pc-windows-msvc/release
+          Copy-Item "$mesa/x64/*.dll" $bin
+          $env:GALLIUM_DRIVER = 'llvmpipe'
           Add-Type -TypeDefinition @"
           using System; using System.Runtime.InteropServices;
           public static class K {
@@ -68,23 +77,26 @@ jobs:
             }
           }
           "@
-          $exe = Resolve-Path target/x86_64-pc-windows-msvc/release/dictaflow.exe
+          $exe = Join-Path $bin 'dictaflow.exe'
           function Lauf($name, $aufnehmen) {
             $d = Join-Path $env:RUNNER_TEMP "probe-$name"
             New-Item -ItemType Directory -Force -Path $d | Out-Null
             $env:DICTAFLOW_DATEN = $d
             if ($aufnehmen) { $env:DICTAFLOW_TASTE_AUFNEHMEN = '1' } else { Remove-Item Env:DICTAFLOW_TASTE_AUFNEHMEN -ErrorAction SilentlyContinue }
-            $p = Start-Process $exe -PassThru
-            Start-Sleep -Seconds 10
+            $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt') -RedirectStandardOutput (Join-Path $d 'stdout.txt')
+            Start-Sleep -Seconds 15
+            Write-Host "===== $name: läuft: $(-not $p.HasExited) ====="
             if ($aufnehmen) { [K]::Halten(0x77, 0, 100) }        # F8
             else { [K]::Halten(0xA5, 1, 1200); Start-Sleep 1; [K]::Halten(0xA5, 1, 1200) }  # rechte Alt
             Start-Sleep -Seconds 3
+            if ($p.HasExited) { Write-Host "Exit-Code: $($p.ExitCode)" }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            Write-Host "===== $name ====="
-            Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
+            Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
+            Write-Host '--- stderr'; Get-Content (Join-Path $d 'stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 30
           }
           Lauf 'ptt' $false
           Lauf 'aufnehmen' $true
+          Remove-Item "$bin/*.dll" -ErrorAction SilentlyContinue
 
       - name: Icon erzeugen
         run: |
