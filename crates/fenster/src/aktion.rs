@@ -40,6 +40,7 @@ pub enum Aktion {
     FokusZurueck(bool),
     Ton(bool),
     EchoFiltern(bool),
+    EchoAusgabe(Option<String>),
     BeimAnmelden(bool),
     EinfuegenArt(Einfuegen),
     EnterDanach(bool),

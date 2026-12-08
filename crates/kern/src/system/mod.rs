@@ -88,6 +88,78 @@ fn als_mikrofon(host: cpal::HostId, b: &cpal::DeviceDescription) -> bool {
     }
 }
 
+/// Taugt das Gerät als Ausgabe für den Echo-Filter? Nur unter Linux wird
+/// gefiltert: PipeWire meldet Sinks als „Duplex“ (zugleich aufnehmbar, der
+/// Monitor), dazu Platzhalter und die Ausgänge einzelner Apps (client-node).
+#[cfg_attr(not(target_os = "linux"), allow(unused_variables))]
+fn als_ausgabe(host: cpal::HostId, b: &cpal::DeviceDescription) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        match host {
+            cpal::HostId::PipeWire => {
+                matches!(
+                    b.direction(),
+                    cpal::DeviceDirection::Output | cpal::DeviceDirection::Duplex
+                ) && !b.name().starts_with("default_")
+                    && b.driver() != Some("client-node")
+            }
+            // Ohne PipeWire (ALSA) gibt es keine sinnvolle Auswahl: der
+            // Echo-Filter läuft dort nur auf der Standardausgabe (`default_sink`).
+            cpal::HostId::Alsa => false,
+            // Weitere Hosts (JACK, falls je eingeschaltet): nicht filtern.
+            #[allow(unreachable_patterns)]
+            _ => true,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
+
+/// Die wählbaren Ausgabegeräte (Anzeigenamen), eindeutig und sortiert — für
+/// den Echo-Filter: nur was über dieses Gerät läuft, wird aus dem Mikrofon
+/// herausgerechnet. `None` („Standardausgabe“) steht in der Oberfläche davor.
+pub fn ausgabegeraete() -> Vec<String> {
+    ausgabegeraete_mit_geraet()
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// Ausgabegeräte mit Handle, wie [`mikrofone`] für Eingaben.
+fn ausgabegeraete_mit_geraet() -> Vec<(String, cpal::Device)> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    let host = mikrofon_host();
+    let id = host.id();
+    let Ok(alle) = host.output_devices() else {
+        return Vec::new();
+    };
+    let mut liste: Vec<(String, cpal::Device)> = alle
+        .filter_map(|d| {
+            let b = d.description().ok()?;
+            als_ausgabe(id, &b).then(|| (b.name().trim().to_string(), d))
+        })
+        .filter(|(n, _)| !n.is_empty())
+        .collect();
+    liste.sort_by(|a, b| a.0.cmp(&b.0));
+    let namen = eindeutig(liste.iter().map(|(n, _)| n.clone()).collect());
+    liste
+        .into_iter()
+        .zip(namen)
+        .map(|((_, d), n)| (n, d))
+        .collect()
+}
+
+/// Das Ausgabegerät mit diesem Anzeigenamen, frisch beim Host gesucht (nach
+/// einem Gerätewechsel sind alte Handles ungültig).
+pub fn ausgabegeraet_suchen(name: &str) -> Option<cpal::Device> {
+    ausgabegeraete_mit_geraet()
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map(|(_, d)| d)
+}
+
 /// Die wählbaren Mikrofone mit eindeutigem Anzeigenamen, nach Namen sortiert.
 /// Tragen zwei Geräte denselben Namen (zwei gleiche USB-Mikrofone), bekommt
 /// das zweite eine Nummer — sonst wäre es nie wählbar.
@@ -178,6 +250,38 @@ mod mikrofon_tests {
             HostId::Alsa,
             &alsa("front:CARD=Generic,DEV=0")
         ));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_zeigt_nur_echte_ausgaenge() {
+        use cpal::{DeviceDescriptionBuilder, DeviceDirection, HostId};
+        let pw = |name: &str, richtung, fabrik: &str| {
+            DeviceDescriptionBuilder::new(name)
+                .direction(richtung)
+                .driver(fabrik)
+                .build()
+        };
+        let sink = pw("Lautsprecher", DeviceDirection::Duplex, "api.alsa.pcm.sink");
+        let stream = pw("Firefox", DeviceDirection::Output, "client-node");
+        let platzhalter = pw("default_sink", DeviceDirection::Duplex, "");
+        let monitor = pw(
+            "Monitor of Lautsprecher",
+            DeviceDirection::Input,
+            "api.alsa.pcm.source",
+        );
+        assert!(als_ausgabe(HostId::PipeWire, &sink));
+        assert!(!als_ausgabe(HostId::PipeWire, &stream));
+        assert!(!als_ausgabe(HostId::PipeWire, &platzhalter));
+        assert!(!als_ausgabe(HostId::PipeWire, &monitor));
+        // Ohne PipeWire (ALSA) keine Auswahl: nur die Standardausgabe.
+        let alsa = |id: &str| {
+            DeviceDescriptionBuilder::new("HD-Audio Generic")
+                .direction(DeviceDirection::Duplex)
+                .driver(id)
+                .build()
+        };
+        assert!(!als_ausgabe(HostId::Alsa, &alsa("default")));
     }
 }
 
@@ -588,9 +692,17 @@ pub struct Systemton {
 }
 
 impl Systemton {
-    /// Startet den Systemton-Mitschnitt und kehrt sofort zurück. Fehler (etwa
-    /// „Systemton auf dem Mac folgt“) meldet [`Systemton::fehler`] kurz später.
+    /// Startet den Systemton-Mitschnitt der Standardausgabe und kehrt sofort
+    /// zurück. Fehler (etwa „Systemton auf dem Mac folgt“) meldet
+    /// [`Systemton::fehler`] kurz später.
     pub fn starten() -> Result<Systemton, String> {
+        Self::starten_fuer(None)
+    }
+
+    /// Wie [`Systemton::starten`], aber nur auf dem gewählten Ausgabegerät
+    /// (`None` = Standardausgabe). Fehlt das Gerät, nimmt es die
+    /// Standardausgabe und vermerkt das im Protokoll (wie beim Mikrofon-Ersatz).
+    pub fn starten_fuer(geraet: Option<&str>) -> Result<Systemton, String> {
         let geteilt = Arc::new(Mutex::new(SystemtonPuffer {
             proben: Vec::with_capacity(TARGET_RATE as usize * 60),
             umrechner: None,
@@ -600,21 +712,24 @@ impl Systemton {
         }));
         let (stopp, warten) = std::sync::mpsc::channel::<()>();
         let g = Arc::clone(&geteilt);
+        let geraet = geraet.map(str::to_string);
         std::thread::Builder::new()
             .name("systemton".into())
-            .spawn(move || match plattform::systemton_oeffnen(&g) {
-                Ok(strom) => {
-                    let _ = warten.recv();
-                    strom.anhalten();
-                    drop(strom);
-                }
-                Err(f) => {
-                    crate::protokoll!("systemton: {f}");
-                    if let Ok(mut x) = g.lock() {
-                        x.fehler = Some(f);
+            .spawn(
+                move || match plattform::systemton_oeffnen(&g, geraet.as_deref()) {
+                    Ok(strom) => {
+                        let _ = warten.recv();
+                        strom.anhalten();
+                        drop(strom);
                     }
-                }
-            })
+                    Err(f) => {
+                        crate::protokoll!("systemton: {f}");
+                        if let Ok(mut x) = g.lock() {
+                            x.fehler = Some(f);
+                        }
+                    }
+                },
+            )
             .map_err(|e| format!("Systemton-Thread startet nicht: {e}"))?;
         Ok(Systemton { geteilt, stopp })
     }

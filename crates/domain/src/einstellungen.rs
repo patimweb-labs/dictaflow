@@ -489,6 +489,9 @@ pub struct Einstellungen {
     pub ton: bool,
     /// Beim Diktat den Ton der Boxen aus dem Mikrofon herausrechnen (AEC).
     pub echo_filtern: bool,
+    /// Ausgabegerät für den Echo-Filter (Anzeigename); `None` heißt
+    /// „Standardausgabe“, die dem System folgt.
+    pub echo_ausgabe: Option<String>,
     pub fokus_zurueck: bool,
     pub aufnahmen_behalten: bool,
     /// Nach wie vielen Tagen Aufnahmen (WAVs) gelöscht werden; `None` = nie.
@@ -521,6 +524,7 @@ impl Default for Einstellungen {
             ziel_name: None,
             ton: true,
             echo_filtern: true,
+            echo_ausgabe: None,
             fokus_zurueck: true,
             aufnahmen_behalten: true,
             aufnahmen_behalten_tage: Some(2),
@@ -612,6 +616,18 @@ mod tests {
         assert!(e.gespraech_mikrofon.is_none());
         // Echo-Filter ist standardmäßig an, auch in alten Dateien ohne das Feld.
         assert!(e.echo_filtern);
+        // Kein gewähltes Ausgabegerät in alten Dateien → Standardausgabe.
+        assert_eq!(e.echo_ausgabe, None);
+    }
+
+    #[test]
+    fn echo_ausgabe_rundlauf() {
+        let e = Einstellungen {
+            echo_ausgabe: Some("Externe Lautsprecher".into()),
+            ..Default::default()
+        };
+        let wieder = Einstellungen::aus_json(&e.als_json()).unwrap();
+        assert_eq!(wieder.echo_ausgabe.as_deref(), Some("Externe Lautsprecher"));
     }
 
     #[test]

@@ -7,7 +7,7 @@ fn main() {
     println!("Standard: {:?}", aufnahme::standardgeraet());
     for name in aufnahme::geraete() {
         let t = Instant::now();
-        let a = match Aufnahme::starten(Some(&name), false) {
+        let a = match Aufnahme::starten(Some(&name), false, None) {
             Ok(a) => a,
             Err(e) => {
                 println!("{name}: startet nicht: {e:#}");

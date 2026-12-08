@@ -270,21 +270,12 @@ pub(crate) fn systemton_hinweis() -> Option<&'static str> {
     None
 }
 
-/// Öffnet den Monitor des Standard-Ausgangs als Eingabegerät. Das
-/// PipeWire-Backend von cpal (Feature `pipewire`) stellt den Standard-Sink als
-/// Eingabegerät namens `default_sink` bereit; einen Eingangsstrom darauf zu
-/// öffnen setzt `STREAM_CAPTURE_SINK` und nimmt auf, was der Rechner abspielt
-/// (Loopback). Unter Flatpak braucht es dazu `--socket=pulseaudio` und
-/// `--filesystem=xdg-run/pipewire-0` (beides im Flatpak-Manifest
-/// `packaging/linux/com.patimweb.DictaFlow.yml` gesetzt); die Wahl ist in
-/// `docs` bzw. im Bericht zur Etappe 1a begründet.
-pub(crate) fn systemton_oeffnen(
-    geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
-) -> Result<super::SystemtonStrom, String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    let host = cpal::default_host();
-    let device = host
-        .input_devices()
+/// Der Monitor des Standard-Sinks (PipeWire nennt ihn `default_sink`), als
+/// Eingabegerät gesucht — der Rückfall, wenn kein Gerät gewählt ist oder das
+/// gewählte fehlt.
+fn standard_monitor(host: &cpal::Host) -> Result<cpal::Device, String> {
+    use cpal::traits::{DeviceTrait, HostTrait};
+    host.input_devices()
         .map_err(|e| format!("Keine Eingabegeräte gefunden ({e})."))?
         .find(|d| {
             d.description()
@@ -293,7 +284,45 @@ pub(crate) fn systemton_oeffnen(
                 .as_deref()
                 == Some("default_sink")
         })
-        .ok_or_else(|| "Der Systemton-Monitor (PipeWire) wurde nicht gefunden.".to_string())?;
+        .ok_or_else(|| "Der Systemton-Monitor (PipeWire) wurde nicht gefunden.".to_string())
+}
+
+/// Öffnet den Monitor eines Ausgabegeräts als Eingabegerät. Das
+/// PipeWire-Backend von cpal (Feature `pipewire`) meldet Sinks als „Duplex“
+/// und setzt beim Öffnen eines Eingangsstroms darauf `STREAM_CAPTURE_SINK`
+/// (cpal `host/pipewire/device.rs`), was genau den Monitor dieses Sinks
+/// aufnimmt (Loopback). Ohne Gerät (oder wenn das gewählte fehlt) wird der
+/// Standard-Sink namens `default_sink` genommen. Unter Flatpak braucht es dazu
+/// `--socket=pulseaudio` und `--filesystem=xdg-run/pipewire-0` (beides im
+/// Flatpak-Manifest `packaging/linux/com.patimweb.DictaFlow.yml` gesetzt).
+pub(crate) fn systemton_oeffnen(
+    geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
+    geraet: Option<&str>,
+) -> Result<super::SystemtonStrom, String> {
+    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+    let host = super::mikrofon_host();
+    let mut ersatz = false;
+    let device = match geraet {
+        Some(name) => match super::ausgabegeraet_suchen(name) {
+            Some(d) => d,
+            None => {
+                ersatz = true;
+                standard_monitor(&host)?
+            }
+        },
+        None => standard_monitor(&host)?,
+    };
+    if ersatz {
+        let gefallen = device
+            .description()
+            .ok()
+            .map(|b| b.name().trim().to_string())
+            .unwrap_or_else(|| "Standardausgabe".into());
+        crate::protokoll!(
+            "systemton: {} fehlt, nehme {gefallen}",
+            geraet.unwrap_or_default()
+        );
+    }
     let config = device
         .default_input_config()
         .map_err(|e| format!("Der Monitor meldet kein nutzbares Format ({e})."))?;

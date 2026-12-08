@@ -52,6 +52,7 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     basis.status = MotorStatus::Bereit;
     basis.geraete = vec!["MacBook Pro Mikrofon".into()];
     basis.standardgeraet = Some("MacBook Pro Mikrofon".into());
+    basis.ausgaben = vec!["MacBook Pro Lautsprecher".into(), "Externer Monitor".into()];
     basis.aufnahmen_groesse = "12,4 MB".into();
 
     let mut bereit = basis.clone();
@@ -130,6 +131,15 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     let mut einst_m = einst.clone();
     einst_m.offen = Offen::Einstellungen(crate::modell::Reiter::Modelle);
 
+    // Allgemein mit Echo-Filter an (Lautsprecher wählbar) und aus (ausgegraut).
+    let mut einst_allgemein = fertig.clone();
+    einst_allgemein.hinweis = None;
+    einst_allgemein.offen = Offen::Einstellungen(crate::modell::Reiter::Allgemein);
+    einst_allgemein.einstellungen.echo_filtern = true;
+    einst_allgemein.einstellungen.echo_ausgabe = Some("MacBook Pro Lautsprecher".into());
+    let mut einst_allgemein_aus = einst_allgemein.clone();
+    einst_allgemein_aus.einstellungen.echo_filtern = false;
+
     let mut ptt = fertig.clone();
     ptt.hinweis = None;
     ptt.offen = Offen::PttSchnell;
@@ -192,6 +202,12 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         ("15-einstellungen-ptt", einst, false),
         ("16-einstellungen-modelle", einst_m.clone(), false),
         ("17-einstellungen-modelle-dunkel", einst_m, true),
+        ("27-einstellungen-allgemein", einst_allgemein, false),
+        (
+            "28-einstellungen-allgemein-echo-aus",
+            einst_allgemein_aus,
+            false,
+        ),
         ("18-leer", leer, false),
         ("19-ptt-dunkel", ptt.clone(), true),
         ("20-ptt", ptt, false),

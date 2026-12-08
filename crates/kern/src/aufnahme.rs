@@ -102,7 +102,9 @@ impl Aufnahme {
     /// Mit `echo` startet zusätzlich ein Systemton als Referenz (eigener Thread,
     /// verzögert den Start nicht) und das Mikrofon läuft durch AEC3. Schlägt der
     /// Systemton fehl, läuft die Aufnahme ohne Echounterdrückung weiter.
-    pub fn starten(geraet: Option<&str>, echo: bool) -> Result<Self> {
+    /// `echo_ausgabe` beschränkt die Referenz auf ein Ausgabegerät (`None` =
+    /// Standardausgabe) — nur was dort läuft, wird herausgerechnet.
+    pub fn starten(geraet: Option<&str>, echo: bool, echo_ausgabe: Option<&str>) -> Result<Self> {
         let geteilt = Arc::new(Mutex::new(Geteilt {
             proben: Vec::with_capacity(TARGET_RATE as usize * 60),
             umrechner: None,
@@ -118,7 +120,7 @@ impl Aufnahme {
         }));
 
         let system = if echo {
-            match Systemton::starten() {
+            match Systemton::starten_fuer(echo_ausgabe) {
                 Ok(s) => Some(s),
                 Err(f) => {
                     protokoll!("aufnahme: Echo-Filter aus, Systemton fehlt: {f}");

@@ -49,7 +49,7 @@ fn main() {
     let geraet = args.get(2).map(String::as_str);
 
     let sys = Systemton::starten().expect("Systemton");
-    let mic = Aufnahme::starten(geraet, false).expect("Mikrofon");
+    let mic = Aufnahme::starten(geraet, false, None).expect("Mikrofon");
     let mut aec = std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024)
         .spawn(|| Echounterdruecker::neu(TARGET_RATE))

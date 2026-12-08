@@ -247,6 +247,7 @@ impl App {
     fn geraete_lesen(&mut self) {
         self.m.geraete = dictaflow_kern::aufnahme::geraete();
         self.m.standardgeraet = dictaflow_kern::aufnahme::standardgeraet();
+        self.m.ausgaben = dictaflow_kern::system::ausgabegeraete();
     }
 
     fn installiert_lesen(&mut self) {
@@ -429,6 +430,7 @@ impl App {
         match Aufnahme::starten(
             self.m.einstellungen.mikrofon.as_deref(),
             self.m.einstellungen.echo_filtern,
+            self.m.einstellungen.echo_ausgabe.as_deref(),
         ) {
             Ok(a) => {
                 self.take += 1;
@@ -1482,6 +1484,10 @@ impl App {
             }
             Aktion::EchoFiltern(an) => {
                 self.m.einstellungen.echo_filtern = an;
+                self.sichern();
+            }
+            Aktion::EchoAusgabe(g) => {
+                self.m.einstellungen.echo_ausgabe = g;
                 self.sichern();
             }
             Aktion::BeimAnmelden(an) => match system::beim_anmelden_setzen(an) {

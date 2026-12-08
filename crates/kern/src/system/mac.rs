@@ -436,14 +436,18 @@ impl ProzessTap {
     /// Baut den Tap, das Aggregate-Gerät und den IOProc auf und startet die
     /// Übergabe an den Ringpuffer; kehrt sofort zurück. Bei jedem Fehler wird
     /// das bis dahin Aufgebaute wieder abgerissen.
-    fn starten(geteilt: &Arc<Mutex<super::SystemtonPuffer>>) -> Result<ProzessTap, String> {
+    fn starten(
+        geteilt: &Arc<Mutex<super::SystemtonPuffer>>,
+        geraet_uid: Option<&str>,
+    ) -> Result<ProzessTap, String> {
         if macos_version() < (14, 2) {
             return Err("Der Systemton braucht macOS 14.2 oder neuer".into());
         }
 
-        // 1) Tap beschreiben: alle Prozesse, Mono-Mixdown, das eigene
-        //    Prozessobjekt ausgeschlossen, privat und ungemutet.
-        let beschreibung = tap_beschreibung()
+        // 1) Tap beschreiben: alle Prozesse, Mono-Mixdown — oder nur das
+        //    gewählte Gerät — das eigene Prozessobjekt ausgeschlossen, privat
+        //    und ungemutet.
+        let beschreibung = tap_beschreibung(geraet_uid)
             .ok_or_else(|| "Der Systemton-Tap ließ sich nicht anlegen".to_string())?;
         let mut tap: AudioObjectID = 0;
         // SAFETY: `beschreibung` lebt während des Aufrufs, `tap` nimmt die ID.
@@ -458,8 +462,12 @@ impl ProzessTap {
         }
         let tap_uid = string_eigenschaft(tap, TAP_UID, GLOBAL)
             .ok_or_else(|| "Der Systemton-Tap meldet keine Kennung".to_string())?;
-        let clock_uid = standard_ausgang_uid()
-            .ok_or_else(|| "Kein Ausgabegerät für den Systemton-Takt gefunden".to_string())?;
+        // Das gewählte Gerät gibt den Takt vor; sonst die Standardausgabe.
+        let clock_uid = match geraet_uid {
+            Some(uid) => uid.to_string(),
+            None => standard_ausgang_uid()
+                .ok_or_else(|| "Kein Ausgabegerät für den Systemton-Takt gefunden".to_string())?,
+        };
 
         // 2) Privates Aggregate-Gerät mit dem Tap als Eingangsquelle.
         let sub = CFDictionary::from_CFType_pairs(&[(
@@ -702,11 +710,12 @@ fn drainierer(
     }
 }
 
-/// Legt die `CATapDescription` an: globaler Mono-Mixdown, eigenes Prozessobjekt
-/// ausgeschlossen, privat und ungemutet (der Nutzer hört weiter).
-fn tap_beschreibung() -> Option<Retained<AnyObject>> {
-    // In einem Autorelease-Pool, damit NSNumber/NSArray (autoreleased) nicht
-    // auf dem lang laufenden Thread zurückbleiben.
+/// Legt die `CATapDescription` an: globaler Mono-Mixdown oder nur das gewählte
+/// Gerät (`geraet_uid`), eigenes Prozessobjekt ausgeschlossen, privat und
+/// ungemutet (der Nutzer hört weiter).
+fn tap_beschreibung(geraet_uid: Option<&str>) -> Option<Retained<AnyObject>> {
+    // In einem Autorelease-Pool, damit NSNumber/NSArray/NSString (autoreleased)
+    // nicht auf dem lang laufenden Thread zurückbleiben.
     objc2::rc::autoreleasepool(|_| {
         let klasse = objc2::runtime::AnyClass::get(c"CATapDescription")?;
         // SAFETY: `alloc` liefert ein Objekt mit +1.
@@ -727,8 +736,25 @@ fn tap_beschreibung() -> Option<Retained<AnyObject>> {
             }
         };
         // SAFETY: `init…` übernimmt das +1 von `alloc`.
-        let obj: *mut AnyObject =
-            unsafe { objc2::msg_send![obj, initMonoGlobalTapButExcludeProcesses: liste] };
+        let obj: *mut AnyObject = match geraet_uid {
+            Some(uid) => {
+                let uid = NSString::from_str(uid);
+                // `initExcludingProcesses:andDeviceUID:withStream:` (macOS 14.2+):
+                // Tap auf das benannte Gerät, Stream 0, eigene Prozesse ausgeschlossen.
+                unsafe {
+                    objc2::msg_send![
+                        obj,
+                        initExcludingProcesses: liste,
+                        andDeviceUID: &*uid,
+                        withStream: 0isize
+                    ]
+                }
+            }
+            None => {
+                // Globaler Mono-Mixdown über alle Geräte (wie bisher).
+                unsafe { objc2::msg_send![obj, initMonoGlobalTapButExcludeProcesses: liste] }
+            }
+        };
         // SAFETY: +1 von `init` wird übernommen.
         let beschreibung = unsafe { Retained::from_raw(obj) }?;
         // SAFETY: einfache Eigenschaften des eigenen Objekts.
@@ -741,10 +767,25 @@ fn tap_beschreibung() -> Option<Retained<AnyObject>> {
     })
 }
 
+/// UID des Ausgabegeräts mit diesem Anzeigenamen; cpal liefert sie auf dem Mac
+/// über `DeviceTrait::id` (`kAudioDevicePropertyDeviceUID`).
+fn ausgabe_uid(name: &str) -> Option<String> {
+    use cpal::traits::DeviceTrait;
+    let d = super::ausgabegeraet_suchen(name)?;
+    d.id().ok().map(|i| i.id().to_string())
+}
+
 pub(crate) fn systemton_oeffnen(
     geteilt: &Arc<Mutex<super::SystemtonPuffer>>,
+    geraet: Option<&str>,
 ) -> Result<super::SystemtonStrom, String> {
-    ProzessTap::starten(geteilt).map(super::SystemtonStrom::Mac)
+    let uid = geraet.and_then(ausgabe_uid);
+    if let Some(name) = geraet {
+        if uid.is_none() {
+            crate::protokoll!("systemton: {name} fehlt, nehme Standardausgabe");
+        }
+    }
+    ProzessTap::starten(geteilt, uid.as_deref()).map(super::SystemtonStrom::Mac)
 }
 
 /// Verschiebung der Ortszeit gegen UTC in Sekunden (inkl. Sommerzeit).
