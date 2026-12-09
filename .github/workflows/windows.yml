@@ -208,7 +208,7 @@ jobs:
           if (-not ($auf | Select-String 'Taste aufgenommen: Some\(Tastatur\(119\)\)')) { throw '„Taste aufnehmen“ sah F8 nicht.' }
           if (-not $sichtbar) { throw 'Die Anzeige war bei minimiertem Hauptfenster nicht sichtbar.' }
           if (-not ($maus | Select-String 'Taste aufgenommen: Some\(Maus\(4\)\)')) { throw '„Taste aufnehmen“ sah die Maus-Seitentaste nicht.' }
-          if ($fang -ne [IntPtr]::Zero) { throw "Nach „Taste aufnehmen“ fängt DictaFlow die Maus weiter (Fenster $fang) – Klicks außerhalb kämen nicht an." }
+          if ($fang -ne [IntPtr]::Zero) { throw ('Nach Taste-aufnehmen fängt DictaFlow die Maus weiter (Fenster ' + $fang + '), Klicks außerhalb kämen nicht an.') }
           Write-Host 'App-Probe bestanden.'
 
       - uses: actions/upload-artifact@v4
