@@ -132,14 +132,18 @@ jobs:
           $h = [F]::FindWindowW('DictaFlowAnzeige', $null)
           $r = New-Object F+R; [F]::GetWindowRect($h, [ref]$r) | Out-Null
           $ex = [F]::GetWindowLongW($h, -20)
-          $k = 0; $a = 0; $fl = 0; [F]::GetLayeredWindowAttributes($h, [ref]$k, [ref]$a, [ref]$fl) | Out-Null
+          [uint32]$k = 0; [byte]$a = 0; [uint32]$fl = 0; [F]::GetLayeredWindowAttributes($h, [ref]$k, [ref]$a, [ref]$fl) | Out-Null
           $mitte = New-Object F+P; $mitte.x = [int](($r.l + $r.r) / 2); $mitte.y = [int](($r.t + $r.b) / 2)
           $darunter = [F]::WindowFromPoint($mitte)
-          $bild = New-Object System.Drawing.Bitmap 1600, 1000
-          $g = [System.Drawing.Graphics]::FromImage($bild)
-          $g.CopyFromScreen(0, 0, 0, 0, $bild.Size, [System.Drawing.CopyPixelOperation]::SourceCopy -bor [System.Drawing.CopyPixelOperation]::CaptureBlt)
-          New-Item -ItemType Directory -Force -Path target/probe | Out-Null
-          $bild.Save((Join-Path (Resolve-Path target/probe) 'anzeige.png'))
+          # Bildschirmfoto nur als Hilfe: ein Fehler hier bricht die Probe nicht ab.
+          try {
+            New-Item -ItemType Directory -Force -Path target/probe | Out-Null
+            $art = [System.Drawing.CopyPixelOperation]([int][System.Drawing.CopyPixelOperation]::SourceCopy -bor [int][System.Drawing.CopyPixelOperation]::CaptureBlt)
+            $bild = New-Object System.Drawing.Bitmap 1600, 1000
+            $g = [System.Drawing.Graphics]::FromImage($bild)
+            $g.CopyFromScreen(0, 0, 0, 0, $bild.Size, $art)
+            $bild.Save((Join-Path (Resolve-Path target/probe) 'anzeige.png'))
+          } catch { Write-Host "Bildschirmfoto ging nicht: $_" }
           $minimiert = [F]::IsIconic($haupt)
           $sichtbar = [F]::IsWindowVisible($h)
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
