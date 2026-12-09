@@ -455,6 +455,23 @@ struct Kontext {
     /// Halten wiederholt die Tastatur das Ereignis (Typematik) — so bemerkt
     /// der Wächter auch ein verlorenes Loslassen.
     zuletzt_ms: AtomicU64,
+    /// Das letzte „runter“ der eigenen Taste wurde verschluckt. Nur dann wird
+    /// auch ihr „hoch“ verschluckt. Ein „hoch“ ohne verschlucktes „runter“
+    /// (etwa direkt nach „Taste aufnehmen“, das das Drücken durchlässt) muss
+    /// durch: Sonst hält Windows die Taste für gedrückt, und bei einer
+    /// Maustaste behält das Fenster den Mausfang — kein Klick außerhalb von
+    /// DictaFlow kommt mehr an.
+    geschluckt: AtomicBool,
+}
+
+/// Verschluckt das „runter“ der eigenen Taste und genau das passende „hoch“.
+fn eigene_schlucken(ctx: &Kontext, unten: bool) -> bool {
+    if unten {
+        ctx.geschluckt.store(true, Ordering::SeqCst);
+        true
+    } else {
+        ctx.geschluckt.swap(false, Ordering::SeqCst)
+    }
 }
 
 /// So lange gilt eine gehaltene Taste ohne neues „runter“ noch als gehalten.
@@ -636,7 +653,7 @@ fn behandle_tastatur(ctx: &Kontext, unten: bool, vk: i32, ohne_strg: bool) -> bo
                     },
                 );
             }
-            true
+            eigene_schlucken(ctx, unten)
         }
     }
 }
@@ -777,7 +794,9 @@ unsafe extern "system" fn maus_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                     ms,
                 },
             );
-            return 1;
+            if eigene_schlucken(ctx, unten) {
+                return 1;
+            }
         }
     }
     // SAFETY: wie oben.
@@ -802,6 +821,7 @@ impl Tasten {
             start: Instant::now(),
             unten: AtomicBool::new(false),
             zuletzt_ms: AtomicU64::new(0),
+            geschluckt: AtomicBool::new(false),
         });
         *TASTEN_KONTEXT.lock().ok()? = Some(ctx.clone());
         let faden = Faden::starten(move |stop| {
@@ -1471,4 +1491,48 @@ pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
 pub fn im_dock(_zeigen: bool) {}
 
 pub fn fensterknoepfe(_fenster: &dyn raw_window_handle::HasWindowHandle, _kopf: f64, _einzug: f64) {
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kontext(taste: Taste) -> (Kontext, std::sync::mpsc::Receiver<Ereignis>) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let ctx = Kontext {
+            taste,
+            ziel: tx,
+            start: Instant::now(),
+            unten: AtomicBool::new(false),
+            zuletzt_ms: AtomicU64::new(0),
+            geschluckt: AtomicBool::new(false),
+        };
+        (ctx, rx)
+    }
+
+    #[test]
+    fn hoch_ohne_geschlucktes_runter_geht_durch() {
+        // „Taste aufnehmen“ ließ das Drücken durch; das Loslassen darf dann
+        // nicht verschluckt werden (sonst bleibt der Mausfang beim Fenster).
+        let (ctx, _rx) = kontext(Taste::Maus(4));
+        assert!(!eigene_schlucken(&ctx, false));
+        assert!(eigene_schlucken(&ctx, true));
+        assert!(eigene_schlucken(&ctx, false));
+        assert!(!eigene_schlucken(&ctx, false));
+    }
+
+    #[test]
+    fn eigene_taste_wird_paarweise_verschluckt() {
+        let f8 = 0x77;
+        let (ctx, rx) = kontext(Taste::Tastatur(f8 as u16));
+        // Loslassen ohne Drücken: durchlassen, aber der Zustandsmaschine melden.
+        assert!(!behandle_tastatur(&ctx, false, f8, false));
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Ereignis::Taste { unten: false, .. })
+        ));
+        assert!(behandle_tastatur(&ctx, true, f8, false));
+        assert!(behandle_tastatur(&ctx, true, f8, false), "Wiederholung");
+        assert!(behandle_tastatur(&ctx, false, f8, false));
+    }
 }
