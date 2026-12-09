@@ -270,15 +270,7 @@ fn quellenkarte(ui: &mut Ui, f: &Farben, breite: f32, titel: &str, untertitel: &
 }
 
 fn laeuft(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, lauf: &GespraechLauf) {
-    kopfband(
-        ui,
-        m,
-        f,
-        a,
-        None,
-        lauf.gespraech.dauer,
-        &lauf.gespraech.sprecher,
-    );
+    kopfband(ui, m, f, a, None, lauf.gespraech.dauer, &lauf.gespraech);
     chat(
         ui,
         f,
@@ -290,11 +282,18 @@ fn laeuft(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, lauf: &Gespr
 }
 
 fn angesehen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, g: &Gespraech) {
-    kopfband(ui, m, f, a, Some(g), g.dauer, &g.sprecher);
+    kopfband(ui, m, f, a, Some(g), g.dauer, g);
     chat(ui, f, a, g, &[], None);
 }
 
-/// Kopf eines Gesprächs: Titel (bzw. „LÄUFT“), Dauer, Teilnehmer, Knöpfe.
+/// Unter dieser Breite zeigt der Kopf seine Aktionen nur als Symbole.
+const KOPF_SCHMAL: f32 = 560.0;
+
+/// Kopf eines Gesprächs in zwei Zeilen, damit nichts überläuft:
+/// oben Titel (bzw. „LÄUFT“ + Dauer) links und die Aktionen rechts — der Titel
+/// bekommt nur, was übrig bleibt, und wird gekürzt; darunter die Teilnehmer,
+/// die bei Bedarf umbrechen. Ein Klick auf einen Teilnehmer öffnet die
+/// Teilnehmer-Ansicht zum Benennen.
 #[allow(clippy::too_many_arguments)]
 fn kopfband(
     ui: &mut Ui,
@@ -303,187 +302,313 @@ fn kopfband(
     a: &mut Vec<Aktion>,
     gesehen: Option<&Gespraech>,
     dauer_ms: u64,
-    sprecher: &[dictaflow_domain::gespraech::Sprecher],
+    g: &Gespraech,
 ) {
-    let breite = ui.available_width();
-    let (band, _) = ui.allocate_exact_size(vec2(breite, 88.0), Sense::hover());
+    let schmal = ui.available_width() < KOPF_SCHMAL;
+    let oben = ui.cursor().top();
+    egui::Frame::new()
+        .inner_margin(Margin {
+            left: 28,
+            right: 28,
+            top: 14,
+            bottom: 14,
+        })
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.set_min_height(36.0);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                    aktionen(ui, m, f, a, gesehen.is_some(), schmal);
+                    ui.add_space(8.0);
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        titel(ui, m, f, a, gesehen, dauer_ms);
+                    });
+                });
+            });
+            ui.add_space(10.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                for s in &g.sprecher {
+                    let name = if s.ist_ich {
+                        "Ich".to_string()
+                    } else {
+                        g.sprecher_name(&s.id)
+                    };
+                    if teilnehmer_chip(ui, f, &name, f.person(s.farbe_index), !s.ist_ich).clicked()
+                    {
+                        a.push(Aktion::Oeffnen(Offen::Teilnehmer));
+                    }
+                }
+                if gesehen.is_none() {
+                    if let Some(name) = m.gespraech_mikrofon() {
+                        mikrofon_chip(ui, f, name);
+                    }
+                }
+                if g.sprecher.iter().any(|s| !s.ist_ich)
+                    && knopf(
+                        ui,
+                        f,
+                        Knopfart::GeistKlein,
+                        Some(Icon::Personen),
+                        "Namen vergeben",
+                        true,
+                    )
+                    .clicked()
+                {
+                    a.push(Aktion::Oeffnen(Offen::Teilnehmer));
+                }
+            });
+        });
+    let unten = ui.cursor().top();
+    let breite = ui.max_rect().x_range();
+    let _ = oben;
     ui.painter().hline(
-        band.x_range(),
-        band.bottom() - 0.5,
+        breite,
+        unten - 0.5,
         Stroke::new(thema::SIZE_RAND, f.border_subtle),
     );
-    let innen = band.shrink2(vec2(28.0, 0.0));
-    let mitte = innen.center().y;
+}
 
-    // Links: „LÄUFT“ + Dauer (bzw. Titel). Die Dauer ist der Anker und sitzt
-    // exakt mittig im Band; Chips und Knöpfe richten sich an derselben Mittellinie aus.
-    let links_breite = match gesehen {
+/// Links im Kopf: „LÄUFT“ mit Dauer, sonst der (gekürzte) Titel oder das Feld
+/// zum Bearbeiten.
+fn titel(
+    ui: &mut Ui,
+    m: &Modell,
+    f: &Farben,
+    a: &mut Vec<Aktion>,
+    gesehen: Option<&Gespraech>,
+    dauer_ms: u64,
+) {
+    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+    match gesehen {
         None => {
-            let dauer_g = ui.painter().layout_no_wrap(
-                zeit(dauer_ms),
-                schrift(thema::FONT_SIZE_UHR),
-                f.text_default,
-            );
-            let laeuft_g = ui.painter().layout_job(bausteine::gesperrt(
+            let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+            bausteine::punkt(ui, r.center(), 8.0, f.warnung_normal, true);
+            ui.label(bausteine::gesperrt(
                 "LÄUFT",
                 schrift_halbfett(11.0),
                 f.text_muted,
                 0.9,
             ));
-            let dauer_oben = mitte - dauer_g.size().y / 2.0;
-            let zeile_h = laeuft_g.size().y.max(8.0);
-            let zeile_oben = dauer_oben - 4.0 - zeile_h;
-            bausteine::punkt(
-                ui,
-                pos2(innen.left() + 4.0, zeile_oben + zeile_h / 2.0),
-                8.0,
-                f.warnung_normal,
-                true,
+            ui.label(
+                egui::RichText::new(zeit(dauer_ms))
+                    .font(schrift(thema::FONT_SIZE_UHR))
+                    .color(f.text_default),
             );
-            ui.painter().galley(
-                pos2(
-                    innen.left() + 16.0,
-                    zeile_oben + (zeile_h - laeuft_g.size().y) / 2.0,
-                ),
-                laeuft_g.clone(),
-                f.text_muted,
+        }
+        Some(g) if m.gespraech_titel_bearbeiten => {
+            let mut titel = g.titel.clone();
+            let r = ui.add(
+                egui::TextEdit::singleline(&mut titel)
+                    .font(schrift_halbfett(17.0))
+                    .text_color(f.text_default)
+                    .desired_width(ui.available_width().clamp(120.0, 420.0)),
             );
-            ui.painter().galley(
-                pos2(innen.left(), dauer_oben),
-                dauer_g.clone(),
-                f.text_default,
-            );
-            (16.0 + laeuft_g.size().x).max(dauer_g.size().x)
+            if r.changed() {
+                a.push(Aktion::GespraechTitel(titel));
+            }
         }
         Some(g) => {
-            if m.gespraech_titel_bearbeiten {
-                let breite_titel = 340.0;
-                let mut titel = g.titel.clone();
-                let r = ui.put(
-                    Rect::from_center_size(
-                        pos2(innen.left() + breite_titel / 2.0, mitte),
-                        vec2(breite_titel, 34.0),
-                    ),
-                    egui::TextEdit::singleline(&mut titel)
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new(&g.titel)
                         .font(schrift_halbfett(17.0))
-                        .text_color(f.text_default)
-                        .desired_width(breite_titel),
-                );
-                if r.changed() {
-                    a.push(Aktion::GespraechTitel(titel));
-                }
-                breite_titel
-            } else {
-                let titel_g = ui.painter().layout_no_wrap(
-                    g.titel.clone(),
-                    schrift_halbfett(17.0),
-                    f.text_default,
-                );
-                ui.painter().galley(
-                    pos2(innen.left(), mitte - titel_g.size().y / 2.0),
-                    titel_g.clone(),
-                    f.text_default,
-                );
-                titel_g.size().x
-            }
+                        .color(f.text_default),
+                )
+                .truncate(),
+            );
+        }
+    }
+}
+
+/// Rechts im Kopf (von rechts nach links gesetzt). Schmal nur Symbole, die
+/// ihren Namen als Tooltip tragen.
+fn aktionen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, gesehen: bool, schmal: bool) {
+    if !gesehen {
+        if knopf(ui, f, Knopfart::Geist, Some(Icon::Stopp), "Beenden", true).clicked() {
+            a.push(Aktion::GespraechBeenden);
+        }
+        return;
+    }
+    let mut taste = |ui: &mut Ui, icon: Icon, name: &str, aktion: Aktion| {
+        let r = if schmal {
+            bausteine::iconknopf(ui, f, icon, 15.0, name, false)
+        } else {
+            knopf(ui, f, Knopfart::GeistKlein, Some(icon), name, true)
+        };
+        if r.clicked() {
+            a.push(aktion);
         }
     };
-
-    // Chips und Aktionen in einer Reihe, vertikal mittig zum Band.
-    let mut kind = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(Rect::from_min_max(
-                pos2(innen.left() + links_breite + 24.0, innen.top()),
-                innen.right_bottom(),
-            ))
-            .layout(Layout::left_to_right(Align::Center)),
+    taste(
+        ui,
+        Icon::Papierkorb,
+        "Löschen",
+        Aktion::Oeffnen(Offen::GespraechLoeschen),
     );
-    let ui = &mut kind;
-    ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+    let (icon, name) = if m.gespraech_titel_bearbeiten {
+        (Icon::Haken, "Fertig")
+    } else {
+        (Icon::Bearbeiten, "Titel")
+    };
+    taste(
+        ui,
+        icon,
+        name,
+        Aktion::GespraechTitelBearbeiten(!m.gespraech_titel_bearbeiten),
+    );
+}
 
-    for s in sprecher {
-        let name = if s.ist_ich {
-            "Ich".to_string()
-        } else {
-            s.name.clone().unwrap_or_else(|| "Andere".into())
-        };
-        teilnehmer_chip(ui, f, &name, f.person(s.farbe_index));
-    }
-
-    // Während eines laufenden Gesprächs: das gewählte Mikrofon als Chip.
-    if gesehen.is_none() {
-        if let Some(name) = m.gespraech_mikrofon() {
-            mikrofon_chip(ui, f, name);
+/// Die Teilnehmer-Ansicht: jede erkannte Stimme bekommt einen Namen; hat die
+/// Stimmerkennung eine Person doppelt angelegt, lässt sie sich (im fertigen
+/// Gespräch) mit einer anderen zusammenlegen.
+pub fn teilnehmer(ctx: &egui::Context, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    let (g, fertig) = match &m.gespraech {
+        GespraechZustand::Laeuft(l) => (&l.gespraech, false),
+        GespraechZustand::Angesehen(g) => (g, true),
+        GespraechZustand::Start => {
+            a.push(Aktion::Schliessen);
+            return;
         }
-    }
-
-    // Rechts: Aktionen.
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
-        if gesehen.is_none() {
-            if knopf(ui, f, Knopfart::Geist, Some(Icon::Stopp), "Beenden", true).clicked() {
-                a.push(Aktion::GespraechBeenden);
-            }
-        } else {
-            if knopf(
-                ui,
-                f,
-                Knopfart::GeistKlein,
-                Some(Icon::Papierkorb),
-                "Löschen",
-                true,
-            )
-            .clicked()
-            {
-                a.push(Aktion::Oeffnen(Offen::GespraechLoeschen));
-            }
-            if knopf(
-                ui,
-                f,
-                Knopfart::GeistKlein,
-                Some(Icon::Sichern),
-                "Markdown …",
-                true,
-            )
-            .clicked()
-            {
-                a.push(Aktion::GespraechAlsMarkdown);
-            }
-            if knopf(
-                ui,
-                f,
-                Knopfart::GeistKlein,
-                Some(Icon::Kopieren),
-                "Kopieren",
-                true,
-            )
-            .clicked()
-            {
-                a.push(Aktion::GespraechKopieren);
-            }
-            let (icon, name) = if m.gespraech_titel_bearbeiten {
-                (Icon::Haken, "Fertig")
+    };
+    let andere: Vec<&dictaflow_domain::gespraech::Sprecher> =
+        g.sprecher.iter().filter(|s| !s.ist_ich).collect();
+    let modal = egui::Modal::new(egui::Id::unique("teilnehmer"))
+        .backdrop_color(egui::Color32::from_black_alpha(60))
+        .frame(
+            egui::Frame::new()
+                .fill(f.bg_raised)
+                .stroke(Stroke::new(thema::SIZE_RAND, f.border_strong))
+                .corner_radius(CornerRadius::same(thema::RADIUS_KARTE as u8))
+                .inner_margin(Margin::same(20)),
+        )
+        .show(ctx, |ui| {
+            let breite = (ctx.content_rect().width() - 80.0).clamp(320.0, 560.0);
+            ui.set_width(breite);
+            ui.label(
+                egui::RichText::new("Teilnehmer")
+                    .font(schrift_halbfett(thema::FONT_SIZE_XL))
+                    .color(f.text_default),
+            );
+            ui.add_space(4.0);
+            let erklaerung = if fertig {
+                "Gib den erkannten Stimmen Namen. Hat DictaFlow eine Person doppelt erkannt, leg sie zusammen."
             } else {
-                (Icon::Bearbeiten, "Titel")
+                "Gib den erkannten Stimmen Namen. Zusammenlegen geht, sobald das Gespräch beendet ist."
             };
-            if knopf(ui, f, Knopfart::GeistKlein, Some(icon), name, true).clicked() {
-                a.push(Aktion::GespraechTitelBearbeiten(
-                    !m.gespraech_titel_bearbeiten,
-                ));
-            }
+            ui.label(
+                egui::RichText::new(erklaerung)
+                    .font(schrift(thema::FONT_SIZE_MD))
+                    .color(f.text_muted),
+            );
+            ui.add_space(12.0);
+            egui::ScrollArea::vertical()
+                .max_height((ctx.content_rect().height() - 260.0).max(120.0))
+                .show(ui, |ui| {
+                    for s in &andere {
+                        teilnehmer_zeile(ui, f, a, g, s, &andere, fertig);
+                    }
+                });
+            ui.add_space(14.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if knopf(ui, f, Knopfart::Haupt, None, "Fertig", true).clicked() {
+                    a.push(Aktion::Schliessen);
+                }
+            });
+        });
+    if modal.should_close() && !a.contains(&Aktion::Schliessen) {
+        a.push(Aktion::Schliessen);
+    }
+}
+
+fn teilnehmer_zeile(
+    ui: &mut Ui,
+    f: &Farben,
+    a: &mut Vec<Aktion>,
+    g: &Gespraech,
+    s: &dictaflow_domain::gespraech::Sprecher,
+    andere: &[&dictaflow_domain::gespraech::Sprecher],
+    fertig: bool,
+) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(40.0);
+        ui.spacing_mut().item_spacing = vec2(10.0, 0.0);
+        let vorgabe = g.sprecher_name(&s.id);
+        avatar(ui, f, &vorgabe, f.person(s.farbe_index), false);
+        let mut name = s.name.clone().unwrap_or_default();
+        let feld = ui.add(
+            egui::TextEdit::singleline(&mut name)
+                .font(schrift(thema::FONT_SIZE_MD))
+                .text_color(f.text_default)
+                .hint_text(vorgabe.as_str())
+                .align(Align2::LEFT_CENTER)
+                .margin(Margin::symmetric(10, 7))
+                .desired_width(180.0),
+        );
+        if feld.changed() {
+            a.push(Aktion::SprecherName(s.id.clone(), name));
+        }
+        let n = g.abschnitte_von(&s.id);
+        ui.label(
+            egui::RichText::new(if n == 1 {
+                "1 Beitrag".to_string()
+            } else {
+                format!("{n} Beiträge")
+            })
+            .font(schrift(12.0))
+            .color(f.text_faint),
+        );
+        if fertig && andere.len() > 1 {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let ziele: Vec<&dictaflow_domain::gespraech::Sprecher> =
+                    andere.iter().copied().filter(|z| z.id != s.id).collect();
+                let namen: Vec<String> = ziele.iter().map(|z| g.sprecher_name(&z.id)).collect();
+                let optionen: Vec<&str> = namen.iter().map(String::as_str).collect();
+                if let Some(i) = super::wahl::aufklapp(
+                    ui,
+                    f,
+                    &format!("{vorgabe} zusammenlegen mit"),
+                    "Zusammenlegen mit …",
+                    &optionen,
+                    true,
+                ) {
+                    a.push(Aktion::SprecherZusammenlegen(
+                        s.id.clone(),
+                        ziele[i].id.clone(),
+                    ));
+                }
+            });
         }
     });
+    ui.add_space(6.0);
 }
 
 /// Teilnehmer-Chip: farbiger Punkt + Name.
-fn teilnehmer_chip(ui: &mut Ui, f: &Farben, name: &str, farbe: Color32) {
+fn teilnehmer_chip(
+    ui: &mut Ui,
+    f: &Farben,
+    name: &str,
+    farbe: Color32,
+    klickbar: bool,
+) -> egui::Response {
     let g = ui
         .painter()
         .layout_no_wrap(name.to_string(), schrift_mittel(12.5), f.text_default);
     let breite = 12.0 + 8.0 + 6.0 + g.size().x + 12.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(breite, 30.0), Sense::hover());
+    let sinn = if klickbar {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, r) = ui.allocate_exact_size(vec2(breite, 30.0), sinn);
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(255), f.bg_hover);
+    let flaeche = if klickbar && r.hovered() {
+        f.border_subtle
+    } else {
+        f.bg_hover
+    };
+    p.rect_filled(rect, CornerRadius::same(255), flaeche);
     p.rect_stroke(
         rect,
         CornerRadius::same(255),
@@ -502,6 +627,11 @@ fn teilnehmer_chip(ui: &mut Ui, f: &Farben, name: &str, farbe: Color32) {
         g,
         f.text_default,
     );
+    if klickbar {
+        bausteine::klickbar(r, true, &format!("{name} benennen"))
+    } else {
+        r
+    }
 }
 
 /// Mikrofon-Chip im laufenden Gespräch: Mikrofon-Symbol + Gerätename.

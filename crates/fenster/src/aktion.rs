@@ -77,6 +77,10 @@ pub enum Aktion {
     GespraechKopieren,
     GespraechAlsMarkdown,
     GespraechLoeschen,
+    /// Sprecher (Kennung) bekommt einen Namen, so wie getippt.
+    SprecherName(String, String),
+    /// Sprecher `von` geht in `nach` auf (nur im fertigen Gespräch).
+    SprecherZusammenlegen(String, String),
     GespraecheZeigen,
     GespraecheBehaltenTage(Option<u32>),
     Fenster(FensterBefehl),

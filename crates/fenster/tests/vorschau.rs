@@ -15,8 +15,14 @@ fn rendern(plattform: Plattform, motor: Motor, ordner: &str, ppp: f32) {
     for (name, modell, dunkel) in vorschau::szenen(plattform, motor) {
         let thema = if dunkel { Thema::Dunkel } else { Thema::Hell };
         let mut eingerichtet = false;
+        // „…-schmal“: die kleinste Fenstergröße (min_inner_size in main.rs).
+        let groesse = if name.ends_with("-schmal") {
+            dictaflow_oberflaeche::egui::vec2(960.0, 620.0)
+        } else {
+            dictaflow_oberflaeche::egui::vec2(1080.0, 700.0)
+        };
         let mut h = egui_kittest::Harness::builder()
-            .with_size(dictaflow_oberflaeche::egui::vec2(1080.0, 700.0))
+            .with_size(groesse)
             .with_pixels_per_point(ppp)
             .build_ui(move |ui| {
                 if !eingerichtet {

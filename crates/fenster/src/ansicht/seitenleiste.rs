@@ -305,7 +305,24 @@ fn gespraech_zeile(
         } else {
             g.titel.clone()
         };
-        let titel_galley = ui.painter().layout_no_wrap(
+        // Zeit rechts zuerst: Titel und Teilnehmer bekommen nur den Rest und
+        // werden mit „…“ gekürzt, statt in die Zeit oder aus der Karte zu laufen.
+        let seit = if laeuft {
+            zeit_dauer(g.dauer)
+        } else {
+            zeitpunkt(g.beginn as f64, jetzt, crate::zeit::ortsversatz())
+        };
+        let seit_galley = ui
+            .painter()
+            .layout_no_wrap(seit, schrift(11.0), f.text_faint);
+        let rechts = rect.right() - 12.0;
+        let einzeilig = |text: String, font, farbe, breite: f32| {
+            let mut job = egui::text::LayoutJob::simple(text, font, farbe, breite.max(20.0));
+            job.wrap.max_rows = 1;
+            job.wrap.break_anywhere = true;
+            ui.painter().layout_job(job)
+        };
+        let titel_galley = einzeilig(
             titel.clone(),
             if laeuft {
                 schrift_halbfett(14.0)
@@ -313,28 +330,28 @@ fn gespraech_zeile(
                 schrift(14.0)
             },
             f.text_default,
+            rechts - x,
         );
         ui.painter()
             .galley(pos2(x, y0), titel_galley, f.text_default);
-        // Untertitel: Teilnehmer + Dauer.
-        ui.painter().text(
-            pos2(x, y0 + 22.0),
-            Align2::LEFT_CENTER,
+        // Untertitel: Teilnehmer.
+        let unter = einzeilig(
             teilnehmer(g),
             schrift(12.0),
             f.text_muted,
+            rechts - seit_galley.size().x - 10.0 - x,
         );
-        // Zeit rechts.
-        let seit = if laeuft {
-            zeit_dauer(g.dauer)
-        } else {
-            zeitpunkt(g.beginn as f64, jetzt, crate::zeit::ortsversatz())
-        };
-        ui.painter().text(
-            pos2(rect.right() - 12.0, y0 + 22.0),
-            Align2::RIGHT_CENTER,
-            seit,
-            schrift(11.0),
+        ui.painter().galley(
+            pos2(x, y0 + 22.0 - unter.size().y / 2.0),
+            unter,
+            f.text_muted,
+        );
+        ui.painter().galley(
+            pos2(
+                rechts - seit_galley.size().x,
+                y0 + 22.0 - seit_galley.size().y / 2.0,
+            ),
+            seit_galley,
             f.text_faint,
         );
         if aktiv && bausteine::klickbar(r, true, &titel).clicked() {
@@ -351,7 +368,7 @@ fn teilnehmer(g: &Gespraech) -> String {
             if s.ist_ich {
                 "Ich".to_string()
             } else {
-                s.name.clone().unwrap_or_else(|| "Andere".into())
+                g.sprecher_name(&s.id)
             }
         })
         .collect();

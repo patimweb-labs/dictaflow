@@ -252,18 +252,57 @@ impl Gespraech {
         }
     }
 
+    /// Gibt einem Sprecher einen Namen, so wie getippt (Leerzeichen bleiben,
+    /// damit man weitertippen kann). Leer heißt: die Vorgabe gilt
+    /// („Person n“) — siehe [`Gespraech::sprecher_name`]. „Ich“ bleibt „Ich“.
+    pub fn sprecher_umbenennen(&mut self, id: &str, name: &str) {
+        if let Some(s) = self.sprecher.iter_mut().find(|s| s.id == id && !s.ist_ich) {
+            s.name = Some(name.to_string());
+        }
+    }
+
+    /// Legt zwei Sprecher zusammen, wenn die Stimmerkennung eine Person
+    /// aufgeteilt hat: alle Abschnitte von `von` gehören danach `nach`, `von`
+    /// verschwindet aus der Liste. „Ich“ wird nie zusammengelegt.
+    pub fn sprecher_zusammenlegen(&mut self, von: &str, nach: &str) {
+        let gueltig = |id: &str| self.sprecher.iter().any(|s| s.id == id && !s.ist_ich);
+        if von == nach || !gueltig(von) || !gueltig(nach) {
+            return;
+        }
+        for a in &mut self.abschnitte {
+            if a.sprecher_id == von {
+                a.sprecher_id = nach.to_string();
+            }
+        }
+        self.sprecher.retain(|s| s.id != von);
+    }
+
+    /// Wie viele Abschnitte ein Sprecher hat.
+    pub fn abschnitte_von(&self, id: &str) -> usize {
+        self.abschnitte
+            .iter()
+            .filter(|a| a.sprecher_id == id)
+            .count()
+    }
+
     pub fn sprecher_name(&self, id: &str) -> String {
-        self.sprecher
+        if let Some(n) = self
+            .sprecher
             .iter()
             .find(|s| s.id == id)
-            .and_then(|s| s.name.clone())
-            .unwrap_or_else(|| {
-                if id == ANDERE {
-                    "Andere".into()
-                } else {
-                    id.to_string()
-                }
-            })
+            .and_then(|s| s.name.as_deref())
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+        {
+            return n.to_string();
+        }
+        if id == ANDERE {
+            return "Andere".into();
+        }
+        id.strip_prefix(PERSON)
+            .and_then(|n| n.parse::<usize>().ok())
+            .and_then(|n| person_sprecher(n).name)
+            .unwrap_or_else(|| id.to_string())
     }
 }
 
@@ -637,5 +676,56 @@ mod tests {
     #[test]
     fn blasen_leer_ist_leer() {
         assert!(blasen(&[]).is_empty());
+    }
+
+    fn mit_personen() -> Gespraech {
+        let mut g = Gespraech {
+            sprecher: standard_sprecher(),
+            ..Default::default()
+        };
+        for (i, id) in ["ich", "person-1", "person-2", "person-1"]
+            .iter()
+            .enumerate()
+        {
+            g.abschnitte.push(Abschnitt {
+                start_ms: i as u64 * 1000,
+                ende_ms: i as u64 * 1000 + 500,
+                sprecher_id: id.to_string(),
+                text: format!("t{i}"),
+            });
+            g.sprecher_sicherstellen(id);
+        }
+        g
+    }
+
+    #[test]
+    fn umbenennen_setzt_namen_und_leer_heisst_vorgabe() {
+        let mut g = mit_personen();
+        g.sprecher_umbenennen("person-1", "  Matthias ");
+        assert_eq!(g.sprecher_name("person-1"), "Matthias");
+        g.sprecher_umbenennen("person-1", "");
+        assert_eq!(g.sprecher_name("person-1"), "Person 1");
+        g.sprecher_umbenennen("ich", "Patrick");
+        assert_eq!(g.sprecher_name("ich"), "Ich");
+    }
+
+    #[test]
+    fn zusammenlegen_verschiebt_abschnitte_und_entfernt_sprecher() {
+        let mut g = mit_personen();
+        g.sprecher_zusammenlegen("person-2", "person-1");
+        assert_eq!(g.abschnitte_von("person-1"), 3);
+        assert_eq!(g.abschnitte_von("person-2"), 0);
+        assert!(!g.sprecher.iter().any(|s| s.id == "person-2"));
+    }
+
+    #[test]
+    fn zusammenlegen_laesst_ich_und_unbekannte_in_ruhe() {
+        let mut g = mit_personen();
+        let vorher = g.clone();
+        g.sprecher_zusammenlegen("ich", "person-1");
+        g.sprecher_zusammenlegen("person-1", "ich");
+        g.sprecher_zusammenlegen("person-9", "person-1");
+        g.sprecher_zusammenlegen("person-1", "person-1");
+        assert_eq!(g, vorher);
     }
 }
