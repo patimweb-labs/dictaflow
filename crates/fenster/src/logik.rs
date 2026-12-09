@@ -1727,6 +1727,23 @@ impl App {
                 self.gespraech_sichern();
             }
             Aktion::GespraechTitelBearbeiten(b) => self.m.gespraech_titel_bearbeiten = b,
+            Aktion::SprecherName(id, name) => {
+                match &mut self.m.gespraech {
+                    GespraechZustand::Laeuft(l) => l.gespraech.sprecher_umbenennen(&id, &name),
+                    GespraechZustand::Angesehen(g) => g.sprecher_umbenennen(&id, &name),
+                    GespraechZustand::Start => return,
+                }
+                self.gespraech_sichern();
+            }
+            Aktion::SprecherZusammenlegen(von, nach) => {
+                // Nur im fertigen Gespräch: läuft es noch, ordnet die
+                // Stimmerkennung neue Abschnitte wieder der alten Kennung zu.
+                if let GespraechZustand::Angesehen(g) = &mut self.m.gespraech {
+                    g.sprecher_zusammenlegen(&von, &nach);
+                    protokoll!("gespraech: {von} in {nach} zusammengelegt");
+                    self.gespraech_sichern();
+                }
+            }
             Aktion::GespraechKopieren => {
                 if let Some(text) = self.gespraech_als_text() {
                     if system::kopieren(&text) {

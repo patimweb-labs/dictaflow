@@ -187,6 +187,36 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     angesehen.bereich = Bereich::Gespraeche;
     angesehen.gespraech = GespraechZustand::Angesehen(gespraech_bsp());
 
+    // Schmales Fenster mit vier erkannten Personen und langem Titel: der Kopf
+    // muss umbrechen statt überzulaufen.
+    let mut viele = gespraech_bsp();
+    viele.titel = "Abstimmung Sprintplanung mit Vertrieb, Support und Entwicklung".into();
+    for n in 1..=4 {
+        let id = dictaflow_domain::gespraech::person_id(n);
+        viele.abschnitte.push(Abschnitt {
+            start_ms: 20_000 + n as u64 * 4_000,
+            ende_ms: 22_000 + n as u64 * 4_000,
+            sprecher_id: id.clone(),
+            text: format!(
+                "Beitrag von Person {n}, der etwas länger ist, damit die Blase umbricht."
+            ),
+        });
+        viele.sprecher_sicherstellen(&id);
+    }
+    let mut schmal = basis.clone();
+    schmal.bereich = Bereich::Gespraeche;
+    schmal.gespraech = GespraechZustand::Angesehen(viele.clone());
+    let mut schmal_lauf = basis.clone();
+    schmal_lauf.bereich = Bereich::Gespraeche;
+    schmal_lauf.gespraech = GespraechZustand::Laeuft(GespraechLauf {
+        gespraech: viele.clone(),
+        systemton: true,
+        systemton_hinweis: None,
+        offen: Vec::new(),
+    });
+    let mut teilnehmer = schmal.clone();
+    teilnehmer.offen = Offen::Teilnehmer;
+
     let mut liste = vec![
         ("01-bereit", bereit, false),
         ("02-fertig", fertig.clone(), false),
@@ -217,6 +247,9 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         ("22-gespraech-laeuft", lauf.clone(), false),
         ("23-gespraech-laeuft-dunkel", lauf, true),
         ("24-gespraech-angesehen", angesehen, false),
+        ("29-gespraech-schmal", schmal, true),
+        ("30-gespraech-laeuft-schmal", schmal_lauf, true),
+        ("31-gespraech-teilnehmer-schmal", teilnehmer, true),
     ];
     // Die Freigabe-Karte gibt es nur unter Linux (Gruppe „input“).
     if plattform == Plattform::Linux {

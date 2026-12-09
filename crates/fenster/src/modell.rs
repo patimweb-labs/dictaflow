@@ -132,6 +132,8 @@ pub enum Offen {
     VerlaufLeeren,
     ModellLoeschen(&'static str),
     GespraechLoeschen,
+    /// Teilnehmer des Gesprächs benennen und zusammenlegen.
+    Teilnehmer,
     Einstellungen(Reiter),
 }
 

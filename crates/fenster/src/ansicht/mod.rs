@@ -97,6 +97,7 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
                 &mut a,
             )
         }
+        Offen::Teilnehmer => gespraeche::teilnehmer(ctx, m, f, &mut a),
         Offen::GespraechLoeschen => bestaetigen(
             ctx,
             f,
