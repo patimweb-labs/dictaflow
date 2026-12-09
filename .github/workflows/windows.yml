@@ -126,10 +126,10 @@ jobs:
           Remove-Item Env:DICTAFLOW_ANZEIGE
           Start-Sleep -Seconds 12
           # Nicht MainWindowHandle: das wäre womöglich die Anzeige (oberstes Fenster).
-          $haupt = [F]::FindWindowW($null, 'DictaFlow')
+          $haupt = [F]::FindWindowW([NullString]::Value, 'DictaFlow')
           [F]::ShowWindow($haupt, 6) | Out-Null   # SW_MINIMIZE
           Start-Sleep -Seconds 3
-          $h = [F]::FindWindowW('DictaFlowAnzeige', $null)
+          $h = [F]::FindWindowW('DictaFlowAnzeige', [NullString]::Value)
           $r = New-Object F+R; [F]::GetWindowRect($h, [ref]$r) | Out-Null
           $ex = [F]::GetWindowLongW($h, -20)
           [uint32]$k = 0; [byte]$a = 0; [uint32]$fl = 0; [F]::GetLayeredWindowAttributes($h, [ref]$k, [ref]$a, [ref]$fl) | Out-Null
@@ -138,10 +138,9 @@ jobs:
           # Bildschirmfoto nur als Hilfe: ein Fehler hier bricht die Probe nicht ab.
           try {
             New-Item -ItemType Directory -Force -Path target/probe | Out-Null
-            $art = [System.Drawing.CopyPixelOperation]([int][System.Drawing.CopyPixelOperation]::SourceCopy -bor [int][System.Drawing.CopyPixelOperation]::CaptureBlt)
             $bild = New-Object System.Drawing.Bitmap 1600, 1000
             $g = [System.Drawing.Graphics]::FromImage($bild)
-            $g.CopyFromScreen(0, 0, 0, 0, $bild.Size, $art)
+            $g.CopyFromScreen(0, 0, 0, 0, $bild.Size)
             $bild.Save((Join-Path (Resolve-Path target/probe) 'anzeige.png'))
           } catch { Write-Host "Bildschirmfoto ging nicht: $_" }
           $minimiert = [F]::IsIconic($haupt)
