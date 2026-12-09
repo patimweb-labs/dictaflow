@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.3.7" date="2026-12-09">
+      <description><p>Windows: after recording a new push-to-talk key, especially a mouse button, clicks outside DictaFlow work again.</p></description>
+    </release>
     <release version="0.3.6" date="2026-12-09">
       <description><p>Conversations: the header adapts to narrow windows instead of overlapping. Recognized voices can be given names, and two voices that belong to the same person can be merged.</p></description>
     </release>
