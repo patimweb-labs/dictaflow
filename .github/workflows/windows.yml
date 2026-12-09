@@ -99,7 +99,62 @@ jobs:
           }
           Lauf 'ptt' $false
           Lauf 'aufnehmen' $true
+          # Anzeige beim Diktieren: erzwungen, Hauptfenster minimiert. Sie muss
+          # sichtbar, oben und für die Maus durchlässig sein (Windows-Fenster).
+          Add-Type -AssemblyName System.Drawing
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class F {
+            [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+            [StructLayout(LayoutKind.Sequential)] public struct P { public int x, y; }
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string k, string t);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] public static extern int GetWindowLongW(IntPtr h, int i);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+            [DllImport("user32.dll")] public static extern bool GetLayeredWindowAttributes(IntPtr h, out uint k, out byte a, out uint f);
+            [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(P p);
+          }
+          "@
+          $d = Join-Path $env:RUNNER_TEMP 'probe-anzeige'
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          $env:DICTAFLOW_DATEN = $d
+          Remove-Item Env:DICTAFLOW_TASTE_AUFNEHMEN -ErrorAction SilentlyContinue
+          $env:DICTAFLOW_ANZEIGE = '1'
+          $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt')
+          Remove-Item Env:DICTAFLOW_ANZEIGE
+          Start-Sleep -Seconds 12
+          # Nicht MainWindowHandle: das wäre womöglich die Anzeige (oberstes Fenster).
+          $haupt = [F]::FindWindowW([NullString]::Value, 'DictaFlow')
+          [F]::ShowWindow($haupt, 6) | Out-Null   # SW_MINIMIZE
+          Start-Sleep -Seconds 3
+          $h = [F]::FindWindowW('DictaFlowAnzeige', [NullString]::Value)
+          $r = New-Object F+R; [F]::GetWindowRect($h, [ref]$r) | Out-Null
+          $ex = [F]::GetWindowLongW($h, -20)
+          [uint32]$k = 0; [byte]$a = 0; [uint32]$fl = 0; [F]::GetLayeredWindowAttributes($h, [ref]$k, [ref]$a, [ref]$fl) | Out-Null
+          $mitte = New-Object F+P; $mitte.x = [int](($r.l + $r.r) / 2); $mitte.y = [int](($r.t + $r.b) / 2)
+          $darunter = [F]::WindowFromPoint($mitte)
+          # Bildschirmfoto nur als Hilfe: ein Fehler hier bricht die Probe nicht ab.
+          try {
+            New-Item -ItemType Directory -Force -Path target/probe | Out-Null
+            $bild = New-Object System.Drawing.Bitmap 1600, 1000
+            $g = [System.Drawing.Graphics]::FromImage($bild)
+            $g.CopyFromScreen(0, 0, 0, 0, $bild.Size)
+            $bild.Save((Join-Path (Resolve-Path target/probe) 'anzeige.png'))
+          } catch { Write-Host "Bildschirmfoto ging nicht: $_" }
+          $minimiert = [F]::IsIconic($haupt)
+          $sichtbar = [F]::IsWindowVisible($h)
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Write-Host "===== anzeige: hwnd $h, sichtbar $([F]::IsWindowVisible($h)), Haupt minimiert $minimiert, Rahmen $($r.l),$($r.t)-$($r.r),$($r.b), ExStyle 0x$('{0:X}' -f $ex), Alpha $a, Fenster unter der Mitte $darunter"
+          Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
           Remove-Item "$bin/*.dll" -ErrorAction SilentlyContinue
+          if ($h -eq [IntPtr]::Zero) { throw 'Die Anzeige (DictaFlowAnzeige) fehlt.' }
+          if (-not $minimiert) { throw 'Das Hauptfenster ließ sich für die Probe nicht minimieren.' }
+          if (($ex -band 0x20) -eq 0 -or ($ex -band 0x80000) -eq 0) { throw 'Die Anzeige ist nicht mausdurchlässig (WS_EX_TRANSPARENT/LAYERED fehlt).' }
+          if ($a -lt 200) { throw "Die Anzeige ist unsichtbar (Alpha $a)." }
+          if ($darunter -eq $h) { throw 'Die Anzeige fängt Mausklicks ab.' }
+          if (($r.r - $r.l) -lt 300) { throw 'Die Anzeige wurde nicht gezeigt (zu klein).' }
           # Muss ankommen: zweimal Push-to-Talk und die aufgenommene F8 (119).
           $ptt = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-ptt/DictaFlow.log') -ErrorAction SilentlyContinue
           $auf = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-aufnehmen/DictaFlow.log') -ErrorAction SilentlyContinue
@@ -107,7 +162,15 @@ jobs:
           $ende = @($ptt | Select-String 'ptt: Beenden').Count
           if ($start -lt 2 -or $ende -lt 2) { throw "Push-to-Talk kam in der App nicht an (Starten $start, Beenden $ende)." }
           if (-not ($auf | Select-String 'Taste aufgenommen: Some\(Tastatur\(119\)\)')) { throw '„Taste aufnehmen“ sah F8 nicht.' }
+          if (-not $sichtbar) { throw 'Die Anzeige war bei minimiertem Hauptfenster nicht sichtbar.' }
           Write-Host 'App-Probe bestanden.'
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: App-Probe-Bilder
+          path: target/probe/*.png
+          if-no-files-found: ignore
 
       - name: Icon erzeugen
         run: |

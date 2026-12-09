@@ -27,6 +27,8 @@ use linux as plattform;
 mod windows;
 #[cfg(target_os = "windows")]
 use windows as plattform;
+#[cfg(target_os = "windows")]
+mod windows_anzeige;
 
 mod leiste;
 mod mischer;
@@ -581,6 +583,8 @@ pub struct AnzeigeFarben {
 pub struct Anzeige {
     #[cfg(target_os = "macos")]
     innen: mac::Anzeige,
+    #[cfg(target_os = "windows")]
+    innen: windows_anzeige::Anzeige,
 }
 
 impl Anzeige {
@@ -589,7 +593,12 @@ impl Anzeige {
         mac::Anzeige::neu().map(|innen| Self { innen })
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    pub fn neu() -> Option<Self> {
+        windows_anzeige::Anzeige::neu().map(|innen| Self { innen })
+    }
+
+    #[cfg(target_os = "linux")]
     pub fn neu() -> Option<Self> {
         None
     }
@@ -604,12 +613,12 @@ impl Anzeige {
         puls: f32,
         f: &AnzeigeFarben,
     ) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         self.innen.zeigen(titel, text, leer, erkennt, puls, f);
     }
 
     pub fn verbergen(&mut self) {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         self.innen.verbergen();
     }
 }
