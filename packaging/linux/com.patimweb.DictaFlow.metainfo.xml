@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.3.6" date="2026-12-09">
+      <description><p>Conversations: the header adapts to narrow windows instead of overlapping. Recognized voices can be given names, and two voices that belong to the same person can be merged.</p></description>
+    </release>
     <release version="0.3.5" date="2026-12-09">
       <description><p>Windows: the small overlay while dictating is visible again, also when DictaFlow is minimized, and clicks pass through it. The model folder can now be chosen in the settings; a missing model is downloaded there.</p></description>
     </release>
