@@ -148,6 +148,50 @@ jobs:
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Write-Host "===== anzeige: hwnd $h, sichtbar $([F]::IsWindowVisible($h)), Haupt minimiert $minimiert, Rahmen $($r.l),$($r.t)-$($r.r),$($r.b), ExStyle 0x$('{0:X}' -f $ex), Alpha $a, Fenster unter der Mitte $darunter"
           Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
+          # „Taste aufnehmen“ mit einer Maus-Seitentaste über dem Fenster: Danach
+          # darf DictaFlow die Maus nicht mehr fangen (sonst kommt kein Klick
+          # außerhalb an — gemeldet unter Windows 10).
+          Add-Type -TypeDefinition @"
+          using System; using System.Runtime.InteropServices;
+          public static class G {
+            [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
+            [StructLayout(LayoutKind.Sequential)] public struct I {
+              public int cb; public int flags; public IntPtr aktiv, fokus, fang, menue, ziehen, caret; public R rc;
+            }
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string k, string t);
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
+            [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);
+            [DllImport("user32.dll")] public static extern bool GetGUIThreadInfo(uint t, ref I i);
+            public static IntPtr Fang(IntPtr h) {
+              I i = new I(); i.cb = Marshal.SizeOf(typeof(I));
+              GetGUIThreadInfo(GetWindowThreadProcessId(h, IntPtr.Zero), ref i);
+              return i.fang;
+            }
+          }
+          "@
+          $d = Join-Path $env:RUNNER_TEMP 'probe-maus'
+          New-Item -ItemType Directory -Force -Path $d | Out-Null
+          $env:DICTAFLOW_DATEN = $d
+          $env:DICTAFLOW_TASTE_AUFNEHMEN = '1'
+          $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt')
+          Remove-Item Env:DICTAFLOW_TASTE_AUFNEHMEN
+          Start-Sleep -Seconds 12
+          $haupt = [G]::FindWindowW([NullString]::Value, 'DictaFlow')
+          $r = New-Object G+R; [G]::GetWindowRect($haupt, [ref]$r) | Out-Null
+          [G]::SetForegroundWindow($haupt) | Out-Null
+          [G]::SetCursorPos([int](($r.l + $r.r) / 2), [int](($r.t + $r.b) / 2)) | Out-Null
+          Start-Sleep -Milliseconds 500
+          [K]::mouse_event(0x80, 0, 0, 2, [UIntPtr]::Zero)    # XBUTTON2 runter
+          Start-Sleep -Milliseconds 600                       # neue Taste ist inzwischen aktiv
+          [K]::mouse_event(0x100, 0, 0, 2, [UIntPtr]::Zero)   # XBUTTON2 hoch
+          Start-Sleep -Seconds 2
+          $fang = [G]::Fang($haupt)
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+          Write-Host "===== maus: Hauptfenster $haupt, Mausfang danach $fang"
+          Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
+          $maus = Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
           Remove-Item "$bin/*.dll" -ErrorAction SilentlyContinue
           if ($h -eq [IntPtr]::Zero) { throw 'Die Anzeige (DictaFlowAnzeige) fehlt.' }
           if (-not $minimiert) { throw 'Das Hauptfenster ließ sich für die Probe nicht minimieren.' }
@@ -163,6 +207,8 @@ jobs:
           if ($start -lt 2 -or $ende -lt 2) { throw "Push-to-Talk kam in der App nicht an (Starten $start, Beenden $ende)." }
           if (-not ($auf | Select-String 'Taste aufgenommen: Some\(Tastatur\(119\)\)')) { throw '„Taste aufnehmen“ sah F8 nicht.' }
           if (-not $sichtbar) { throw 'Die Anzeige war bei minimiertem Hauptfenster nicht sichtbar.' }
+          if (-not ($maus | Select-String 'Taste aufgenommen: Some\(Maus\(4\)\)')) { throw '„Taste aufnehmen“ sah die Maus-Seitentaste nicht.' }
+          if ($fang -ne [IntPtr]::Zero) { throw "Nach „Taste aufnehmen“ fängt DictaFlow die Maus weiter (Fenster $fang) – Klicks außerhalb kämen nicht an." }
           Write-Host 'App-Probe bestanden.'
 
       - uses: actions/upload-artifact@v4
