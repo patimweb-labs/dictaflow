@@ -168,6 +168,7 @@ impl App {
         } else if einstellungen.modell != vorher {
             speicher::einstellungen_sichern(&einstellungen);
         }
+        modellordner_anwenden(&einstellungen);
         let verlauf = speicher::verlauf_laden();
         let mut m = Modell::neu(plattform, MOTOR, einstellungen, verlauf);
         let (tx, rx) = channel();
@@ -282,8 +283,15 @@ impl App {
     }
 
     /// Alte Modellordner ermitteln (Name, Bytes) und ihre Größe als Anzeige.
+    /// Nur im Standardordner: ein selbst gewählter Ordner kann fremde Ordner
+    /// enthalten, die DictaFlow nie zum Löschen anbieten darf.
     fn alte_modelle_lesen(&mut self) {
-        self.m.alte_modelle = laden::alte_modelle(MOTOR, &pfade::modelle());
+        self.m.modelle_ordner_text = pfade::modelle().display().to_string();
+        self.m.alte_modelle = if self.m.einstellungen.modelle_ordner.is_some() {
+            Vec::new()
+        } else {
+            laden::alte_modelle(MOTOR, &pfade::modelle())
+        };
         let gesamt: u64 = self.m.alte_modelle.iter().map(|(_, b)| b).sum();
         self.m.alte_modelle_text = if gesamt == 0 {
             String::new()
@@ -381,6 +389,31 @@ impl App {
         self.m.einstellungen.modell = id.into();
         self.sichern();
         self.motor_starten();
+    }
+
+    /// Wechselt den Modellordner. Liegt das gewählte Modell dort, startet es
+    /// von da; sonst wird es dorthin neu geladen.
+    fn modellordner_setzen(&mut self, ordner: Option<String>) {
+        if self.m.laedt.is_some() || !self.m.darf_wechseln() {
+            self.hinweis("Erst den Download oder Start abwarten");
+            return;
+        }
+        if self.m.einstellungen.modelle_ordner == ordner {
+            return;
+        }
+        self.m.einstellungen.modelle_ordner = ordner;
+        self.sichern();
+        modellordner_anwenden(&self.m.einstellungen);
+        protokoll!("modell: Ordner {}", pfade::modelle().display());
+        self.installiert_lesen();
+        self.alte_modelle_lesen();
+        if self.m.ist_installiert(self.m.modell()) {
+            self.motor_starten();
+        } else {
+            self.erkenner = None;
+            self.m.status = MotorStatus::Fehlt;
+            self.modell_laden();
+        }
     }
 
     fn modell_laden(&mut self) {
@@ -1460,6 +1493,16 @@ impl App {
                 let _ = std::fs::create_dir_all(pfade::modelle());
                 system::oeffnen(&pfade::modelle());
             }
+            Aktion::ModellordnerWaehlen => {
+                if let Some(p) = rfd::FileDialog::new()
+                    .set_title("Ordner für die Modelle")
+                    .set_directory(pfade::modelle())
+                    .pick_folder()
+                {
+                    self.modellordner_setzen(Some(p.display().to_string()));
+                }
+            }
+            Aktion::ModellordnerStandard => self.modellordner_setzen(None),
             Aktion::ProtokollOeffnen => system::oeffnen(&pfade::protokoll()),
             Aktion::Oeffnen(o) => {
                 if matches!(o, Offen::Einstellungen(_) | Offen::PttSchnell) {
@@ -2188,6 +2231,19 @@ fn abschnitt_hinzufuegen(
 fn mm_ss(ms: u64) -> String {
     let s = ms / 1000;
     format!("{:02}:{:02}", s / 60, s % 60)
+}
+
+/// Gibt den Modellordner aus den Einstellungen an die Pfade weiter.
+fn modellordner_anwenden(e: &dictaflow_domain::einstellungen::Einstellungen) {
+    let namen: Vec<&str> = katalog::alle(MOTOR)
+        .iter()
+        .map(|k| k.ordner)
+        .chain([katalog::STIMMEN.ordner])
+        .collect();
+    pfade::modelle_setzen(
+        e.modelle_ordner.as_ref().map(std::path::PathBuf::from),
+        &namen,
+    );
 }
 
 #[cfg(test)]

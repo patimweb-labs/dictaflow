@@ -130,6 +130,8 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     einst_neuanmeldung.linux_freigabe = FreigabeStand::Neuanmeldung;
     let mut einst_m = einst.clone();
     einst_m.offen = Offen::Einstellungen(crate::modell::Reiter::Modelle);
+    einst_m.einstellungen.modelle_ordner = Some("D:\\KI\\Modelle".into());
+    einst_m.modelle_ordner_text = "D:\\KI\\Modelle".into();
 
     // Allgemein mit Echo-Filter an (Lautsprecher wählbar) und aus (ausgegraut).
     let mut einst_allgemein = fertig.clone();

@@ -504,6 +504,9 @@ pub struct Einstellungen {
     #[serde(default = "gespraeche_tage")]
     pub gespraeche_behalten_tage: Option<u32>,
     pub anzeige_beim_diktieren: bool,
+    /// Eigener Ordner für die Modelle; `None` heißt der Standardordner in
+    /// den Daten. Fehlt ein Modell dort, wird es neu geladen.
+    pub modelle_ordner: Option<String>,
     /// `dark`, `light`, `mono` oder `system`.
     pub thema: String,
 }
@@ -531,6 +534,7 @@ impl Default for Einstellungen {
             verlauf_behalten_tage: Some(2),
             gespraeche_behalten_tage: Some(30),
             anzeige_beim_diktieren: true,
+            modelle_ordner: None,
             thema: "system".into(),
         }
     }

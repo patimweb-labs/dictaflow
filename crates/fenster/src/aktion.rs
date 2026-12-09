@@ -28,6 +28,10 @@ pub enum Aktion {
     AufnahmenZeigen,
     AufnahmenLoeschen,
     ModellordnerZeigen,
+    /// Eigenen Modellordner im Dateidialog wählen.
+    ModellordnerWaehlen,
+    /// Zurück zum Standardordner.
+    ModellordnerStandard,
     ProtokollOeffnen,
     Oeffnen(Offen),
     Schliessen,

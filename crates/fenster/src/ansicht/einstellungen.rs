@@ -575,7 +575,11 @@ fn modelle(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             });
         });
     }
-    gruppe(ui, f, None, None, |ui| {
+    let fuss = format!(
+        "Modelle liegen in {}. Fehlt das Modell im gewählten Ordner, lädt DictaFlow es dorthin neu.",
+        m.modelle_ordner_text
+    );
+    gruppe(ui, f, None, Some(&fuss), |ui| {
         zeile(ui, f, false, "Ablage", |ui| {
             if knopf(
                 ui,
@@ -588,6 +592,14 @@ fn modelle(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             .clicked()
             {
                 a.push(Aktion::ModellordnerZeigen);
+            }
+            if m.einstellungen.modelle_ordner.is_some()
+                && knopf(ui, f, Knopfart::GeistKlein, None, "Standard", true).clicked()
+            {
+                a.push(Aktion::ModellordnerStandard);
+            }
+            if knopf(ui, f, Knopfart::GeistKlein, None, "Ordner wählen …", true).clicked() {
+                a.push(Aktion::ModellordnerWaehlen);
             }
         });
     });
