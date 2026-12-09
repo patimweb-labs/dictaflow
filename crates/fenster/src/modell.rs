@@ -256,6 +256,8 @@ pub struct Modell {
     pub alte_modelle: Vec<(String, u64)>,
     /// Anzeige der Gesamtgröße dieser Ordner (leer = keine).
     pub alte_modelle_text: String,
+    /// Der Modellordner zum Anzeigen (Pfad).
+    pub modelle_ordner_text: String,
     /// Sekunden seit Start, für Blinken und Pulsieren.
     pub zeit: f64,
     /// Gewählter Bereich (Diktate oder Gespräche).
@@ -315,6 +317,7 @@ impl Modell {
             aufnahmen_groesse: String::new(),
             alte_modelle: Vec::new(),
             alte_modelle_text: String::new(),
+            modelle_ordner_text: String::new(),
             zeit: 0.0,
             bereich: Bereich::default(),
             gespraeche: Vec::new(),

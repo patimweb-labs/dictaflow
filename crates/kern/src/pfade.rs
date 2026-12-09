@@ -5,7 +5,11 @@
 //! Linux: die XDG-Verzeichnisse. Windows: `%APPDATA%\DictaFlow` für Daten,
 //! das Protokoll nach `%LOCALAPPDATA%\DictaFlow`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::RwLock;
+
+/// Vom Nutzer gewählter Modellordner (Einstellung `modelle_ordner`).
+static MODELLE: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 fn umgebung(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
@@ -56,8 +60,35 @@ pub fn daten() -> PathBuf {
     }
 }
 
-pub fn modelle() -> PathBuf {
+/// Der Standardordner der Modelle (in den Daten).
+pub fn modelle_standard() -> PathBuf {
     daten().join("Models")
+}
+
+/// Die Modelle: der gewählte Ordner oder der Standard.
+pub fn modelle() -> PathBuf {
+    MODELLE
+        .read()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_else(modelle_standard)
+}
+
+/// Setzt den Modellordner (`None` = Standard). Zeigt die Wahl auf den Ordner
+/// eines einzelnen Modells (`…/Models/phonon-2.5`), gilt sein Elternordner —
+/// so findet DictaFlow das Modell, egal welche der beiden Ebenen gewählt wurde.
+pub fn modelle_setzen(ordner: Option<PathBuf>, modellordner: &[&str]) {
+    let ordner = ordner.map(|p| modelle_wurzel(&p, modellordner));
+    if let Ok(mut g) = MODELLE.write() {
+        *g = ordner;
+    }
+}
+
+fn modelle_wurzel(p: &Path, modellordner: &[&str]) -> PathBuf {
+    match (p.file_name().and_then(|n| n.to_str()), p.parent()) {
+        (Some(name), Some(eltern)) if modellordner.contains(&name) => eltern.to_path_buf(),
+        _ => p.to_path_buf(),
+    }
 }
 
 pub fn modell(ordner: &str) -> PathBuf {
@@ -112,6 +143,15 @@ pub fn protokoll() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modelle_wurzel_nimmt_den_elternordner_eines_modells() {
+        let namen = ["phonon-2.5", "stimmen-campplus"];
+        let p = PathBuf::from("/x/Models/phonon-2.5");
+        assert_eq!(modelle_wurzel(&p, &namen), PathBuf::from("/x/Models"));
+        let p = PathBuf::from("/x/MeineModelle");
+        assert_eq!(modelle_wurzel(&p, &namen), p);
+    }
 
     #[test]
     fn portabel_nur_mit_markierungsdatei() {
