@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zeichnet das DictaFlow-Icon (Stempel-Stil, quiver-Farben) als SVG und rendert
+"""Zeichnet das Tonfeder-Icon (Federkiel schreibt eine Schallwelle; Stempel-Stil, quiver-Farben) als SVG und rendert
 assets/icon-dunkel-quelle.png (Achteck, transparente Ecken) und
 assets/icon-dunkel-innen.png (randloses Quadrat für macOS). Danach Scripts/icons.py.
 """
@@ -17,18 +17,17 @@ DEFS = """<defs>
 </defs>"""
 
 MOTIV = """
- <g filter="url(#glow)" fill="none" stroke-linecap="round">
-  <path d="M 300 300 A 150 150 0 0 0 300 520" stroke="url(#welle)" stroke-width="30"/>
-  <path d="M 232 250 A 230 230 0 0 0 232 570" stroke="url(#welle)" stroke-width="30" opacity="0.85"/>
-  <path d="M 734 330 H 846 M 734 410 H 816 M 734 490 H 846" stroke="url(#text)" stroke-width="30"/>
- </g>
- <rect x="410" y="200" width="204" height="320" rx="102" fill="url(#silber)"/>
- <path d="M 438 300 H 586 M 438 420 H 586" stroke="#1E293B" stroke-width="14" stroke-linecap="round"/>
- <circle cx="512" cy="360" r="30" fill="url(#glut)" filter="url(#glow)"/>
- <g fill="none" stroke="#CBD5E1" stroke-width="34" stroke-linecap="round">
-  <path d="M 344 420 A 168 168 0 0 0 680 420"/>
-  <path d="M 512 588 V 700"/>
-  <path d="M 420 712 H 604"/>
+ <g transform="translate(40 -50)">
+  <g transform="rotate(35 512 470)">
+   <path d="M 512 130 C 670 240 680 530 548 650 L 512 700 L 476 650 C 344 530 354 240 512 130 Z" fill="url(#silber)"/>
+   <g stroke="#1E293B" stroke-width="16" stroke-linecap="round" fill="none">
+    <path d="M 512 290 L 600 232"/><path d="M 512 400 L 624 330"/><path d="M 512 510 L 612 448"/>
+    <path d="M 512 345 L 420 288"/><path d="M 512 455 L 410 392"/>
+   </g>
+   <path d="M 512 160 L 512 820" stroke="#E2E8F0" stroke-width="18" stroke-linecap="round"/>
+  </g>
+  <path d="M 311 757 q 55 -110 110 0 t 110 0 t 110 0 t 110 0" fill="none" stroke="url(#welle)" stroke-width="40" stroke-linecap="round" filter="url(#glow)"/>
+  <circle cx="311" cy="757" r="24" fill="url(#glut)" filter="url(#glow)"/>
  </g>
 """
 
