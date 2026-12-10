@@ -1,3 +1,17 @@
+# Tonfeder 0.4.0
+
+**DictaFlow heißt jetzt Tonfeder.** Der Name DictaFlow war von einer fremden
+Diktier-App belegt, deshalb heißt die App ab sofort Tonfeder. Beim ersten Start
+werden Einstellungen, Verlauf und Modelle übernommen — nichts geht verloren.
+
+Auf macOS ist die Bündel-ID neu (`com.patimweb.Tonfeder`): Mikrofon und
+Bedienungshilfen müssen deshalb einmal neu freigegeben werden
+(Systemeinstellungen › Datenschutz & Sicherheit). Auf Windows ersetzt der neue
+Installer die alte Installation (gleiche `AppId`/`UpgradeCode`); unter Linux
+wandern die Datenordner automatisch von `dictaflow` nach `tonfeder`.
+
+---
+
 # DictaFlow 0.2.0
 
 Lokales Diktat für macOS, Windows und Linux. Taste halten, sprechen, loslassen —

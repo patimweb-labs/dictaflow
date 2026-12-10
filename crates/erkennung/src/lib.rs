@@ -8,7 +8,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use dictaflow_domain::katalog::{Modell, Motor};
+use tonfeder_domain::katalog::{Modell, Motor};
 
 mod onnx;
 mod stimmen;
@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn fehlende_dateien_ergeben_einen_ladefehler() {
-        let k = &dictaflow_domain::katalog::PHONON_25_ONNX;
+        let k = &tonfeder_domain::katalog::PHONON_25_ONNX;
         let fehler = Erkenner::laden(k, Path::new("/nirgends"), &mut |_, _| {}).unwrap_err();
         assert!(matches!(fehler, Fehler::Laden { .. }));
     }

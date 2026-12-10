@@ -1,4 +1,4 @@
-# Gespräch-Format (DictaFlow)
+# Gespräch-Format (Tonfeder)
 
 Ein mitgeschriebenes Gespräch liegt als **eine JSON-Datei** unter
 `Gespraeche/<id>.json` im Datenordner. Dieses Dokument beschreibt das Format —

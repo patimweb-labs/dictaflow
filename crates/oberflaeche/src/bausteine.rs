@@ -1,4 +1,4 @@
-//! Bausteine des DictaFlow-Fensters — dieselben Formen und Maße wie die
+//! Bausteine des Tonfeder-Fensters — dieselben Formen und Maße wie die
 //! Swift-Fassung (`Components.swift`). Farben kommen nur aus `Farben`, Maße aus
 //! den Tokens; jeder klickbare Baustein setzt die Hand und einen Namen für
 //! Bildschirmleser.

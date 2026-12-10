@@ -3,13 +3,13 @@
 //! geladen wird rückwärts-tolerant über [`Gespraech::aus_json`].
 //!
 //! Die Funktionen mit `_in`/`_aus` nehmen den Datenordner als Parameter, damit
-//! Tests mit einem `DICTAFLOW_DATEN`-artigen Temp-Ordner arbeiten können; die
+//! Tests mit einem `TONFEDER_DATEN`-artigen Temp-Ordner arbeiten können; die
 //! kurzen Namen nutzen [`pfade::gespraeche`].
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use dictaflow_domain::gespraech::Gespraech;
+use tonfeder_domain::gespraech::Gespraech;
 
 use crate::{pfade, speicher};
 
@@ -99,14 +99,14 @@ pub fn aufbewahrung_in(ordner: &Path, tage: Option<u32>, jetzt: SystemTime) -> u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dictaflow_domain::gespraech::{standard_sprecher, Abschnitt};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::SystemTime;
+    use tonfeder_domain::gespraech::{standard_sprecher, Abschnitt};
 
     fn ordner() -> PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
         let d = std::env::temp_dir().join(format!(
-            "dictaflow-gespraeche-{}-{}",
+            "tonfeder-gespraeche-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));

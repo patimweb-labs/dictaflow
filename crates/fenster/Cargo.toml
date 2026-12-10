@@ -1,24 +1,24 @@
 [package]
-name = "dictaflow-fenster"
+name = "tonfeder-fenster"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 authors.workspace = true
-description = "DictaFlow: das Fenster (egui)"
+description = "Tonfeder: das Fenster (egui)"
 
 [lib]
 path = "src/lib.rs"
 
 [[bin]]
-name = "dictaflow"
+name = "tonfeder"
 path = "src/main.rs"
 
 [dependencies]
-dictaflow-domain.workspace = true
-dictaflow-kern.workspace = true
-dictaflow-erkennung.workspace = true
-dictaflow-oberflaeche = { path = "../oberflaeche" }
+tonfeder-domain.workspace = true
+tonfeder-kern.workspace = true
+tonfeder-erkennung.workspace = true
+tonfeder-oberflaeche = { path = "../oberflaeche" }
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "accesskit", "wayland", "x11"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
 arboard = "3"

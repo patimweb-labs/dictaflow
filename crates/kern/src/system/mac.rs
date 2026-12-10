@@ -18,8 +18,6 @@ use core_foundation::string::{CFString, CFStringRef};
 use block2::RcBlock;
 use core_graphics::event::{CGEvent, CGEventFlags, CGEventTapLocation};
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
-use dictaflow_domain::einstellungen::{Einfuegen, Taste};
-use dictaflow_domain::ptt::Ereignis;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::MainThreadMarker;
@@ -28,6 +26,8 @@ use objc2_app_kit::{
     NSView, NSWindowButton, NSWorkspace,
 };
 use objc2_foundation::{NSPoint, NSString};
+use tonfeder_domain::einstellungen::{Einfuegen, Taste};
+use tonfeder_domain::ptt::Ereignis;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::Zustellung;
@@ -65,7 +65,7 @@ pub fn freigabe_anfragen() -> Result<(), String> {
     Ok(())
 }
 
-/// Hat DictaFlow die Mikrofonfreigabe? `None`: noch nicht gefragt.
+/// Hat Tonfeder die Mikrofonfreigabe? `None`: noch nicht gefragt.
 /// AVCaptureDevice `authorizationStatusForMediaType:` mit `AVMediaTypeAudio`
 /// („soun“): 0 offen, 1 eingeschränkt, 2 verweigert, 3 erlaubt.
 pub fn mikrofon_erlaubt() -> Option<bool> {
@@ -481,12 +481,12 @@ impl ProzessTap {
         let beschreibung_agg: CFDictionary<CFString, CFType> = CFDictionary::from_CFType_pairs(&[
             (
                 CFString::new("name"),
-                CFString::new("DictaFlow Systemton").into_CFType(),
+                CFString::new("Tonfeder Systemton").into_CFType(),
             ),
             (
                 CFString::new("uid"),
                 CFString::new(&format!(
-                    "de.weppelmann.dictaflow.systemton-{}",
+                    "de.weppelmann.tonfeder.systemton-{}",
                     std::process::id()
                 ))
                 .into_CFType(),
@@ -1636,7 +1636,7 @@ pub fn laufende_apps() -> Vec<(String, String)> {
         .filter(|a| a.activationPolicy() == objc2_app_kit::NSApplicationActivationPolicy::Regular)
         .filter_map(|a| {
             let id = a.bundleIdentifier()?.to_string();
-            if id == "de.weppelmann.phonondiktat" {
+            if id == "com.patimweb.Tonfeder" {
                 return None;
             }
             Some((
@@ -1700,6 +1700,15 @@ pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
     };
     ergebnis.map_err(|f| f.localizedDescription().to_string())
 }
+
+/// macOS: Autostart läuft über `SMAppService::mainAppService()` und hängt an der
+/// Bündel-ID aus der Info.plist. Die war früher `de.weppelmann.phonondiktat`
+/// (aus der Swift-Zeit) und ist jetzt `com.patimweb.Tonfeder` — der alte
+/// Anmelde-Eintrag verwaist beim Update. Einen fremden mainApp-Login-Item-Eintrag
+/// lässt sich nicht programmatisch entfernen (`loginItemServiceWithIdentifier:`
+/// betrifft nur mitgebündelte LoginItems); der Nutzer entfernt ihn ggf. in
+/// „Systemeinstellungen › Allgemein › Anmeldeobjekte“. Deshalb hier nichts zu tun.
+pub fn autostart_uebernehmen() {}
 
 /// Im Dock zeigen (normale App) oder nur in der Menüleiste (Zubehör-App).
 pub fn im_dock(zeigen: bool) {

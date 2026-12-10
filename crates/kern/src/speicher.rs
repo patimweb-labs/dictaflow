@@ -6,8 +6,8 @@
 
 use std::path::Path;
 
-use dictaflow_domain::einstellungen::Einstellungen;
-use dictaflow_domain::verlauf::Verlauf;
+use tonfeder_domain::einstellungen::Einstellungen;
+use tonfeder_domain::verlauf::Verlauf;
 
 use crate::{pfade, protokoll};
 
@@ -89,7 +89,7 @@ mod tests {
     fn ordner() -> std::path::PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
         let d = std::env::temp_dir().join(format!(
-            "dictaflow-speicher-{}-{}",
+            "tonfeder-speicher-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));

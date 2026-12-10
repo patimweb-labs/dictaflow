@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/marke/logo-dark.svg">
-    <img alt="DictaFlow" src="docs/marke/logo-light.svg" width="560">
+    <img alt="Tonfeder" src="docs/marke/logo-light.svg" width="560">
   </picture>
 </p>
 
@@ -10,18 +10,21 @@
   One voice input for every program. Fully local, no account, no cloud.
 </p>
 
+> **Tonfeder was formerly called DictaFlow** — same app, new name. Settings,
+> history and models are taken over automatically on first start.
+
 <p align="center">
-  <a href="https://github.com/patimweb-labs/dictaflow/releases/latest"><b>Download</b></a> ·
+  <a href="https://github.com/patimweb-labs/tonfeder/releases/latest"><b>Download</b></a> ·
   macOS · Windows · Linux ·
   <a href="README.de.md">Deutsch</a>
 </p>
 
 <p align="center">
-  <img src="docs/bilder/dictaflow-dark.png" alt="DictaFlow: finished dictation, text in the window, history on the left" width="860">
+  <img src="docs/bilder/tonfeder-dark.png" alt="Tonfeder: finished dictation, text in the window, history on the left" width="860">
 </p>
 
 **Contents** ·
-[Why DictaFlow](#why-dictaflow) ·
+[Why Tonfeder](#why-tonfeder) ·
 [What it does](#what-it-does) ·
 [Screenshots](#screenshots) ·
 [Models](#models) ·
@@ -30,11 +33,11 @@
 [Data and privacy](#data-and-privacy) ·
 [Development](#development)
 
-## Why DictaFlow
+## Why Tonfeder
 
 Every program has its own dictation feature — or none at all. Teams, Outlook,
 Slack, the browser, the terminal, the IDE: a different button everywhere, a
-different quality, often an upload to some cloud. **DictaFlow replaces all of
+different quality, often an upload to some cloud. **Tonfeder replaces all of
 that with a single voice input** that works the same everywhere: hold a key,
 speak, let go — the text lands exactly where your cursor is.
 
@@ -81,13 +84,13 @@ subscription and no word limit.
 | **Choosing a model** | **Settings** |
 | ![Model picker with accuracy and speed](docs/bilder/modelle.png) | ![Settings: models](docs/bilder/einstellungen.png) |
 | **Light** | **First start** |
-| ![DictaFlow light](docs/bilder/dictaflow-light.png) | ![Download a model once](docs/bilder/start.png) |
+| ![Tonfeder light](docs/bilder/tonfeder-light.png) | ![Download a model once](docs/bilder/start.png) |
 
 The app is German-first; screenshots show the German interface.
 
 ## Transcribe conversations
 
-For calls and meetings, DictaFlow writes a live transcript: your microphone is
+For calls and meetings, Tonfeder writes a live transcript: your microphone is
 "You", the system audio is "Others" — shown as a chat with timestamps.
 Everything runs locally, and only text is saved, never audio. Please tell
 everyone in the meeting that it is being transcribed. On macOS, system-audio
@@ -96,11 +99,11 @@ capture follows in a later update; for now the Mac transcribes your microphone
 
 ## Models
 
-DictaFlow uses a single model: **Phonon-2.5** by Fermion Research, based on
+Tonfeder uses a single model: **Phonon-2.5** by Fermion Research, based on
 NVIDIA Parakeet TDT 0.6B. It detects the language itself across 25 languages.
 The model is downloaded once on first use — never bundled — from the project's
 own mirror: [huggingface.co/patimweb/phonon-2.5](https://huggingface.co/patimweb/phonon-2.5).
-After that DictaFlow needs no internet.
+After that Tonfeder needs no internet.
 
 - **macOS:** the CoreML build runs on the Neural Engine (~346 MB).
 - **Windows and Linux:** the same weights as an int8 ONNX model via
@@ -108,7 +111,7 @@ After that DictaFlow needs no internet.
 
 ## Compared
 
-| | DictaFlow | OS dictation | Cloud dictation / meeting tools | Per-app dictation buttons |
+| | Tonfeder | OS dictation | Cloud dictation / meeting tools | Per-app dictation buttons |
 | --- | --- | --- | --- | --- |
 | works in every app | ✓ | partly | – | only in that app |
 | audio stays on the device | ✓ | depends on OS | – | usually not |
@@ -120,24 +123,24 @@ After that DictaFlow needs no internet.
 
 ## Installation
 
-All packages: **[Releases](https://github.com/patimweb-labs/dictaflow/releases/latest)**.
+All packages: **[Releases](https://github.com/patimweb-labs/tonfeder/releases/latest)**.
 
-- **macOS** (Apple Silicon): open `DictaFlow-…-macOS-arm64.dmg`, drag DictaFlow
+- **macOS** (Apple Silicon): open `Tonfeder-…-macOS-arm64.dmg`, drag Tonfeder
   to Applications. The app is not notarized — on first start **right-click ›
   Open**. For push-to-talk macOS asks for Accessibility, for the microphone for
   microphone access.
-- **Windows** (x64): run `DictaFlow-…-Windows-x64-Setup.exe`. The installer is
+- **Windows** (x64): run `Tonfeder-…-Windows-x64-Setup.exe`. The installer is
   not signed — on the SmartScreen notice choose **More info › Run anyway**.
-  **Portable, no installation:** unzip `DictaFlow-…-Windows-x64-portable.zip` and
-  start `DictaFlow.exe` — settings, history and models stay in the `Daten` folder
+  **Portable, no installation:** unzip `Tonfeder-…-Windows-x64-portable.zip` and
+  start `Tonfeder.exe` — settings, history and models stay in the `Daten` folder
   next to it (e.g. on a USB stick). Controlled by the included `portable.txt`.
-  **MSI** (`DictaFlow-…-Windows-x64.msi`, per user, silent with `/qn`) for
+  **MSI** (`Tonfeder-…-Windows-x64.msi`, per user, silent with `/qn`) for
   software distribution such as Intune.
-- **Linux** (x86_64): **Flatpak** — `flatpak install --user DictaFlow-…-x86_64.flatpak`.
-  Alternatively `DictaFlow-…-x86_64.AppImage` (make executable, run) or the
-  `.deb` (`sudo apt install ./DictaFlow-…-x86_64.deb`). Push-to-talk via the
+- **Linux** (x86_64): **Flatpak** — `flatpak install --user Tonfeder-…-x86_64.flatpak`.
+  Alternatively `Tonfeder-…-x86_64.AppImage` (make executable, run) or the
+  `.deb` (`sudo apt install ./Tonfeder-…-x86_64.deb`). Push-to-talk via the
   desktop's global shortcut (KDE Plasma ≥ 6.2, GNOME ≥ 48) or your own shortcut
-  bound to `dictaflow --toggle`. To insert into other apps, the host needs
+  bound to `tonfeder --toggle`. To insert into other apps, the host needs
   `ydotool` (Wayland) or `xdotool` (X11).
 
 ## Data and privacy
@@ -159,12 +162,12 @@ rendered previews. Structure, rules and commands: [AGENTS.md](AGENTS.md).
 
 ```bash
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-Scripts/bundle-macos.sh          # build/DictaFlow.app
+Scripts/bundle-macos.sh          # build/Tonfeder.app
 ```
 
 ## License and thanks
 
-DictaFlow is MIT-licensed. Thanks to Fermion Research (Phonon), NVIDIA (Parakeet,
+Tonfeder is MIT-licensed. Thanks to Fermion Research (Phonon), NVIDIA (Parakeet,
 the base model), the [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) project,
 Inter Tight (OFL) and Lucide (ISC). The model weights are CC-BY-4.0 — see
 [NOTICE](NOTICE).

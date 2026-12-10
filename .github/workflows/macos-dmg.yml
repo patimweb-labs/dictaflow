@@ -33,7 +33,7 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
-      # Das eigene Signierzertifikat „DictaFlow“ in einen Wegwerf-Schlüsselbund:
+      # Das eigene Signierzertifikat „Tonfeder“ in einen Wegwerf-Schlüsselbund:
       # gleiche Signatur bei jeder Version → macOS behält die Freigaben.
       # Ein Tag-Lauf ohne Zertifikat bricht ab (0.3.2 war still ad-hoc signiert);
       # bei manuellen/Branch-Läufen bleibt es bei der Warnung und ad-hoc.
@@ -62,14 +62,14 @@ jobs:
           rm -f "$RUNNER_TEMP/zert.p12"
           security find-identity -p codesigning "$KC"
 
-      # Baut build/DictaFlow.app samt Swift-Brücke und PhononCoreML, signiert
-      # mit „DictaFlow“ (sonst ad-hoc). Bei Tag-Läufen muss die Signatur ein
+      # Baut build/Tonfeder.app samt Swift-Brücke und PhononCoreML, signiert
+      # mit „Tonfeder“ (sonst ad-hoc). Bei Tag-Läufen muss die Signatur ein
       # echtes Zertifikat tragen („certificate root“ oder „certificate leaf“ – je
       # nach Zertifikat schreibt codesign das eine oder andere), sonst Abbruch.
       - name: App-Bündel bauen
         run: |
           ./Scripts/bundle-macos.sh
-          SIGNATUR="$(codesign -dr - build/DictaFlow.app 2>&1 || true)"
+          SIGNATUR="$(codesign -dr - build/Tonfeder.app 2>&1 || true)"
           echo "$SIGNATUR"
           if [ "${{ github.ref_type }}" = "tag" ]; then
             if ! echo "$SIGNATUR" | grep -qE "certificate (root|leaf)"; then
@@ -83,12 +83,12 @@ jobs:
         run: |
           VERSION="${{ github.event.inputs.version || github.ref_name }}"
           VERSION="${VERSION#v}"
-          APP="build/DictaFlow.app"
+          APP="build/Tonfeder.app"
           STAGE="build/dmg"
-          DMG="build/DictaFlow-${VERSION}-macOS-arm64.dmg"
+          DMG="build/Tonfeder-${VERSION}-macOS-arm64.dmg"
           rm -rf "$STAGE" "$DMG"
           mkdir -p "$STAGE"
-          ditto "$APP" "$STAGE/DictaFlow.app"
+          ditto "$APP" "$STAGE/Tonfeder.app"
           ln -s /Applications "$STAGE/Applications"
           # hdiutil scheitert auf den Runnern gelegentlich ohne Meldung (ein
           # hängender diskimages-helper, „Resource busy“; 0.2.1 und 0.2.4).
@@ -96,7 +96,7 @@ jobs:
           for versuch in 1 2 3; do
             rm -f "$DMG"
             if hdiutil create \
-                -volname "DictaFlow" \
+                -volname "Tonfeder" \
                 -srcfolder "$STAGE" \
                 -fs HFS+ \
                 -format UDZO \
@@ -114,16 +114,16 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DictaFlow-macOS-DMG
+          name: Tonfeder-macOS-DMG
           path: |
-            build/DictaFlow-*.dmg
-            build/DictaFlow-*.dmg.sha256
+            build/Tonfeder-*.dmg
+            build/Tonfeder-*.dmg.sha256
 
       - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            build/DictaFlow-*.dmg
-            build/DictaFlow-*.dmg.sha256
+            build/Tonfeder-*.dmg
+            build/Tonfeder-*.dmg.sha256
           body_path: RELEASE_NOTES.md

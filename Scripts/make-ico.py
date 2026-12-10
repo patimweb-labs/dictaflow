@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Erzeugt packaging/icons/dictaflow.ico aus dictaflow-256.png (für Inno Setup).
+"""Erzeugt packaging/icons/tonfeder.ico aus tonfeder-256.png (für Inno Setup).
 
 Windows verlangt ein .ico mit mehreren Größen; Pillow baut es aus dem 256er PNG.
 
@@ -10,8 +10,8 @@ import os
 from PIL import Image
 
 WURZEL = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-QUELLE = os.path.join(WURZEL, "packaging", "icons", "dictaflow-256.png")
-ZIEL = os.path.join(WURZEL, "packaging", "icons", "dictaflow.ico")
+QUELLE = os.path.join(WURZEL, "packaging", "icons", "tonfeder-256.png")
+ZIEL = os.path.join(WURZEL, "packaging", "icons", "tonfeder.ico")
 
 
 def main() -> None:

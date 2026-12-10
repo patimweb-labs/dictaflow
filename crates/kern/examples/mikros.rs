@@ -1,7 +1,7 @@
 //! Öffnet jedes Eingabegerät 2 s über `aufnahme::Aufnahme` und meldet, was ankommt.
-//! `cargo run -p dictaflow-kern --example mikros`
-use dictaflow_kern::aufnahme::{self, Aufnahme};
+//! `cargo run -p tonfeder-kern --example mikros`
 use std::time::{Duration, Instant};
+use tonfeder_kern::aufnahme::{self, Aufnahme};
 
 fn main() {
     println!("Standard: {:?}", aufnahme::standardgeraet());

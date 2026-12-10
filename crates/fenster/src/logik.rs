@@ -7,21 +7,21 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dictaflow_domain::gespraech::{self, Abschnitt, Gespraech};
-use dictaflow_domain::katalog::{self, Modell as KModell};
-use dictaflow_domain::pausen;
-use dictaflow_domain::ptt::{Abbruch as PttAbbruch, Befehl, Ereignis, Ptt};
-use dictaflow_domain::text;
-use dictaflow_domain::verlauf::{Eintrag, APPLE_EPOCHE};
-use dictaflow_erkennung::Stimmerkennung;
-use dictaflow_erkennung::{Erkenner, MOTOR};
-use dictaflow_kern::aufnahme::{Aufnahme, Unterbrechung, TARGET_RATE};
-use dictaflow_kern::laden::{self, Abbruch};
-use dictaflow_kern::mitschnitt::{Mitschnitt, Segment, Spur};
-use dictaflow_kern::system::{self, Tasten, Zustellung};
-use dictaflow_kern::{aufraeumen, gespraeche, pfade, protokoll, speicher};
-use dictaflow_oberflaeche::egui;
-use dictaflow_oberflaeche::thema::{self, Thema};
+use tonfeder_domain::gespraech::{self, Abschnitt, Gespraech};
+use tonfeder_domain::katalog::{self, Modell as KModell};
+use tonfeder_domain::pausen;
+use tonfeder_domain::ptt::{Abbruch as PttAbbruch, Befehl, Ereignis, Ptt};
+use tonfeder_domain::text;
+use tonfeder_domain::verlauf::{Eintrag, APPLE_EPOCHE};
+use tonfeder_erkennung::Stimmerkennung;
+use tonfeder_erkennung::{Erkenner, MOTOR};
+use tonfeder_kern::aufnahme::{Aufnahme, Unterbrechung, TARGET_RATE};
+use tonfeder_kern::laden::{self, Abbruch};
+use tonfeder_kern::mitschnitt::{Mitschnitt, Segment, Spur};
+use tonfeder_kern::system::{self, Tasten, Zustellung};
+use tonfeder_kern::{aufraeumen, gespraeche, pfade, protokoll, speicher};
+use tonfeder_oberflaeche::egui;
+use tonfeder_oberflaeche::thema::{self, Thema};
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::modell::{
@@ -118,7 +118,7 @@ pub struct App {
     live: Live,
     spark: Vec<f32>,
     ptt: Ptt,
-    tasten: Option<(Tasten, dictaflow_domain::einstellungen::Taste)>,
+    tasten: Option<(Tasten, tonfeder_domain::einstellungen::Taste)>,
     tasten_tx: Sender<Ereignis>,
     tasten_rx: Receiver<Ereignis>,
     befehle: Receiver<String>,
@@ -139,7 +139,7 @@ pub struct App {
     tasten_gesehen: bool,
     lauscher: Option<(
         system::Lauscher,
-        Receiver<Option<dictaflow_domain::einstellungen::Taste>>,
+        Receiver<Option<tonfeder_domain::einstellungen::Taste>>,
     )>,
     probe_schritt: usize,
     leiste: Option<system::Leiste>,
@@ -155,8 +155,12 @@ pub struct App {
 
 impl App {
     pub fn neu(ctx: &egui::Context, plattform: Plattform) -> Self {
-        dictaflow_oberflaeche::einrichten(ctx);
-        let erster_start = !dictaflow_kern::pfade::einstellungen().exists();
+        tonfeder_oberflaeche::einrichten(ctx);
+        // Einmalig: alte Ordner und Autostart-Einträge aus der DictaFlow-Zeit
+        // übernehmen, bevor Einstellungen und Verlauf geladen werden.
+        tonfeder_kern::pfade::alte_ordner_uebernehmen();
+        tonfeder_kern::system::autostart_uebernehmen();
+        let erster_start = !tonfeder_kern::pfade::einstellungen().exists();
         let mut einstellungen = speicher::einstellungen_laden();
         let vorher = einstellungen.modell.clone();
         einstellungen.modell_bereinigen(MOTOR);
@@ -175,12 +179,12 @@ impl App {
         let (tasten_tx, tasten_rx) = channel();
         let (befehl_tx, befehle) = channel();
         let c = ctx.clone();
-        if !dictaflow_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint())) {
+        if !tonfeder_kern::einzeln::horchen(befehl_tx, Arc::new(move || c.request_repaint())) {
             // Zwei gleichzeitig gestartete Instanzen: die zweite gibt auf und
             // holt die erste nach vorn. Sonst setzen beide Tastenhaken, und der
             // zuletzt gesetzte verschluckt die Taste für die sichtbare App.
             for _ in 0..20 {
-                if dictaflow_kern::einzeln::senden("zeigen") {
+                if tonfeder_kern::einzeln::senden("zeigen") {
                     protokoll!("einzeln: läuft schon, beende diese Instanz");
                     std::process::exit(0);
                 }
@@ -248,9 +252,9 @@ impl App {
         system::rohe_eingabe_abmelden();
         app.tasten_pruefen();
         protokoll!("start: {} {:?}", env!("CARGO_PKG_VERSION"), MOTOR);
-        // Entwicklerhilfe (CI-Probe): `DICTAFLOW_TASTE_AUFNEHMEN=1` startet
+        // Entwicklerhilfe (CI-Probe): `TONFEDER_TASTE_AUFNEHMEN=1` startet
         // gleich das Aufnehmen einer neuen Push-to-Talk-Taste.
-        if std::env::var_os("DICTAFLOW_TASTE_AUFNEHMEN").is_some() {
+        if std::env::var_os("TONFEDER_TASTE_AUFNEHMEN").is_some() {
             app.aktion_ausfuehren(Aktion::TasteAufnehmen(true), ctx);
         }
         app.aufraeumen();
@@ -269,9 +273,9 @@ impl App {
     }
 
     fn geraete_lesen(&mut self) {
-        self.m.geraete = dictaflow_kern::aufnahme::geraete();
-        self.m.standardgeraet = dictaflow_kern::aufnahme::standardgeraet();
-        self.m.ausgaben = dictaflow_kern::system::ausgabegeraete();
+        self.m.geraete = tonfeder_kern::aufnahme::geraete();
+        self.m.standardgeraet = tonfeder_kern::aufnahme::standardgeraet();
+        self.m.ausgaben = tonfeder_kern::system::ausgabegeraete();
     }
 
     fn installiert_lesen(&mut self) {
@@ -284,7 +288,7 @@ impl App {
 
     /// Alte Modellordner ermitteln (Name, Bytes) und ihre Größe als Anzeige.
     /// Nur im Standardordner: ein selbst gewählter Ordner kann fremde Ordner
-    /// enthalten, die DictaFlow nie zum Löschen anbieten darf.
+    /// enthalten, die Tonfeder nie zum Löschen anbieten darf.
     fn alte_modelle_lesen(&mut self) {
         self.m.modelle_ordner_text = pfade::modelle().display().to_string();
         self.m.alte_modelle = if self.m.einstellungen.modelle_ordner.is_some() {
@@ -645,8 +649,8 @@ impl App {
             // Nur Nullen heißt auf dem Mac oft „keine Freigabe“, aber nicht
             // immer: während macOS Audiogeräte neu anmeldet, kommt auch mit
             // Freigabe kurz nichts an. Deshalb die Freigabe wirklich fragen.
-            let text = if dictaflow_kern::system::mikrofon_erlaubt() == Some(false) {
-                "Vom Mikrofon kommt nichts an. Erlaube DictaFlow in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon."
+            let text = if tonfeder_kern::system::mikrofon_erlaubt() == Some(false) {
+                "Vom Mikrofon kommt nichts an. Erlaube Tonfeder in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon."
             } else {
                 "Vom Mikrofon kommt nur Stille. Wurde gerade ein Audiogerät gewechselt? Dann einfach nochmal aufnehmen, sonst prüfen, ob es stummgeschaltet ist."
             };
@@ -987,7 +991,7 @@ impl App {
         if !system::freigabe() && self.m.plattform == Plattform::Mac {
             system::kopieren(&text);
             self.problem(
-                "macOS hat DictaFlow die Bedienungshilfen nicht erlaubt — der Text liegt in der Zwischenablage.",
+                "macOS hat Tonfeder die Bedienungshilfen nicht erlaubt — der Text liegt in der Zwischenablage.",
                 Some(ProblemAktion::Bedienungshilfen),
             );
             return;
@@ -1020,7 +1024,7 @@ impl App {
         std::thread::Builder::new()
             .name("datei".into())
             .spawn(move || {
-                let ergebnis = dictaflow_kern::dateien::decode_audio_file(&pfad)
+                let ergebnis = tonfeder_kern::dateien::decode_audio_file(&pfad)
                     .map_err(|f| format!("{f:#}"))
                     .and_then(|d| {
                         let t = Instant::now();
@@ -1073,7 +1077,7 @@ impl App {
                     let mut sprecher_id = spur_id.clone();
                     if segment.spur == Spur::System {
                         if stimmerkennung.is_none() {
-                            stimmerkennung = dictaflow_kern::stimmen::datei()
+                            stimmerkennung = tonfeder_kern::stimmen::datei()
                                 .and_then(|d| Stimmerkennung::laden(&d));
                         }
                         if let Some(se) = &stimmerkennung {
@@ -1117,7 +1121,7 @@ impl App {
         match Mitschnitt::starten(mikro.as_deref(), mikrofon_ich, true) {
             Ok(mi) => {
                 // Das Stimmenmodell (28 MB) beim ersten Gespräch nachladen.
-                dictaflow_kern::stimmen::laden_falls_noetig(|| {});
+                tonfeder_kern::stimmen::laden_falls_noetig(|| {});
                 self.gespraech_lauf += 1;
                 self.gespraech_arbeiter_starten();
                 let jetzt = std::time::SystemTime::now()
@@ -1684,7 +1688,7 @@ impl App {
                     // Zeit, um in die Ziel-App zu wechseln.
                     std::thread::sleep(Duration::from_secs(3));
                     let z =
-                        system::zustellen("DictaFlow Test ✓", art, false, ziel.as_deref(), zurueck);
+                        system::zustellen("Tonfeder Test ✓", art, false, ziel.as_deref(), zurueck);
                     let _ = tx.send(Nachricht::Zugestellt(z));
                     wecken();
                 });
@@ -1834,10 +1838,10 @@ impl App {
         self.probe(ctx);
     }
 
-    /// Entwicklerhilfe: `DICTAFLOW_PROBE=1` spielt Aufnahme → Verlauf löschen →
+    /// Entwicklerhilfe: `TONFEDER_PROBE=1` spielt Aufnahme → Verlauf löschen →
     /// Stopp nach und protokolliert langsame Schritte.
     fn probe(&mut self, ctx: &egui::Context) {
-        if std::env::var_os("DICTAFLOW_PROBE").is_none()
+        if std::env::var_os("TONFEDER_PROBE").is_none()
             || !self.m.bereit() && self.probe_schritt == 0
         {
             return;
@@ -1893,7 +1897,7 @@ impl App {
             self.m.taste_aufnehmen = false;
             match t {
                 // Linke und rechte Maustaste braucht man zum Klicken.
-                Some(dictaflow_domain::einstellungen::Taste::Maus(b)) if b < 2 => {}
+                Some(tonfeder_domain::einstellungen::Taste::Maus(b)) if b < 2 => {}
                 Some(t) => {
                     self.m.einstellungen.ptt_taste = t;
                     self.sichern();
@@ -2005,17 +2009,17 @@ impl App {
         self.aufnahme_takt();
         self.gespraech_takt();
         let jetzt_ms = self.start.elapsed().as_millis() as u64;
-        // Entwicklerhilfe: `DICTAFLOW_ANZEIGE=1` zeigt die Anzeige zum Prüfen.
-        let erzwungen = std::env::var_os("DICTAFLOW_ANZEIGE").is_some();
+        // Entwicklerhilfe: `TONFEDER_ANZEIGE=1` zeigt die Anzeige zum Prüfen.
+        let erzwungen = std::env::var_os("TONFEDER_ANZEIGE").is_some();
         let hud = erzwungen
             || self.m.einstellungen.anzeige_beim_diktieren
                 && self.ptt_take
                 && ((self.aufnahme.is_some() && self.ptt.anzeige(jetzt_ms)) || self.m.erkennt);
         self.anzeige_takt(hud);
-        // Entwicklerhilfe: `DICTAFLOW_DATEI=<audio>` transkribiert nach dem Start.
+        // Entwicklerhilfe: `TONFEDER_DATEI=<audio>` transkribiert nach dem Start.
         if !self.datei_erledigt && self.m.bereit() {
             self.datei_erledigt = true;
-            if let Ok(p) = std::env::var("DICTAFLOW_DATEI") {
+            if let Ok(p) = std::env::var("TONFEDER_DATEI") {
                 self.datei_transkribieren(p.into());
             }
         }
@@ -2120,13 +2124,13 @@ impl App {
         self.ctx.request_repaint_after(Duration::from_millis(50));
     }
 
-    /// Entwicklerhilfe: `DICTAFLOW_BILD=<pfad>` speichert nach dem Start ein
+    /// Entwicklerhilfe: `TONFEDER_BILD=<pfad>` speichert nach dem Start ein
     /// Bildschirmfoto des Fensters (ohne die nativen Fensterknöpfe).
     pub fn bild_pruefen(&mut self, ctx: &egui::Context) {
-        let Ok(pfad) = std::env::var("DICTAFLOW_BILD") else {
+        let Ok(pfad) = std::env::var("TONFEDER_BILD") else {
             return;
         };
-        let warten: f64 = std::env::var("DICTAFLOW_BILD_NACH")
+        let warten: f64 = std::env::var("TONFEDER_BILD_NACH")
             .ok()
             .and_then(|s| s.parse().ok())
             .unwrap_or(3.0);
@@ -2190,7 +2194,7 @@ fn aufnahme_sichern(proben: &[f32]) {
             .map(|d| d.as_millis())
             .unwrap_or(0)
     );
-    if let Err(f) = dictaflow_kern::aufnahme::write_wav(proben, TARGET_RATE, &ordner.join(name)) {
+    if let Err(f) = tonfeder_kern::aufnahme::write_wav(proben, TARGET_RATE, &ordner.join(name)) {
         protokoll!("aufnahme: WAV nicht gesichert: {f}");
     }
     // Nur die letzten 50 behalten.
@@ -2251,7 +2255,7 @@ fn mm_ss(ms: u64) -> String {
 }
 
 /// Gibt den Modellordner aus den Einstellungen an die Pfade weiter.
-fn modellordner_anwenden(e: &dictaflow_domain::einstellungen::Einstellungen) {
+fn modellordner_anwenden(e: &tonfeder_domain::einstellungen::Einstellungen) {
     let namen: Vec<&str> = katalog::alle(MOTOR)
         .iter()
         .map(|k| k.ordner)

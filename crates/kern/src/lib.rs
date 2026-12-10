@@ -1,4 +1,4 @@
-//! Alles, was DictaFlow mit Geräten und Dateien tut. Das Fenster ruft diese
+//! Alles, was Tonfeder mit Geräten und Dateien tut. Das Fenster ruft diese
 //! Funktionen auf, kennt aber keine Einzelheiten der Plattform: wo sich macOS
 //! und Linux unterscheiden, steht das hier (und nur hier) hinter `cfg`.
 

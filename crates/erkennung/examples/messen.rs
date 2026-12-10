@@ -1,5 +1,5 @@
 //! Misst Modelle: Wortfehlerrate (WER) und Tempo auf WAV-Proben mit Referenz.
-//! `cargo run --release -p dictaflow-erkennung --example messen -- <modelle-ordner> <proben-ordner> <id>…`
+//! `cargo run --release -p tonfeder-erkennung --example messen -- <modelle-ordner> <proben-ordner> <id>…`
 //! Im Probenordner: `<name>.wav` (16 kHz mono, 16 bit) und `referenz.json` ({name: text}).
 //! Proben, deren Name mit `de` beginnt, sind deutsch, alle anderen englisch.
 
@@ -63,22 +63,19 @@ fn main() {
         &std::fs::read_to_string(proben.join("referenz.json")).expect("referenz.json"),
     );
     for id in &a[3..] {
-        let Some(k) = dictaflow_domain::katalog::finden(dictaflow_erkennung::MOTOR, id) else {
+        let Some(k) = tonfeder_domain::katalog::finden(tonfeder_erkennung::MOTOR, id) else {
             println!("{id}: unbekannt");
             continue;
         };
         let mut summe = [(0usize, 0usize, 0f64, 0f64); 2]; // (fehler, woerter, audio_s, rechen_s) je Sprache
-        let mut geladen: Option<dictaflow_erkennung::Erkenner> = None;
+        let mut geladen: Option<tonfeder_erkennung::Erkenner> = None;
         let t0 = Instant::now();
         for (name, text) in &referenz {
             let sprache = if name.starts_with("de") { "de" } else { "en" };
             if geladen.is_none() {
-                let e = dictaflow_erkennung::Erkenner::laden(
-                    k,
-                    &modelle.join(k.ordner),
-                    &mut |_, _| {},
-                )
-                .expect("laden");
+                let e =
+                    tonfeder_erkennung::Erkenner::laden(k, &modelle.join(k.ordner), &mut |_, _| {})
+                        .expect("laden");
                 geladen = Some(e);
             }
             let e = geladen.as_ref().expect("geladen");

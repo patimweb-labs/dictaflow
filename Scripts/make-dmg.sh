@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="${1:-${VERSION:-0.2.0}}"
-APP_NAME="DictaFlow"
+APP_NAME="Tonfeder"
 APP="$ROOT/build/$APP_NAME.app"
 OUT="$ROOT/build/$APP_NAME-$VERSION.dmg"
 STAGE="$ROOT/build/dmg"

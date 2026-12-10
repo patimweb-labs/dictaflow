@@ -1,5 +1,5 @@
 //! Misst den Gesprächs-Schnitt gegen die Erkennung am Stück (Referenz).
-//! `cargo run --release -p dictaflow-erkennung --example gespraech_mess -- <modelle-ordner> <proben-ordner> [anhaengen]`
+//! `cargo run --release -p tonfeder-erkennung --example gespraech_mess -- <modelle-ordner> <proben-ordner> [anhaengen]`
 //! Im Probenordner: `<name>.wav` (16 kHz mono, 16 bit).
 //! Jede Datei geht einmal durch die Gesprächs-Schnittregeln + Erkennung und
 //! einmal am Stück durch die Erkennung (Referenz). Mit `anhaengen` werden alle
@@ -12,7 +12,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use dictaflow_domain::pausen;
+use tonfeder_domain::pausen;
 
 fn wav(pfad: &Path) -> Vec<f32> {
     let b = std::fs::read(pfad).expect("lesen");
@@ -88,7 +88,7 @@ fn gespraech_zerschneiden(proben: &[f32]) -> Vec<(usize, usize)> {
 fn messe(
     name: &str,
     proben: &[f32],
-    e: &dictaflow_erkennung::Erkenner,
+    e: &tonfeder_erkennung::Erkenner,
     gesamt: &mut (usize, usize, f64, usize, f64),
 ) {
     let dauer = proben.len() as f64 / 16_000.0;
@@ -132,8 +132,8 @@ fn main() {
         .get(3)
         .is_some_and(|x| x == "anhaengen" || x == "--anhaengen");
 
-    let k = dictaflow_domain::katalog::standard(dictaflow_erkennung::MOTOR);
-    let e = dictaflow_erkennung::Erkenner::laden(k, &modelle.join(k.ordner), &mut |_, _| {})
+    let k = tonfeder_domain::katalog::standard(tonfeder_erkennung::MOTOR);
+    let e = tonfeder_erkennung::Erkenner::laden(k, &modelle.join(k.ordner), &mut |_, _| {})
         .expect("laden");
 
     let mut dateien: Vec<_> = std::fs::read_dir(proben)

@@ -45,7 +45,7 @@ mod tests {
     fn ordner() -> std::path::PathBuf {
         static N: AtomicUsize = AtomicUsize::new(0);
         let d = std::env::temp_dir().join(format!(
-            "dictaflow-aufraeumen-{}-{}",
+            "tonfeder-aufraeumen-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         ));

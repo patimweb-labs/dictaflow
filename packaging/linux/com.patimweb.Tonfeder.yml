@@ -1,13 +1,13 @@
-# DictaFlow als Flatpak. Das Manifest baut nichts im Sandbox, sondern verpackt
-# das vorher gebaute Release-Binary (target/release/dictaflow) — die CI baut es,
+# Tonfeder als Flatpak. Das Manifest baut nichts im Sandbox, sondern verpackt
+# das vorher gebaute Release-Binary (target/release/tonfeder) — die CI baut es,
 # bevor flatpak-builder läuft. sherpa-onnx ist statisch eingelinkt, es braucht
 # also nur das Binary, die Desktop-Datei, die Icons und die AppStream-Datei.
 
-app-id: com.patimweb.DictaFlow
+app-id: com.patimweb.Tonfeder
 runtime: org.freedesktop.Platform
 runtime-version: "24.08"
 sdk: org.freedesktop.Sdk
-command: dictaflow
+command: tonfeder
 
 finish-args:
   # Fenster über XWayland (X11): nur dort lässt es sich in den Infobereich
@@ -17,7 +17,7 @@ finish-args:
   - --socket=wayland
   # Mikrofon: cpal öffnet ALSA direkt; ohne Gerätezugriff findet es in der Sandbox
   # nichts. `--device=all` macht außerdem /dev/input (evdev) sichtbar — darüber
-  # liest DictaFlow die Push-to-Talk-Taste (nur lesen, kein grab).
+  # liest Tonfeder die Push-to-Talk-Taste (nur lesen, kein grab).
   - --device=all
   - --socket=pulseaudio
   # Systemton-Mitschnitt (Gespräche): cpal Feature `pipewire` greift den
@@ -35,31 +35,31 @@ finish-args:
   - --filesystem=xdg-run/ydotool:ro
 
 modules:
-  - name: dictaflow
+  - name: tonfeder
     buildsystem: simple
     build-commands:
-      - install -Dm755 dictaflow /app/bin/dictaflow
-      - install -Dm644 com.patimweb.DictaFlow.desktop /app/share/applications/com.patimweb.DictaFlow.desktop
-      - install -Dm644 com.patimweb.DictaFlow.metainfo.xml /app/share/metainfo/com.patimweb.DictaFlow.metainfo.xml
-      - for g in 16 32 48 64 128 256 512; do install -Dm644 "dictaflow-$g.png" "/app/share/icons/hicolor/${g}x${g}/apps/com.patimweb.DictaFlow.png"; done
+      - install -Dm755 tonfeder /app/bin/tonfeder
+      - install -Dm644 com.patimweb.Tonfeder.desktop /app/share/applications/com.patimweb.Tonfeder.desktop
+      - install -Dm644 com.patimweb.Tonfeder.metainfo.xml /app/share/metainfo/com.patimweb.Tonfeder.metainfo.xml
+      - for g in 16 32 48 64 128 256 512; do install -Dm644 "tonfeder-$g.png" "/app/share/icons/hicolor/${g}x${g}/apps/com.patimweb.Tonfeder.png"; done
     sources:
       - type: file
-        path: ../../target/release/dictaflow
+        path: ../../target/release/tonfeder
       - type: file
-        path: com.patimweb.DictaFlow.desktop
+        path: com.patimweb.Tonfeder.desktop
       - type: file
-        path: com.patimweb.DictaFlow.metainfo.xml
+        path: com.patimweb.Tonfeder.metainfo.xml
       - type: file
-        path: ../icons/dictaflow-16.png
+        path: ../icons/tonfeder-16.png
       - type: file
-        path: ../icons/dictaflow-32.png
+        path: ../icons/tonfeder-32.png
       - type: file
-        path: ../icons/dictaflow-48.png
+        path: ../icons/tonfeder-48.png
       - type: file
-        path: ../icons/dictaflow-64.png
+        path: ../icons/tonfeder-64.png
       - type: file
-        path: ../icons/dictaflow-128.png
+        path: ../icons/tonfeder-128.png
       - type: file
-        path: ../icons/dictaflow-256.png
+        path: ../icons/tonfeder-256.png
       - type: file
-        path: ../icons/dictaflow-512.png
+        path: ../icons/tonfeder-512.png

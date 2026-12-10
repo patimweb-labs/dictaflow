@@ -1,10 +1,10 @@
 //! Aufnahmebereich: Knopf, Uhr, Welle, Chips.
 
-use dictaflow_domain::katalog::SPRACHEN;
-use dictaflow_oberflaeche::bausteine::{self, aufnahmeknopf, chip, taste, welle, Wellenart};
-use dictaflow_oberflaeche::egui::{self, pos2, vec2, Sense, Stroke, Ui};
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{self, schrift, Farben};
+use tonfeder_domain::katalog::SPRACHEN;
+use tonfeder_oberflaeche::bausteine::{self, aufnahmeknopf, chip, taste, welle, Wellenart};
+use tonfeder_oberflaeche::egui::{self, pos2, vec2, Sense, Stroke, Ui};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, Farben};
 
 use crate::aktion::Aktion;
 use crate::ansicht::wahl;

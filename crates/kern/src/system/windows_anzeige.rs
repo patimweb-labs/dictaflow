@@ -3,14 +3,14 @@
 //! Die von egui gezeichnete Anzeige taugt unter Windows nicht: winit macht ein
 //! mausdurchlässiges Fenster zum Layered-Window, ruft aber nie
 //! `SetLayeredWindowAttributes` — Windows zeigt so ein Fenster gar nicht an.
-//! Und ist DictaFlow minimiert, zeichnet eframe überhaupt nichts mehr.
+//! Und ist Tonfeder minimiert, zeichnet eframe überhaupt nichts mehr.
 //!
 //! Darum hier wie auf dem Mac ein eigenes Fenster: Popup ohne Rahmen, immer
 //! oben, nie aktiv, für die Maus durchlässig (`WS_EX_TRANSPARENT` plus
 //! `HTTRANSPARENT`), gezeichnet mit GDI. Nur APIs, die unter Windows 10 und 11
 //! gleich arbeiten: runde Ecken über `SetWindowRgn`, nicht über die DWM-Ecken
 //! von Windows 11. Das Fenster gehört dem UI-Thread; dessen Nachrichtenschleife
-//! (winit) stellt auch `WM_PAINT` zu, solange DictaFlow minimiert ist.
+//! (winit) stellt auch `WM_PAINT` zu, solange Tonfeder minimiert ist.
 
 use std::cell::RefCell;
 
@@ -89,7 +89,7 @@ pub struct Anzeige {
 
 impl Anzeige {
     pub fn neu() -> Option<Self> {
-        let klasse = breit("DictaFlowAnzeige");
+        let klasse = breit("TonfederAnzeige");
         // SAFETY: Klasse und Fenster gehören diesem Prozess; alle Zeiger leben
         // über den Aufruf hinaus (`klasse`, `titel`).
         unsafe {
@@ -110,7 +110,7 @@ impl Anzeige {
             };
             // 0 heißt auch „gibt es schon“ — dann scheitert notfalls CreateWindowExW.
             RegisterClassExW(&wc);
-            let titel = breit("DictaFlow Anzeige");
+            let titel = breit("Tonfeder Anzeige");
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED
                     | WS_EX_TRANSPARENT

@@ -1,13 +1,13 @@
 //! Der Gesprächs-Bereich: Startansicht, laufendes Gespräch und beendetes
 //! Gespräch. Reine Darstellung — jede Entscheidung kommt als [`Aktion`] zurück.
 
-use dictaflow_domain::gespraech::{self, Gespraech, ICH};
-use dictaflow_oberflaeche::bausteine::{self, knopf, schalter, Knopfart};
-use dictaflow_oberflaeche::egui::{
+use tonfeder_domain::gespraech::{self, Gespraech, ICH};
+use tonfeder_oberflaeche::bausteine::{self, knopf, schalter, Knopfart};
+use tonfeder_oberflaeche::egui::{
     self, pos2, vec2, Align, Align2, Color32, CornerRadius, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
 
 use crate::aktion::Aktion;
 use crate::modell::{GespraechLauf, GespraechZustand, Modell, Offen};
@@ -198,7 +198,7 @@ fn start(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(
-                            "Bitte informiere alle Teilnehmenden, dass mitgeschrieben wird. Während das Gespräch läuft, zeigt DictaFlow das deutlich an.",
+                            "Bitte informiere alle Teilnehmenden, dass mitgeschrieben wird. Während das Gespräch läuft, zeigt Tonfeder das deutlich an.",
                         )
                         .font(schrift(12.5))
                         .color(f.text_muted),
@@ -472,7 +472,7 @@ pub fn teilnehmer(ctx: &egui::Context, m: &Modell, f: &Farben, a: &mut Vec<Aktio
             return;
         }
     };
-    let andere: Vec<&dictaflow_domain::gespraech::Sprecher> =
+    let andere: Vec<&tonfeder_domain::gespraech::Sprecher> =
         g.sprecher.iter().filter(|s| !s.ist_ich).collect();
     let modal = egui::Modal::new(egui::Id::unique("teilnehmer"))
         .backdrop_color(egui::Color32::from_black_alpha(60))
@@ -493,7 +493,7 @@ pub fn teilnehmer(ctx: &egui::Context, m: &Modell, f: &Farben, a: &mut Vec<Aktio
             );
             ui.add_space(4.0);
             let erklaerung = if fertig {
-                "Gib den erkannten Stimmen Namen. Hat DictaFlow eine Person doppelt erkannt, leg sie zusammen."
+                "Gib den erkannten Stimmen Namen. Hat Tonfeder eine Person doppelt erkannt, leg sie zusammen."
             } else {
                 "Gib den erkannten Stimmen Namen. Zusammenlegen geht, sobald das Gespräch beendet ist."
             };
@@ -527,8 +527,8 @@ fn teilnehmer_zeile(
     f: &Farben,
     a: &mut Vec<Aktion>,
     g: &Gespraech,
-    s: &dictaflow_domain::gespraech::Sprecher,
-    andere: &[&dictaflow_domain::gespraech::Sprecher],
+    s: &tonfeder_domain::gespraech::Sprecher,
+    andere: &[&tonfeder_domain::gespraech::Sprecher],
     fertig: bool,
 ) {
     ui.horizontal(|ui| {
@@ -561,7 +561,7 @@ fn teilnehmer_zeile(
         );
         if fertig && andere.len() > 1 {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let ziele: Vec<&dictaflow_domain::gespraech::Sprecher> =
+                let ziele: Vec<&tonfeder_domain::gespraech::Sprecher> =
                     andere.iter().copied().filter(|z| z.id != s.id).collect();
                 let namen: Vec<String> = ziele.iter().map(|z| g.sprecher_name(&z.id)).collect();
                 let optionen: Vec<&str> = namen.iter().map(String::as_str).collect();

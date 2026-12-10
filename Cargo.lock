@@ -1117,85 +1117,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dictaflow-domain"
-version = "0.3.7"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "dictaflow-erkennung"
-version = "0.3.7"
-dependencies = [
- "dictaflow-domain",
- "sherpa-onnx",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "dictaflow-fenster"
-version = "0.3.7"
-dependencies = [
- "arboard",
- "dictaflow-domain",
- "dictaflow-erkennung",
- "dictaflow-kern",
- "dictaflow-oberflaeche",
- "eframe",
- "egui_kittest",
- "image",
- "rfd",
- "winit",
-]
-
-[[package]]
-name = "dictaflow-kern"
-version = "0.3.7"
-dependencies = [
- "anyhow",
- "arboard",
- "ashpd",
- "block2 0.6.2",
- "core-foundation 0.10.1",
- "core-graphics 0.24.0",
- "cpal",
- "dictaflow-domain",
- "evdev",
- "futures-util",
- "hound",
- "image",
- "libc",
- "native-tls",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
- "objc2-service-management",
- "raw-window-handle",
- "serde_json",
- "sha2 0.10.9",
- "sonora",
- "symphonia",
- "tokio",
- "tray-icon",
- "unicode-segmentation",
- "ureq",
- "uuid",
- "windows-sys 0.59.0",
- "winreg",
-]
-
-[[package]]
-name = "dictaflow-oberflaeche"
-version = "0.3.7"
-dependencies = [
- "egui",
- "egui_extras",
- "image",
- "serde_json",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4936,6 +4857,85 @@ name = "toml_writer"
 version = "1.2.0+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
+
+[[package]]
+name = "tonfeder-domain"
+version = "0.4.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "tonfeder-erkennung"
+version = "0.4.0"
+dependencies = [
+ "sherpa-onnx",
+ "thiserror 2.0.21",
+ "tonfeder-domain",
+]
+
+[[package]]
+name = "tonfeder-fenster"
+version = "0.4.0"
+dependencies = [
+ "arboard",
+ "eframe",
+ "egui_kittest",
+ "image",
+ "rfd",
+ "tonfeder-domain",
+ "tonfeder-erkennung",
+ "tonfeder-kern",
+ "tonfeder-oberflaeche",
+ "winit",
+]
+
+[[package]]
+name = "tonfeder-kern"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "ashpd",
+ "block2 0.6.2",
+ "core-foundation 0.10.1",
+ "core-graphics 0.24.0",
+ "cpal",
+ "evdev",
+ "futures-util",
+ "hound",
+ "image",
+ "libc",
+ "native-tls",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "objc2-service-management",
+ "raw-window-handle",
+ "serde_json",
+ "sha2 0.10.9",
+ "sonora",
+ "symphonia",
+ "tokio",
+ "tonfeder-domain",
+ "tray-icon",
+ "unicode-segmentation",
+ "ureq",
+ "uuid",
+ "windows-sys 0.59.0",
+ "winreg",
+]
+
+[[package]]
+name = "tonfeder-oberflaeche"
+version = "0.4.0"
+dependencies = [
+ "egui",
+ "egui_extras",
+ "image",
+ "serde_json",
+]
 
 [[package]]
 name = "tracing"

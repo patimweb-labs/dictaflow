@@ -1,28 +1,28 @@
 #!/bin/bash
-# Baut DictaFlow.app aus dem Rust-Workspace (crates/fenster) samt Swift-Brücke
-# und PhononCoreML. Gleiche Bündel-ID und Signatur wie die frühere Swift-App:
-# macOS erkennt die App wieder, die Bedienungshilfen-Freigabe bleibt.
+# Baut Tonfeder.app aus dem Rust-Workspace (crates/fenster) samt Swift-Brücke
+# und PhononCoreML. Neue Bündel-ID (com.patimweb.Tonfeder): macOS fragt
+# Mikrofon und Bedienungshilfen deshalb einmal neu.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP="$ROOT/build/DictaFlow.app"
+APP="$ROOT/build/Tonfeder.app"
 cd "$ROOT"
 
 # Homebrews älteres cargo überdeckt sonst rustup.
 if [ -x "$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin/cargo" ]; then
     export PATH="$HOME/.rustup/toolchains/stable-aarch64-apple-darwin/bin:$PATH"
 fi
-cargo build --release -p dictaflow-fenster
+cargo build --release -p tonfeder-fenster
 BRUECKE="$ROOT/crates/erkennung/phonon-bruecke/.build/release"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources"
-cp "$ROOT/target/release/dictaflow" "$APP/Contents/MacOS/DictaFlow"
+cp "$ROOT/target/release/tonfeder" "$APP/Contents/MacOS/Tonfeder"
 cp "$BRUECKE/libPhononBruecke.dylib" "$APP/Contents/Frameworks/"
 ditto "$ROOT/Vendor/PhononCoreML.xcframework/macos-arm64/PhononCoreML.framework" \
       "$APP/Contents/Frameworks/PhononCoreML.framework"
 # Den Build-Ordner aus dem Suchpfad nehmen: im Bündel zählt nur Frameworks/.
-install_name_tool -delete_rpath "$BRUECKE" "$APP/Contents/MacOS/DictaFlow" 2>/dev/null || true
+install_name_tool -delete_rpath "$BRUECKE" "$APP/Contents/MacOS/Tonfeder" 2>/dev/null || true
 install_name_tool -add_rpath "@loader_path" "$APP/Contents/Frameworks/libPhononBruecke.dylib" 2>/dev/null || true
 
 MODEL_DIR="$HOME/Library/Application Support/PhononDiktat/Models/Phonon-2.5-CoreML"
@@ -53,33 +53,39 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key><string>DictaFlow</string>
-    <key>CFBundleDisplayName</key><string>DictaFlow</string>
+    <key>CFBundleName</key><string>Tonfeder</string>
+    <key>CFBundleDisplayName</key><string>Tonfeder</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
-    <key>CFBundleExecutable</key><string>DictaFlow</string>
-    <key>CFBundleIdentifier</key><string>de.weppelmann.phonondiktat</string>
+    <key>CFBundleExecutable</key><string>Tonfeder</string>
+    <key>CFBundleIdentifier</key><string>com.patimweb.Tonfeder</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>15.0</string>
     <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>DictaFlow nimmt dein Mikrofon auf, um Sprache lokal in Text umzuwandeln. Die Aufnahme bleibt auf diesem Mac.</string>
+    <string>Tonfeder nimmt dein Mikrofon auf, um Sprache lokal in Text umzuwandeln. Die Aufnahme bleibt auf diesem Mac.</string>
     <key>NSAudioCaptureUsageDescription</key>
-    <string>DictaFlow schneidet den Ton des Rechners mit, um Gespräche mitzuschreiben und Echo aus dem Mikrofon zu entfernen. Alles bleibt auf diesem Mac.</string>
+    <string>Tonfeder schneidet den Ton des Rechners mit, um Gespräche mitzuschreiben und Echo aus dem Mikrofon zu entfernen. Alles bleibt auf diesem Mac.</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSSupportsAutomaticTermination</key><false/>
 </dict>
 </plist>
 PLIST
 
-# Immer dasselbe eigene Zertifikat „DictaFlow“ (selbst erstellt, 20 Jahre):
+# Immer dasselbe eigene Zertifikat „Tonfeder“ (selbst erstellt, 20 Jahre):
 # macOS erkennt die App dann an Kennung + Zertifikat statt an der Prüfsumme
 # der Datei, und die Freigaben (Bedienungshilfen, Mikrofon, Audioaufnahme)
 # bleiben über Updates erhalten. Die CI holt es aus den GitHub-Secrets
 # MACOS_ZERT_P12 / MACOS_ZERT_PASSWORT. „-p codesigning“ ohne „-v“: das
 # selbst erstellte Zertifikat gilt als nicht vertrauenswürdig, signiert aber.
-IDENTITY="${DICTAFLOW_SIGNATUR:-DictaFlow}"
+IDENTITY="${TONFEDER_SIGNATUR:-Tonfeder}"
+# Alte Zertifikate aus der DictaFlow-Zeit signieren weiter (gleicher Schlüssel),
+# damit die CI ihr vorhandenes Zertifikat weiter nutzt. Erst das neue, dann das
+# alte Zertifikat versuchen; beides nicht da → ad-hoc.
+if ! security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
+    IDENTITY="DictaFlow"
+fi
 if ! security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
     IDENTITY="-"
     echo "  Hinweis: ad-hoc signiert — macOS vergisst die Freigaben bei jedem Build."

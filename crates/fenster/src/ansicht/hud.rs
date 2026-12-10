@@ -2,9 +2,9 @@
 //! Eigenes Fenster: ohne Rahmen, immer oben, mausdurchlässig und ohne
 //! Fokus — die Ziel-App behält die Tastatur, sonst landet der Text hier.
 
-use dictaflow_oberflaeche::bausteine;
-use dictaflow_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Stroke};
-use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, Thema};
+use tonfeder_oberflaeche::bausteine;
+use tonfeder_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Stroke};
+use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, Thema};
 
 use crate::modell::Modell;
 
@@ -20,7 +20,7 @@ pub fn zeichnen(ctx: &egui::Context, m: &Modell) {
         bildschirm.y - 96.0 - GROESSE.y,
     );
     let builder = egui::ViewportBuilder::default()
-        .with_title("DictaFlow")
+        .with_title("Tonfeder")
         .with_inner_size(GROESSE)
         .with_position(ort)
         .with_decorations(false)

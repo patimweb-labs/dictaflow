@@ -1,19 +1,17 @@
 //! Einstellungen als Blatt über dem Fenster: vier Reiter, gruppierte
 //! Formulare wie in den Systemeinstellungen.
 
-use dictaflow_domain::einstellungen::Einfuegen;
-use dictaflow_domain::katalog::{self, Motor, SPRACHEN};
-use dictaflow_domain::ptt::PortalStand;
-use dictaflow_oberflaeche::bausteine::{
+use tonfeder_domain::einstellungen::Einfuegen;
+use tonfeder_domain::katalog::{self, Motor, SPRACHEN};
+use tonfeder_domain::ptt::PortalStand;
+use tonfeder_oberflaeche::bausteine::{
     self, abzeichen, fortschritt, knopf, schalter, textknopf, Knopfart,
 };
-use dictaflow_oberflaeche::egui::{
+use tonfeder_oberflaeche::egui::{
     self, pos2, vec2, Align, CornerRadius, Layout, Margin, Rect, Sense, Stroke, Ui,
 };
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{
-    self, schrift, schrift_halbfett, schrift_mittel, Farben, Thema,
-};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben, Thema};
 
 use crate::aktion::Aktion;
 use crate::ansicht::{kopf, wahl};
@@ -292,8 +290,8 @@ fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         });
     });
     let fuss = match m.plattform {
-        Plattform::Mac => "DictaFlow läuft weiter, wenn das Fenster zu ist — Push-to-Talk bleibt aktiv. Über das Symbol in der Menüleiste kommt das Fenster zurück.",
-        Plattform::Windows => "DictaFlow läuft weiter, wenn das Fenster zu ist — Push-to-Talk bleibt aktiv. Über das Symbol im Infobereich kommt das Fenster zurück.",
+        Plattform::Mac => "Tonfeder läuft weiter, wenn das Fenster zu ist — Push-to-Talk bleibt aktiv. Über das Symbol in der Menüleiste kommt das Fenster zurück.",
+        Plattform::Windows => "Tonfeder läuft weiter, wenn das Fenster zu ist — Push-to-Talk bleibt aktiv. Über das Symbol im Infobereich kommt das Fenster zurück.",
         Plattform::Linux => "Die Anzeige erscheint, während du per Taste in eine andere App diktierst.",
     };
     gruppe(ui, f, None, Some(fuss), |ui| {
@@ -576,7 +574,7 @@ fn modelle(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         });
     }
     let fuss = format!(
-        "Modelle liegen in {}. Fehlt das Modell im gewählten Ordner, lädt DictaFlow es dorthin neu.",
+        "Modelle liegen in {}. Fehlt das Modell im gewählten Ordner, lädt Tonfeder es dorthin neu.",
         m.modelle_ordner_text
     );
     gruppe(ui, f, None, Some(&fuss), |ui| {

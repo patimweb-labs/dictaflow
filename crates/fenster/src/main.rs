@@ -1,4 +1,4 @@
-//! DictaFlow — Diktieren, lokal. Ein Fenster für macOS, Linux und Windows.
+//! Tonfeder — Diktieren, lokal. Ein Fenster für macOS, Linux und Windows.
 
 // Release-Builds laufen unter Windows ohne Konsolenfenster.
 #![cfg_attr(
@@ -6,9 +6,9 @@
     windows_subsystem = "windows"
 )]
 
-use dictaflow_fenster::logik::App;
-use dictaflow_fenster::modell::Plattform;
-use dictaflow_oberflaeche::egui;
+use tonfeder_fenster::logik::App;
+use tonfeder_fenster::modell::Plattform;
+use tonfeder_oberflaeche::egui;
 
 struct Fenster(App);
 
@@ -21,10 +21,10 @@ impl eframe::App for Fenster {
         self.0.zeichnen(ui);
         self.0.bild_pruefen(ui.ctx());
         if cfg!(target_os = "macos") {
-            dictaflow_kern::system::fensterknoepfe(
+            tonfeder_kern::system::fensterknoepfe(
                 frame,
-                dictaflow_oberflaeche::thema::SIZE_KOPF as f64,
-                dictaflow_oberflaeche::thema::SIZE_AMPEL_ABSTAND as f64,
+                tonfeder_oberflaeche::thema::SIZE_KOPF as f64,
+                tonfeder_oberflaeche::thema::SIZE_AMPEL_ABSTAND as f64,
             );
         }
     }
@@ -47,20 +47,20 @@ fn main() -> eframe::Result {
             .map(|o| format!("{}:{}", o.file(), o.line()))
             .unwrap_or_default();
         let faden = std::thread::current().name().unwrap_or("?").to_string();
-        dictaflow_kern::protokoll::schreiben(&format!("panik in {faden} bei {ort}: {meldung}"));
+        tonfeder_kern::protokoll::schreiben(&format!("panik in {faden} bei {ort}: {meldung}"));
         vorher(info);
     }));
     let args: Vec<String> = std::env::args().collect();
-    // `dictaflow --toggle`: an ein Tastenkürzel des Desktops binden.
+    // `tonfeder --toggle`: an ein Tastenkürzel des Desktops binden.
     if args.iter().any(|a| a == "--toggle") {
-        if dictaflow_kern::einzeln::senden("toggle") {
+        if tonfeder_kern::einzeln::senden("toggle") {
             return Ok(());
         }
-        eprintln!("DictaFlow läuft nicht.");
+        eprintln!("Tonfeder läuft nicht.");
         std::process::exit(1);
     }
     // Läuft schon eine? Dann nur nach vorn holen.
-    if dictaflow_kern::einzeln::senden("zeigen") {
+    if tonfeder_kern::einzeln::senden("zeigen") {
         return Ok(());
     }
     let plattform = if cfg!(target_os = "macos") {
@@ -83,8 +83,8 @@ fn main() -> eframe::Result {
         }
     };
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("DictaFlow")
-        .with_app_id("com.patimweb.DictaFlow")
+        .with_title("Tonfeder")
+        .with_app_id("com.patimweb.Tonfeder")
         .with_inner_size([1080.0, 700.0])
         .with_min_inner_size([960.0, 620.0])
         .with_drag_and_drop(true);
@@ -110,14 +110,14 @@ fn main() -> eframe::Result {
     // Linux: über XWayland, damit Schließen in den Infobereich wie auf dem Mac
     // geht (siehe `system::x11_bevorzugen`).
     #[cfg(target_os = "linux")]
-    if dictaflow_kern::system::x11_bevorzugen() {
+    if tonfeder_kern::system::x11_bevorzugen() {
         optionen.event_loop_builder = Some(Box::new(|b| {
             use winit::platform::x11::EventLoopBuilderExtX11;
             b.with_x11();
         }));
     }
     eframe::run_native(
-        "DictaFlow",
+        "Tonfeder",
         optionen,
         Box::new(move |cc| Ok(Box::new(Fenster(App::neu(&cc.egui_ctx, plattform))))),
     )

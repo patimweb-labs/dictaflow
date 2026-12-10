@@ -2,12 +2,12 @@
 //! Wortfehlerrate (WER) gegenüber dem Volldurchlauf — ohne Oberfläche.
 //!
 //! ```text
-//! cargo run --release -p dictaflow-erkennung --example schritt -- <proben-ordner> [modelle-ordner]
+//! cargo run --release -p tonfeder-erkennung --example schritt -- <proben-ordner> [modelle-ordner]
 //! ```
 //!
 //! Im Probenordner liegen `<name>.wav` (16 kHz mono, 16 bit LE). Gemessen wird
 //! mit dem ONNX-Modell und — auf dem Mac — zusätzlich mit Phonon CoreML, also
-//! mit demselben [`dictaflow_erkennung::Erkenner`] wie in der App. Die WAV wird
+//! mit demselben [`tonfeder_erkennung::Erkenner`] wie in der App. Die WAV wird
 //! in Echtzeit-Blöcken durch dieselbe Logik geschickt wie die Aufnahme in
 //! `fenster::logik`: Abschnitte werden an Sprechpausen festgeschrieben, beim
 //! „Loslassen“ (Ende der Datei) nur noch der offene Rest erkannt.
@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 #[cfg(target_os = "macos")]
-use dictaflow_domain::katalog::PHONON_25;
-use dictaflow_domain::katalog::{Modell, PHONON_25_ONNX};
-use dictaflow_domain::pausen;
-use dictaflow_domain::text;
-use dictaflow_erkennung::Erkenner;
+use tonfeder_domain::katalog::PHONON_25;
+use tonfeder_domain::katalog::{Modell, PHONON_25_ONNX};
+use tonfeder_domain::pausen;
+use tonfeder_domain::text;
+use tonfeder_erkennung::Erkenner;
 
 /// „Echtzeit“-Block: alle 160 ms wird ein neues Stück hereingereicht.
 const BLOCK: usize = 16_000 * 160 / 1000;

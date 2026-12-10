@@ -1,7 +1,7 @@
 //! Was eine Ansicht auslösen kann. Die Ansicht entscheidet nichts; sie meldet
 //! nur, und `logik` führt aus.
 
-use dictaflow_domain::einstellungen::{Einfuegen, Taste};
+use tonfeder_domain::einstellungen::{Einfuegen, Taste};
 
 use crate::modell::{Bereich, Offen, ProblemAktion};
 
@@ -86,7 +86,7 @@ pub enum Aktion {
     Fenster(FensterBefehl),
 }
 
-/// Fensterknöpfe für Linux, wo DictaFlow sie selbst zeichnet.
+/// Fensterknöpfe für Linux, wo Tonfeder sie selbst zeichnet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FensterBefehl {
     Ziehen,

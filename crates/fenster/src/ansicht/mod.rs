@@ -11,8 +11,8 @@ mod seitenleiste;
 mod transkript;
 pub mod wahl;
 
-use dictaflow_oberflaeche::egui::{self, vec2, CornerRadius, Margin, Stroke};
-use dictaflow_oberflaeche::thema::{self, Farben};
+use tonfeder_oberflaeche::egui::{self, vec2, CornerRadius, Margin, Stroke};
+use tonfeder_oberflaeche::thema::{self, Farben};
 
 use crate::aktion::Aktion;
 use crate::modell::{Bereich, Bildschirm, Modell, Offen};
@@ -84,7 +84,7 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
             &mut a,
         ),
         Offen::ModellLoeschen(id) => {
-            let titel = dictaflow_domain::katalog::finden(m.motor, id)
+            let titel = tonfeder_domain::katalog::finden(m.motor, id)
                 .map(|x| x.titel)
                 .unwrap_or(id);
             bestaetigen(
@@ -114,7 +114,7 @@ pub fn zeichnen(wurzel: &mut egui::Ui, m: &Modell, f: &Farben) -> Vec<Aktion> {
 
 /// Kurze Bestätigung unten rechts („In die Zwischenablage kopiert“).
 fn hinweis(ui: &egui::Ui, f: &Farben, flaeche: egui::Rect, text: &str) {
-    use dictaflow_oberflaeche::icons::Icon;
+    use tonfeder_oberflaeche::icons::Icon;
     let g = ui.painter().layout_no_wrap(
         text.to_string(),
         thema::schrift_mittel(12.5),
@@ -160,7 +160,7 @@ fn bestaetigen(
     aktion: Aktion,
     a: &mut Vec<Aktion>,
 ) {
-    use dictaflow_oberflaeche::bausteine::{knopf, Knopfart};
+    use tonfeder_oberflaeche::bausteine::{knopf, Knopfart};
     let modal = egui::Modal::new(egui::Id::unique("bestaetigen"))
         .backdrop_color(egui::Color32::from_black_alpha(60))
         .frame(
