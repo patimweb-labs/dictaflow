@@ -1850,6 +1850,11 @@ impl App {
                     self.hinweis("Befehl für Claude Code kopiert");
                 }
             }
+            Aktion::McpTokenKopieren => {
+                if system::kopieren(&self.m.einstellungen.mcp_token) {
+                    self.hinweis("Token kopiert");
+                }
+            }
             Aktion::McpTokenNeu => {
                 self.m.einstellungen.mcp_token = tonfeder_kern::mcp::neues_token();
                 self.sichern();

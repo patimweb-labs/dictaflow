@@ -707,7 +707,8 @@ fn tage_wert(i: usize) -> Option<u32> {
     TAGE_AUSWAHL.get(i).map(|(_, t)| *t).unwrap_or(None)
 }
 
-/// Der lokale MCP-Server: an/aus, Adresse, Befehl für Claude Code, Token.
+/// Der lokale MCP-Server: an/aus, Adresse, Token (für quiver und andere
+/// Clients), Befehl für Claude Code.
 fn mcp(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     gruppe(
         ui,
@@ -730,12 +731,26 @@ fn mcp(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
                 ui.label(egui::RichText::new(text).font(schrift(12.5)).color(farbe));
             });
             let laeuft = matches!(m.mcp, McpStatus::Laeuft { .. });
-            zeile(ui, f, true, "Claude Code", |ui| {
+            zeile(ui, f, true, "Token", |ui| {
                 if knopf(ui, f, Knopfart::GeistKlein, None, "Neues Token", m.einstellungen.mcp_an)
                     .clicked()
                 {
                     a.push(Aktion::McpTokenNeu);
                 }
+                if knopf(
+                    ui,
+                    f,
+                    Knopfart::GeistKlein,
+                    Some(Icon::Kopieren),
+                    "Token kopieren",
+                    laeuft,
+                )
+                .clicked()
+                {
+                    a.push(Aktion::McpTokenKopieren);
+                }
+            });
+            zeile(ui, f, true, "Claude Code", |ui| {
                 if knopf(
                     ui,
                     f,
