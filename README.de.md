@@ -95,6 +95,15 @@ Teilnehmenden, dass mitgeschrieben wird. Auf dem Mac folgt die Systemton-Aufnahm
 in einem späteren Update; vorerst schreibt der Mac dein Mikrofon mit (und sagt
 das ehrlich).
 
+### Gespräche für KI-Assistenten (MCP)
+
+Solange Tonfeder läuft, stellt es deine Gespräche über einen lokalen
+MCP-Server bereit: `http://127.0.0.1:29813/mcp`, nur auf diesem Rechner und nur
+mit Token. Claude Code, Claude Desktop und andere Clients können damit
+Gespräche auflisten, durchsuchen und lesen — nur lesen. Unter
+**Einstellungen → Daten → MCP-Server** kopierst du den fertigen Befehl für
+Claude Code, erzeugst ein neues Token oder schaltest den Server ab.
+
 ## Modelle
 
 Tonfeder nutzt ein einziges Modell: **Phonon-2.5** von Fermion Research, auf

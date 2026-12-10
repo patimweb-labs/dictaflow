@@ -9,6 +9,7 @@ pub mod dateien;
 pub mod einzeln;
 pub mod gespraeche;
 pub mod laden;
+pub mod mcp;
 pub mod mitschnitt;
 pub mod pfade;
 pub mod protokoll;

@@ -108,6 +108,8 @@ pub struct GespraechLauf {
     pub systemton_hinweis: Option<String>,
     /// Abschnitte, die gerade erkannt werden (Anzeige mit „…“).
     pub offen: Vec<OffenerAbschnitt>,
+    /// Kommt gerade hörbarer Ton vom Rechner an?
+    pub systemton_hoerbar: bool,
 }
 
 /// Ein zur Erkennung unterwegs befindlicher Abschnitt.
@@ -116,6 +118,18 @@ pub struct OffenerAbschnitt {
     pub sprecher_id: String,
     pub start_ms: u64,
     pub ende_ms: u64,
+}
+
+/// Stand des lokalen MCP-Servers.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum McpStatus {
+    /// Abgeschaltet (Einstellung).
+    #[default]
+    Aus,
+    /// Lauscht unter dieser Adresse.
+    Laeuft { adresse: String },
+    /// Ließ sich nicht starten (z. B. Port belegt).
+    Fehler(String),
 }
 
 /// Welches Popover oder welcher Dialog offen ist — immer höchstens eines.
@@ -274,6 +288,8 @@ pub struct Modell {
     pub gespraech_mikrofon_ich: bool,
     /// Warum der Systemton nicht verfügbar ist (z. B. macOS < 14.2).
     pub systemton_hinweis: Option<String>,
+    /// Stand des lokalen MCP-Servers.
+    pub mcp: McpStatus,
 }
 
 impl Modell {
@@ -327,6 +343,7 @@ impl Modell {
             gespraech_titel_bearbeiten: false,
             gespraech_mikrofon_ich: true,
             systemton_hinweis: tonfeder_kern::system::systemton_hinweis().map(str::to_string),
+            mcp: McpStatus::default(),
         }
     }
 

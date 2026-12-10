@@ -1,5 +1,10 @@
 # Gespräch-Format (Tonfeder)
 
+> Tonfeder stellt Gespräche auch selbst über MCP bereit
+> (`http://127.0.0.1:29813/mcp`, Werkzeuge `gespraeche_liste`,
+> `gespraech_lesen`, `gespraeche_suchen`; Logik in `crates/domain/src/mcp.rs`).
+> Wer die Dateien direkt liest, findet das Format hier.
+
 Ein mitgeschriebenes Gespräch liegt als **eine JSON-Datei** unter
 `Gespraeche/<id>.json` im Datenordner. Dieses Dokument beschreibt das Format —
 es wird auch von externen Werkzeugen (z. B. einem MCP-Werkzeug) gelesen.

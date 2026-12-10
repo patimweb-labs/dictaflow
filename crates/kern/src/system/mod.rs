@@ -645,6 +645,35 @@ pub(crate) struct SystemtonPuffer {
     pub start: Option<Instant>,
 }
 
+/// Ein Rahmen (alle Kanäle einer Probe) auf Mono: Mittel nur über die Kanäle,
+/// auf denen etwas liegt. Windows-Treiber melden oft 6 oder 8 Kanäle (5.1/7.1),
+/// Sprache liegt aber nur links und rechts — durch alle geteilt käme sie mit
+/// einem Viertel der Lautstärke an. NaN/Inf zählen als Stille.
+pub(crate) fn abmischen(rahmen: impl Iterator<Item = f32>) -> f32 {
+    let (summe, n) = rahmen
+        .filter(|v| v.is_finite() && *v != 0.0)
+        .fold((0.0f32, 0usize), |(s, n), v| (s + v, n + 1));
+    if n == 0 {
+        0.0
+    } else {
+        summe / n as f32
+    }
+}
+
+/// Spitzenpegel in dB (0 dB = Vollaussteuerung; Stille = −120). Nur fürs
+/// Protokoll und die Anzeige: sagt, ob überhaupt Ton ankommt.
+pub fn spitze_db(proben: &[f32]) -> f32 {
+    let spitze = proben
+        .iter()
+        .filter(|v| v.is_finite())
+        .fold(0.0f32, |m, v| m.max(v.abs()));
+    if spitze <= 1e-6 {
+        -120.0
+    } else {
+        20.0 * spitze.log10()
+    }
+}
+
 /// Mischt `daten` auf Mono, filtert NaN/Inf, rechnet auf 16 kHz um und hängt
 /// unter der Sperre an `p` an. Genutzt von den Audio-Callbacks der Plattform.
 pub(crate) fn systemton_anhaengen<T>(
@@ -658,14 +687,7 @@ pub(crate) fn systemton_anhaengen<T>(
 {
     let mono: Vec<f32> = daten
         .chunks(kanaele.max(1))
-        .map(|f| {
-            let v = f.iter().map(|&s| f32::from_sample(s)).sum::<f32>() / f.len() as f32;
-            if v.is_finite() {
-                v
-            } else {
-                0.0
-            }
-        })
+        .map(|f| abmischen(f.iter().map(|&s| f32::from_sample(s))))
         .collect();
     let Ok(mut g) = p.lock() else { return };
     if g.beendet {
@@ -813,6 +835,52 @@ impl Systemton {
             .unwrap_or_default();
         g.proben.extend(rest);
         std::mem::take(&mut g.proben)
+    }
+}
+
+#[cfg(test)]
+mod abmisch_tests {
+    use super::*;
+
+    #[test]
+    fn abmischen_teilt_nur_durch_kanaele_mit_ton() {
+        // Stereo wie bisher: Mittel aus links und rechts.
+        assert_eq!(abmischen([0.2, 0.4].into_iter()), 0.3);
+        // 7.1 mit Sprache nur vorn links/rechts: volle Lautstärke statt ¼.
+        let rahmen = [0.4, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+        assert_eq!(abmischen(rahmen.into_iter()), 0.4);
+        // Stille bleibt Stille, NaN/Inf zählen nicht.
+        assert_eq!(abmischen([0.0; 6].into_iter()), 0.0);
+        assert_eq!(abmischen([f32::NAN, 0.5, f32::INFINITY].into_iter()), 0.5);
+        assert_eq!(abmischen(std::iter::empty()), 0.0);
+    }
+
+    #[test]
+    fn anhaengen_mischt_mehrkanal_ohne_pegelverlust() {
+        let p = Arc::new(Mutex::new(SystemtonPuffer {
+            proben: Vec::new(),
+            umrechner: Some(Umrechner::neu(TARGET_RATE, TARGET_RATE)),
+            fehler: None,
+            beendet: false,
+            start: None,
+        }));
+        // 1 600 Rahmen 8-kanalig, Ton nur auf den ersten beiden Kanälen.
+        let daten: Vec<f32> = (0..1_600)
+            .flat_map(|_| [0.5f32, 0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+            .collect();
+        systemton_anhaengen(&daten, &p, 8, TARGET_RATE);
+        let g = p.lock().unwrap();
+        assert!(g.start.is_some());
+        assert!(!g.proben.is_empty());
+        assert!(spitze_db(&g.proben) > -7.0, "{}", spitze_db(&g.proben));
+    }
+
+    #[test]
+    fn spitze_db_misst() {
+        assert_eq!(spitze_db(&[]), -120.0);
+        assert_eq!(spitze_db(&[0.0, 0.0]), -120.0);
+        assert!((spitze_db(&[0.0, -1.0]) - 0.0).abs() < 1e-4);
+        assert!((spitze_db(&[0.1]) + 20.0).abs() < 1e-3);
     }
 }
 

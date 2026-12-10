@@ -83,6 +83,14 @@ pub enum Aktion {
     SprecherZusammenlegen(String, String),
     GespraecheZeigen,
     GespraecheBehaltenTage(Option<u32>),
+    /// Lokalen MCP-Server an- oder abschalten.
+    McpAn(bool),
+    /// Befehl für Claude Code (mit Token) in die Zwischenablage.
+    McpBefehlKopieren,
+    /// Nur das Token in die Zwischenablage (z. B. für quiver).
+    McpTokenKopieren,
+    /// Neues Token erzeugen (alte Einträge in Clients gelten nicht mehr).
+    McpTokenNeu,
     Fenster(FensterBefehl),
 }
 

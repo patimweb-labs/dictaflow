@@ -5,6 +5,7 @@
 pub mod einstellungen;
 pub mod gespraech;
 pub mod katalog;
+pub mod mcp;
 pub mod pausen;
 pub mod ptt;
 pub mod text;

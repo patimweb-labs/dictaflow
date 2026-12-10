@@ -21,6 +21,9 @@ arboard = { version = "3", default-features = false, features = ["wayland-data-c
 raw-window-handle = "0.6"
 image = { version = "0.25", default-features = false, features = ["png"] }
 tray-icon = { version = "0.26", default-features = false, features = ["ksni"] }
+# Der lokale MCP-Server (nur 127.0.0.1): klein, synchron, ohne tokio und TLS —
+# ein Faden genügt für ein paar Anfragen von Claude & Co.
+tiny_http = "0.12"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

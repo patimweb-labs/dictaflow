@@ -33,7 +33,7 @@ Systemen gleich aussieht und gleich funktioniert.
 crates/domain        Katalog, Einstellungen, Verlauf (Swift-kompatibel), PTT-Zustandsmaschine
 crates/erkennung     Phonon über Swift-Brücke (macOS, Neural Engine) · sherpa-onnx (Linux, CPU)
   phonon-bruecke/    die einzige Swift-Datei: C-Schnittstelle um PhononCoreML
-crates/kern          Aufnahme (cpal, Resampler im Strom), Download+Prüfsummen, Speicher,
+crates/kern          Aufnahme (cpal, Resampler im Strom), Download+Prüfsummen, Speicher, MCP-Server (127.0.0.1:29813),
                      system/{mac,linux}.rs: Einfügen, globale Taste, Freigaben
 crates/oberflaeche   Themes aus Tokens, Inter Tight, Lucide-Icons, Bausteine
 crates/fenster       eframe-App: modell, ansicht/*, logik, vorschau (Szenen für Tests)

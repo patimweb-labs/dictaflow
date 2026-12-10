@@ -509,6 +509,11 @@ pub struct Einstellungen {
     pub modelle_ordner: Option<String>,
     /// `dark`, `light`, `mono` oder `system`.
     pub thema: String,
+    /// Lokaler MCP-Server (127.0.0.1) läuft, solange Tonfeder läuft.
+    pub mcp_an: bool,
+    /// Token, das Clients als `Authorization: Bearer …` schicken; leer heißt:
+    /// beim nächsten Start erzeugen.
+    pub mcp_token: String,
 }
 
 impl Default for Einstellungen {
@@ -536,6 +541,8 @@ impl Default for Einstellungen {
             anzeige_beim_diktieren: true,
             modelle_ordner: None,
             thema: "system".into(),
+            mcp_an: true,
+            mcp_token: String::new(),
         }
     }
 }
