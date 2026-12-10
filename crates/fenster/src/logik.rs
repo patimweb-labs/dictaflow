@@ -25,7 +25,7 @@ use tonfeder_oberflaeche::thema::{self, Thema};
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::modell::{
-    Bereich, FreigabeStand, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen,
+    Bereich, FreigabeStand, GespraechLauf, GespraechZustand, McpStatus, Modell, MotorStatus, Offen,
     OffenerAbschnitt, Plattform, Problem, ProblemAktion, Statistik,
 };
 
@@ -149,6 +149,8 @@ pub struct App {
     gespraech_lauf: u64,
     gespraech_tx: Option<Sender<(u64, Segment)>>,
     letzte_gespraech_sicherung: Instant,
+    /// Der lokale MCP-Server, solange er läuft.
+    mcp: Option<tonfeder_kern::mcp::McpServer>,
     /// Linux: Antwort der Passwortabfrage (pkexec läuft nebenher).
     freigabe_rx: Option<Receiver<Result<(), String>>>,
 }
@@ -239,6 +241,7 @@ impl App {
             gespraech_lauf: 0,
             gespraech_tx: None,
             letzte_gespraech_sicherung: Instant::now(),
+            mcp: None,
             freigabe_rx: None,
         };
         app.leiste = system::Leiste::neu(app.wecker());
@@ -248,6 +251,7 @@ impl App {
         app.installiert_lesen();
         app.alte_modelle_lesen();
         app.gespraeche_lesen();
+        app.mcp_anwenden();
         app.motor_starten();
         system::rohe_eingabe_abmelden();
         app.tasten_pruefen();
@@ -1089,7 +1093,12 @@ impl App {
                             sprecher_id = gespraech::person_id(n);
                         }
                     }
-                    protokoll!("gespraech: {sprecher_id} {laenge_s:.1} s in {ms} ms");
+                    let leer = match &ergebnis {
+                        Ok(t) if t.trim().is_empty() => ", leer",
+                        Ok(_) => "",
+                        Err(_) => ", Fehler",
+                    };
+                    protokoll!("gespraech: {sprecher_id} {laenge_s:.1} s in {ms} ms{leer}");
                     let _ = antwort.send(Nachricht::GespraechAbschnitt {
                         lauf,
                         spur_id,
@@ -1143,6 +1152,7 @@ impl App {
                     systemton: mi.systemton_laeuft(),
                     systemton_hinweis: mi.system_hinweis().map(str::to_string),
                     offen: Vec::new(),
+                    systemton_hoerbar: false,
                 });
                 self.mitschnitt = Some(mi);
                 self.letzte_gespraech_sicherung = Instant::now();
@@ -1159,6 +1169,21 @@ impl App {
             return;
         };
         let dauer = mi.dauer_ms();
+        // Eine Zeile mit Zahlen, die sagt, ob der Systemton mitlief und
+        // ankam — die erste Frage, wenn nur „Ich“ im Gespräch steht.
+        let systemton_lief = mi.systemton_laeuft();
+        let systemton_spitze = mi.systemton_spitze_db();
+        let hinweis = mi.system_hinweis().unwrap_or("").to_string();
+        if let GespraechZustand::Laeuft(l) = &self.m.gespraech {
+            let ich = l.gespraech.abschnitte_von(gespraech::ICH);
+            let andere = l.gespraech.abschnitte.len() - ich;
+            protokoll!(
+                "gespraech: Ende nach {} s — ich {ich}, andere {andere} Abschnitte; Systemton {}, Spitze {systemton_spitze:.0} dB{}",
+                dauer / 1000,
+                if systemton_lief { "lief" } else { "aus" },
+                if hinweis.is_empty() { String::new() } else { format!(" ({hinweis})") }
+            );
+        }
         let segmente = mi.beenden();
         let lauf = self.gespraech_lauf;
         // Die letzten offenen Reste noch erkennen lassen (laufend nummeriert).
@@ -1197,6 +1222,7 @@ impl App {
             return;
         };
         let systemton = mi.systemton_laeuft();
+        let systemton_hoerbar = mi.systemton_hoerbar();
         let system_hinweis = mi.system_hinweis().map(str::to_string);
         let segmente = mi.takt();
         let dauer = mi.dauer_ms();
@@ -1218,6 +1244,7 @@ impl App {
         }
         if let GespraechZustand::Laeuft(l) = &mut self.m.gespraech {
             l.systemton = systemton;
+            l.systemton_hoerbar = systemton_hoerbar;
             if system_hinweis.is_some() && l.systemton_hinweis.is_none() {
                 l.systemton_hinweis = system_hinweis;
             }
@@ -1276,6 +1303,36 @@ impl App {
             ));
         }
         Some((aus, format!("{}.md", g.titel)))
+    }
+
+    // MARK: MCP
+
+    /// Startet oder stoppt den MCP-Server nach den Einstellungen. Fehlt das
+    /// Token, wird es erzeugt und gesichert.
+    fn mcp_anwenden(&mut self) {
+        // Erst den alten Server freigeben, damit der Port frei wird.
+        self.mcp = None;
+        if !self.m.einstellungen.mcp_an {
+            self.m.mcp = McpStatus::Aus;
+            return;
+        }
+        if self.m.einstellungen.mcp_token.is_empty() {
+            self.m.einstellungen.mcp_token = tonfeder_kern::mcp::neues_token();
+            self.sichern();
+        }
+        let port = tonfeder_domain::mcp::PORT;
+        match tonfeder_kern::mcp::starten(port, &self.m.einstellungen.mcp_token) {
+            Ok(s) => {
+                self.m.mcp = McpStatus::Laeuft {
+                    adresse: tonfeder_domain::mcp::adresse(s.port()),
+                };
+                self.mcp = Some(s);
+            }
+            Err(f) => {
+                protokoll!("mcp: {f}");
+                self.m.mcp = McpStatus::Fehler(f);
+            }
+        }
     }
 
     // MARK: Push-to-Talk
@@ -1778,6 +1835,26 @@ impl App {
             Aktion::GespraecheZeigen => {
                 let _ = std::fs::create_dir_all(pfade::gespraeche());
                 system::oeffnen(&pfade::gespraeche());
+            }
+            Aktion::McpAn(an) => {
+                self.m.einstellungen.mcp_an = an;
+                self.sichern();
+                self.mcp_anwenden();
+            }
+            Aktion::McpBefehlKopieren => {
+                let befehl = tonfeder_domain::mcp::claude_befehl(
+                    tonfeder_domain::mcp::PORT,
+                    &self.m.einstellungen.mcp_token,
+                );
+                if system::kopieren(&befehl) {
+                    self.hinweis("Befehl für Claude Code kopiert");
+                }
+            }
+            Aktion::McpTokenNeu => {
+                self.m.einstellungen.mcp_token = tonfeder_kern::mcp::neues_token();
+                self.sichern();
+                self.mcp_anwenden();
+                self.hinweis("Neues Token — in den Clients neu eintragen");
             }
             Aktion::GespraecheBehaltenTage(t) => {
                 self.m.einstellungen.gespraeche_behalten_tage = t;

@@ -97,6 +97,14 @@ everyone in the meeting that it is being transcribed. On macOS, system-audio
 capture follows in a later update; for now the Mac transcribes your microphone
 (and says so).
 
+### Conversations for AI assistants (MCP)
+
+While Tonfeder runs, it serves your conversations through a local MCP server:
+`http://127.0.0.1:29813/mcp`, reachable only from this computer and only with a
+token. Claude Code, Claude Desktop and other clients can list, search and read
+conversations — read-only. Under **Settings → Data → MCP server** you copy the
+ready-made command for Claude Code, create a new token or switch the server off.
+
 ## Models
 
 Tonfeder uses a single model: **Phonon-2.5** by Fermion Research, based on

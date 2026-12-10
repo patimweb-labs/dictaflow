@@ -344,6 +344,11 @@ fn kopfband(
                     if let Some(name) = m.gespraech_mikrofon() {
                         mikrofon_chip(ui, f, name);
                     }
+                    if let GespraechZustand::Laeuft(l) = &m.gespraech {
+                        if l.systemton {
+                            systemton_chip(ui, f, l.systemton_hoerbar);
+                        }
+                    }
                 }
                 if g.sprecher.iter().any(|s| !s.ist_ich)
                     && knopf(
@@ -635,6 +640,49 @@ fn teilnehmer_chip(
 }
 
 /// Mikrofon-Chip im laufenden Gespräch: Mikrofon-Symbol + Gerätename.
+/// „Systemton“ mit Punkt: leuchtet, solange Ton vom Rechner ankommt. So sieht
+/// man im Gespräch sofort, ob die Anderen überhaupt mitgeschnitten werden.
+fn systemton_chip(ui: &mut Ui, f: &Farben, hoerbar: bool) {
+    let name = "Systemton";
+    let g = ui
+        .painter()
+        .layout_no_wrap(name.to_string(), schrift_mittel(12.5), f.text_default);
+    let breite = 16.0 + 13.0 + 6.0 + g.size().x + 12.0;
+    let (rect, r) = ui.allocate_exact_size(vec2(breite, 30.0), Sense::hover());
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(255), f.bg_hover);
+    p.rect_stroke(
+        rect,
+        CornerRadius::same(255),
+        Stroke::new(thema::SIZE_RAND, f.border_subtle),
+        egui::StrokeKind::Inside,
+    );
+    let mitte = pos2(rect.left() + 16.0, rect.center().y);
+    if hoerbar {
+        bausteine::punkt(ui, mitte, 8.0, f.person(1), true);
+    } else {
+        ui.painter()
+            .circle_stroke(mitte, 3.5, Stroke::new(1.2, f.text_faint));
+    }
+    ui.painter().galley(
+        pos2(
+            rect.left() + 16.0 + 13.0 + 6.0,
+            rect.center().y - g.size().y / 2.0,
+        ),
+        g,
+        if hoerbar {
+            f.text_default
+        } else {
+            f.text_muted
+        },
+    );
+    r.on_hover_text(if hoerbar {
+        "Ton vom Rechner kommt an."
+    } else {
+        "Gerade kommt kein Ton vom Rechner an."
+    });
+}
+
 fn mikrofon_chip(ui: &mut Ui, f: &Farben, name: &str) {
     let g = ui
         .painter()

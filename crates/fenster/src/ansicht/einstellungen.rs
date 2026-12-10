@@ -15,7 +15,7 @@ use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mitte
 
 use crate::aktion::Aktion;
 use crate::ansicht::{kopf, wahl};
-use crate::modell::{FreigabeStand, Modell, Offen, Plattform, Reiter};
+use crate::modell::{FreigabeStand, McpStatus, Modell, Offen, Plattform, Reiter};
 
 pub fn zeichnen(ctx: &egui::Context, m: &Modell, f: &Farben, reiter: Reiter, a: &mut Vec<Aktion>) {
     let modal = egui::Modal::new(egui::Id::unique("einstellungen"))
@@ -707,6 +707,52 @@ fn tage_wert(i: usize) -> Option<u32> {
     TAGE_AUSWAHL.get(i).map(|(_, t)| *t).unwrap_or(None)
 }
 
+/// Der lokale MCP-Server: an/aus, Adresse, Befehl für Claude Code, Token.
+fn mcp(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    gruppe(
+        ui,
+        f,
+        Some("MCP-Server"),
+        Some("KI-Assistenten wie Claude Code oder Claude Desktop lesen über diese Adresse deine Gespräche (nur lesen). Sie ist nur auf diesem Rechner erreichbar und nur mit Token."),
+        |ui| {
+            zeile(ui, f, false, "Für KI-Assistenten freigeben", |ui| {
+                let mut an = m.einstellungen.mcp_an;
+                if schalter(ui, f, &mut an, true, "MCP-Server").changed() {
+                    a.push(Aktion::McpAn(an));
+                }
+            });
+            let (text, farbe) = match &m.mcp {
+                McpStatus::Aus => ("Aus".to_string(), f.text_faint),
+                McpStatus::Laeuft { adresse } => (adresse.clone(), f.text_muted),
+                McpStatus::Fehler(t) => (t.clone(), f.warnung_normal),
+            };
+            zeile(ui, f, true, "Adresse", |ui| {
+                ui.label(egui::RichText::new(text).font(schrift(12.5)).color(farbe));
+            });
+            let laeuft = matches!(m.mcp, McpStatus::Laeuft { .. });
+            zeile(ui, f, true, "Claude Code", |ui| {
+                if knopf(ui, f, Knopfart::GeistKlein, None, "Neues Token", m.einstellungen.mcp_an)
+                    .clicked()
+                {
+                    a.push(Aktion::McpTokenNeu);
+                }
+                if knopf(
+                    ui,
+                    f,
+                    Knopfart::GeistKlein,
+                    Some(Icon::Kopieren),
+                    "Befehl kopieren",
+                    laeuft,
+                )
+                .clicked()
+                {
+                    a.push(Aktion::McpBefehlKopieren);
+                }
+            });
+        },
+    );
+}
+
 fn daten(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     let namen: Vec<&str> = TAGE_AUSWAHL.iter().map(|(n, _)| *n).collect();
     gruppe(
@@ -776,6 +822,7 @@ fn daten(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             });
         },
     );
+    mcp(ui, m, f, a);
     gruppe(
         ui,
         f,

@@ -7,7 +7,7 @@ use tonfeder_domain::katalog::{self, Motor};
 use tonfeder_domain::verlauf::{Eintrag, Verlauf, APPLE_EPOCHE};
 
 use crate::modell::{
-    Bereich, FreigabeStand, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen,
+    Bereich, FreigabeStand, GespraechLauf, GespraechZustand, McpStatus, Modell, MotorStatus, Offen,
     OffenerAbschnitt, Plattform, Statistik, BALKEN,
 };
 
@@ -142,6 +142,18 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     let mut einst_allgemein_aus = einst_allgemein.clone();
     einst_allgemein_aus.einstellungen.echo_filtern = false;
 
+    let mut einst_mcp = fertig.clone();
+    einst_mcp.hinweis = None;
+    einst_mcp.offen = Offen::Einstellungen(crate::modell::Reiter::Daten);
+    einst_mcp.mcp = McpStatus::Laeuft {
+        adresse: tonfeder_domain::mcp::adresse(tonfeder_domain::mcp::PORT),
+    };
+    let mut einst_mcp_fehler = einst_mcp.clone();
+    einst_mcp_fehler.mcp = McpStatus::Fehler(format!(
+        "Port {} ist nicht frei.",
+        tonfeder_domain::mcp::PORT
+    ));
+
     let mut ptt = fertig.clone();
     ptt.hinweis = None;
     ptt.offen = Offen::PttSchnell;
@@ -181,6 +193,7 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
             start_ms: 16_500,
             ende_ms: 18_000,
         }],
+        systemton_hoerbar: true,
     });
 
     let mut angesehen = basis.clone();
@@ -213,6 +226,7 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         systemton: true,
         systemton_hinweis: None,
         offen: Vec::new(),
+        systemton_hoerbar: false,
     });
     let mut teilnehmer = schmal.clone();
     teilnehmer.offen = Offen::Teilnehmer;
@@ -250,6 +264,8 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         ("29-gespraech-schmal", schmal, true),
         ("30-gespraech-laeuft-schmal", schmal_lauf, true),
         ("31-gespraech-teilnehmer-schmal", teilnehmer, true),
+        ("32-einstellungen-mcp", einst_mcp, false),
+        ("33-einstellungen-mcp-fehler-dunkel", einst_mcp_fehler, true),
     ];
     // Die Freigabe-Karte gibt es nur unter Linux (Gruppe „input“).
     if plattform == Plattform::Linux {

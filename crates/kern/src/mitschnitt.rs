@@ -272,7 +272,18 @@ pub struct Mitschnitt {
     system_pos_ms: u64,
     system_hinweis: Option<String>,
     start: Instant,
+    /// Zuletzt kam hörbarer Systemton an (für die Anzeige).
+    system_zuletzt_hoerbar: Option<Instant>,
+    /// Lauteste Systemton-Probe des ganzen Gesprächs (dB, fürs Protokoll).
+    system_spitze_db: f32,
 }
+
+/// Ab diesem Spitzenpegel gilt Systemton als hörbar (−50 dB: leise Stimme in
+/// Teams liegt deutlich darüber, digitale Stille und Rauschen darunter).
+const HOERBAR_DB: f32 = -50.0;
+
+/// So lange leuchtet die Anzeige nach dem letzten hörbaren Ton nach.
+const HOERBAR_NACH: Duration = Duration::from_millis(1_500);
 
 impl Mitschnitt {
     /// Startet die gewünschten Spuren und kehrt sofort zurück. Das Mikrofon
@@ -322,6 +333,8 @@ impl Mitschnitt {
             system_pos_ms: 0,
             system_hinweis,
             start: Instant::now(),
+            system_zuletzt_hoerbar: None,
+            system_spitze_db: -120.0,
         })
     }
 
@@ -343,6 +356,18 @@ impl Mitschnitt {
     /// Läuft gerade eine Systemton-Spur?
     pub fn systemton_laeuft(&self) -> bool {
         self.system.is_some()
+    }
+
+    /// Kam in den letzten Augenblicken hörbarer Systemton an? Zeigt im
+    /// laufenden Gespräch, ob der Ton des Rechners überhaupt mitgeschnitten wird.
+    pub fn systemton_hoerbar(&self) -> bool {
+        self.system_zuletzt_hoerbar
+            .is_some_and(|t| t.elapsed() <= HOERBAR_NACH)
+    }
+
+    /// Lauteste Systemton-Probe bisher in dB (−120 = nie etwas).
+    pub fn systemton_spitze_db(&self) -> f32 {
+        self.system_spitze_db
     }
 
     /// Dauer seit Start in Millisekunden.
@@ -373,6 +398,13 @@ impl Mitschnitt {
             .map(|s| s.stueck(self.system_gelesen))
             .unwrap_or_default();
         self.system_gelesen += sys_neu.len();
+        if !sys_neu.is_empty() {
+            let db = crate::system::spitze_db(&sys_neu);
+            self.system_spitze_db = self.system_spitze_db.max(db);
+            if db > HOERBAR_DB {
+                self.system_zuletzt_hoerbar = Some(Instant::now());
+            }
+        }
 
         // Sobald beide Ströme einen Zeitanker haben, wird die Zuordnung
         // verankert (Referenz-Probe 0 gegen Mikrofon-Probe 0).

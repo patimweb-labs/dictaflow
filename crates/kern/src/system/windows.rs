@@ -1216,6 +1216,7 @@ pub(crate) fn systemton_oeffnen(
         g.umrechner = None;
     }
     let mut quellen = Vec::new();
+    let mut namen = Vec::new();
     let mut stroeme = Vec::new();
     let mut letzter_fehler = None;
     for d in &geraete {
@@ -1231,6 +1232,7 @@ pub(crate) fn systemton_oeffnen(
                 stroeme.push(strom);
                 quellen.push(puffer);
                 crate::protokoll!("systemton: Loopback auf {name}");
+                namen.push(name);
             }
             Err(f) => {
                 crate::protokoll!("systemton: {name}: {f}");
@@ -1246,6 +1248,7 @@ pub(crate) fn systemton_oeffnen(
     Ok(super::SystemtonStrom::Windows(Loopbacks::starten(
         stroeme,
         quellen,
+        namen,
         geteilt.clone(),
     )))
 }
@@ -1266,6 +1269,11 @@ fn loopback_oeffnen(
         .map_err(|e| format!("Das Ausgabegerät meldet kein nutzbares Format ({e})."))?;
     let rate = config.sample_rate();
     let kanaele = config.channels() as usize;
+    crate::protokoll!(
+        "systemton: {} — {kanaele} Kanäle, {rate} Hz, {:?}",
+        geraetename(d).unwrap_or_else(|| "?".into()),
+        config.sample_format()
+    );
     if let Ok(mut g) = puffer.lock() {
         g.umrechner = Some(super::Umrechner::neu(rate, super::TARGET_RATE));
     }
@@ -1353,6 +1361,7 @@ impl Loopbacks {
     fn starten(
         stroeme: Vec<cpal::Stream>,
         quellen: Vec<std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>>,
+        namen: Vec<String>,
         ziel: std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
     ) -> Loopbacks {
         let stopp = std::sync::Arc::new(AtomicBool::new(false));
@@ -1362,6 +1371,11 @@ impl Loopbacks {
             .spawn(move || {
                 let mut mischer = super::Mischer::neu(quellen.len(), super::TARGET_RATE);
                 let mut aus = vec![false; quellen.len()];
+                // Fürs Protokoll (nur Zahlen): je Quelle Proben und Spitze seit
+                // der letzten Meldung — zeigt, ob und wo Ton ankommt.
+                let mut anzahl = vec![0usize; quellen.len()];
+                let mut spitze = vec![-120.0f32; quellen.len()];
+                let mut gemeldet = std::time::Instant::now();
                 loop {
                     let ende = s.load(Ordering::SeqCst);
                     for (i, q) in quellen.iter().enumerate() {
@@ -1380,6 +1394,8 @@ impl Loopbacks {
                             g.proben.extend(rest);
                         }
                         let neu = std::mem::take(&mut g.proben);
+                        anzahl[i] += neu.len();
+                        spitze[i] = spitze[i].max(super::spitze_db(&neu));
                         if let (Some(start), false) = (g.start, neu.is_empty()) {
                             mischer.zufuegen(i, start, &neu);
                         }
@@ -1396,6 +1412,19 @@ impl Loopbacks {
                         g.proben.extend(gemischt);
                         if !aus.is_empty() && aus.iter().all(|&a| a) && g.fehler.is_none() {
                             g.fehler = Some("Der Systemton ist ausgefallen.".into());
+                        }
+                    }
+                    if ende || gemeldet.elapsed() >= Duration::from_secs(15) {
+                        gemeldet = std::time::Instant::now();
+                        for (i, name) in namen.iter().enumerate() {
+                            crate::protokoll!(
+                                "systemton: {name}: {} Proben, Spitze {:.0} dB{}",
+                                anzahl[i],
+                                spitze[i],
+                                if aus[i] { ", ausgefallen" } else { "" }
+                            );
+                            anzahl[i] = 0;
+                            spitze[i] = -120.0;
                         }
                     }
                     if ende {
