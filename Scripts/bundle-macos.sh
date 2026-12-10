@@ -1,7 +1,8 @@
 #!/bin/bash
 # Baut Tonfeder.app aus dem Rust-Workspace (crates/fenster) samt Swift-Brücke
-# und PhononCoreML. Neue Bündel-ID (com.patimweb.Tonfeder): macOS fragt
-# Mikrofon und Bedienungshilfen deshalb einmal neu.
+# und PhononCoreML. Die Bündel-ID bleibt `de.weppelmann.phonondiktat` (wie in der
+# Swift- und DictaFlow-Zeit): macOS erkennt die App wieder, Freigaben, Autostart
+# und die Intune-Zuordnung bleiben. Nicht ändern.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -57,7 +58,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>CFBundleDisplayName</key><string>Tonfeder</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleExecutable</key><string>Tonfeder</string>
-    <key>CFBundleIdentifier</key><string>com.patimweb.Tonfeder</string>
+    <key>CFBundleIdentifier</key><string>de.weppelmann.phonondiktat</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$VERSION</string>
     <key>CFBundleVersion</key><string>1</string>

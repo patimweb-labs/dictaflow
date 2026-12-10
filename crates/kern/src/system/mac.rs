@@ -1636,7 +1636,7 @@ pub fn laufende_apps() -> Vec<(String, String)> {
         .filter(|a| a.activationPolicy() == objc2_app_kit::NSApplicationActivationPolicy::Regular)
         .filter_map(|a| {
             let id = a.bundleIdentifier()?.to_string();
-            if id == "com.patimweb.Tonfeder" {
+            if id == "de.weppelmann.phonondiktat" {
                 return None;
             }
             Some((
@@ -1702,12 +1702,8 @@ pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
 }
 
 /// macOS: Autostart läuft über `SMAppService::mainAppService()` und hängt an der
-/// Bündel-ID aus der Info.plist. Die war früher `de.weppelmann.phonondiktat`
-/// (aus der Swift-Zeit) und ist jetzt `com.patimweb.Tonfeder` — der alte
-/// Anmelde-Eintrag verwaist beim Update. Einen fremden mainApp-Login-Item-Eintrag
-/// lässt sich nicht programmatisch entfernen (`loginItemServiceWithIdentifier:`
-/// betrifft nur mitgebündelte LoginItems); der Nutzer entfernt ihn ggf. in
-/// „Systemeinstellungen › Allgemein › Anmeldeobjekte“. Deshalb hier nichts zu tun.
+/// Bündel-ID `de.weppelmann.phonondiktat`, die mit der Umbenennung gleich bleibt.
+/// Deshalb gibt es nichts zu übernehmen.
 pub fn autostart_uebernehmen() {}
 
 /// Im Dock zeigen (normale App) oder nur in der Menüleiste (Zubehör-App).

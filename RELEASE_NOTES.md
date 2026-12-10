@@ -4,9 +4,9 @@
 Diktier-App belegt, deshalb heißt die App ab sofort Tonfeder. Beim ersten Start
 werden Einstellungen, Verlauf und Modelle übernommen — nichts geht verloren.
 
-Auf macOS ist die Bündel-ID neu (`com.patimweb.Tonfeder`): Mikrofon und
-Bedienungshilfen müssen deshalb einmal neu freigegeben werden
-(Systemeinstellungen › Datenschutz & Sicherheit). Auf Windows ersetzt der neue
+Auf macOS bleiben Bündel-ID und Signatur gleich: Mikrofon, Bedienungshilfen
+und Autostart bleiben freigegeben. Im Programme-Ordner heißt die App jetzt
+Tonfeder.app; die alte DictaFlow.app kann gelöscht werden. Auf Windows ersetzt der neue
 Installer die alte Installation (gleiche `AppId`/`UpgradeCode`); unter Linux
 wandern die Datenordner automatisch von `dictaflow` nach `tonfeder`.
 

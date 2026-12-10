@@ -51,7 +51,7 @@ cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings
 # Vorschaubilder aller Zustände nach target/vorschau/ (auch 1× für Nicht-Retina)
 cargo test -p tonfeder-fenster --test vorschau
 
-# macOS-App bauen: build/Tonfeder.app (Bündel-ID com.patimweb.Tonfeder)
+# macOS-App bauen: build/Tonfeder.app (Bündel-ID bleibt `de.weppelmann.phonondiktat` → Freigaben bleiben)
 Scripts/bundle-macos.sh
 
 # Linux im Container

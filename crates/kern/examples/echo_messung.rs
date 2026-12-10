@@ -4,7 +4,7 @@
 //!
 //! Auf macOS liefert ein Programm aus dem Terminal ohne Mikrofon-/Systemton-
 //! Freigabe nur Nullen; deshalb als App mit der Bündel-ID
-//! `com.patimweb.Tonfeder` und der Signatur „Tonfeder“ starten:
+//! `de.weppelmann.phonondiktat` und der Signatur „DictaFlow“ starten:
 //! `open -W --stdout datei EchoMessung.app --args 15 "Mikrofon"`
 //!
 //! `cargo run --release -p tonfeder-kern --example echo_messung -- [sekunden] [mikrofon]`
