@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.5.0" date="2026-12-10">
+      <description><p>Local MCP server: AI assistants such as Claude Code read and search your conversations (read-only, this computer only, with token). Windows: multi-channel output devices are mixed down without losing level; a "System audio" chip shows whether sound from the computer arrives.</p></description>
+    </release>
     <release version="0.4.0" date="2026-12-10">
       <description><p>Renamed to Tonfeder (formerly DictaFlow). Settings, history and models are taken over (permissions stay granted on macOS).</p></description>
     </release>
