@@ -9,8 +9,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dictaflow_domain::einstellungen::{Einfuegen, Taste};
-use dictaflow_domain::ptt::Ereignis;
+use tonfeder_domain::einstellungen::{Einfuegen, Taste};
+use tonfeder_domain::ptt::Ereignis;
 
 use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT};
@@ -302,7 +302,7 @@ fn fenster_aufzaehlen() -> Vec<FensterEintrag> {
 pub fn laufende_apps() -> Vec<(String, String)> {
     let mut aus: Vec<(String, String)> = fenster_aufzaehlen()
         .into_iter()
-        .filter(|e| e.prozess != "dictaflow.exe")
+        .filter(|e| e.prozess != "tonfeder.exe")
         .map(|e| (e.titel, e.prozess))
         .collect();
     aus.sort_by_key(|x| x.0.to_lowercase());
@@ -460,7 +460,7 @@ struct Kontext {
     /// (etwa direkt nach „Taste aufnehmen“, das das Drücken durchlässt) muss
     /// durch: Sonst hält Windows die Taste für gedrückt, und bei einer
     /// Maustaste behält das Fenster den Mausfang — kein Klick außerhalb von
-    /// DictaFlow kommt mehr an.
+    /// Tonfeder kommt mehr an.
     geschluckt: AtomicBool,
 }
 
@@ -496,7 +496,7 @@ fn weiterleiter<T: Send + 'static>(
 ) -> Sender<T> {
     let (tx, rx) = std::sync::mpsc::channel::<T>();
     let _ = std::thread::Builder::new()
-        .name("dictaflow-win-wecken".into())
+        .name("tonfeder-win-wecken".into())
         .spawn(move || {
             let mut erstes = true;
             while let Ok(e) = rx.recv() {
@@ -540,7 +540,7 @@ impl Faden {
         let b = bereit.clone();
         let t = tid.clone();
         let faden = std::thread::Builder::new()
-            .name("dictaflow-win-haken".into())
+            .name("tonfeder-win-haken".into())
             .spawn(move || {
                 // Erst die Nachrichtenwarteschlange anlegen, dann „bereit“
                 // melden: so findet `PostThreadMessageW` in `Drop` immer eine.
@@ -1469,7 +1469,7 @@ fn autostart_schluessel() -> Result<winreg::RegKey, String> {
 pub fn beim_anmelden() -> bool {
     autostart_schluessel()
         .and_then(|k| {
-            k.get_value::<String, _>("DictaFlow")
+            k.get_value::<String, _>("Tonfeder")
                 .map_err(|f| f.to_string())
         })
         .is_ok()
@@ -1479,10 +1479,26 @@ pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
     let k = autostart_schluessel()?;
     if an {
         let ich = std::env::current_exe().map_err(|f| f.to_string())?;
-        k.set_value("DictaFlow", &ich.to_string_lossy().into_owned())
+        k.set_value("Tonfeder", &ich.to_string_lossy().into_owned())
             .map_err(|f| f.to_string())
     } else {
-        k.delete_value("DictaFlow").map_err(|f| f.to_string())
+        k.delete_value("Tonfeder").map_err(|f| f.to_string())
+    }
+}
+
+/// Einmal beim Start: übernimmt den Run-Wert aus der DictaFlow-Zeit. Gibt es den
+/// alten Wert, wird er gelöscht und der neue (mit aktuellem Programmpfad) gesetzt —
+/// der Autostart bleibt also an. Fehler nur protokolliert.
+pub fn autostart_uebernehmen() {
+    let k = match autostart_schluessel() {
+        Ok(k) => k,
+        Err(_) => return,
+    };
+    if k.get_value::<String, _>("DictaFlow").is_ok() {
+        let _ = k.delete_value("DictaFlow");
+        if let Err(f) = beim_anmelden_setzen(true) {
+            protokoll!("autostart: Übernahme fehlgeschlagen ({f})");
+        }
     }
 }
 

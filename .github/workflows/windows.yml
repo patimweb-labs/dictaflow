@@ -51,7 +51,7 @@ jobs:
         run: cargo test --workspace
 
       - name: Bauen (Release)
-        run: cargo build --release --target x86_64-pc-windows-msvc -p dictaflow-fenster
+        run: cargo build --release --target x86_64-pc-windows-msvc -p tonfeder-fenster
 
       # Die echte App (nicht nur der Haken im Test): Taste per SendInput drücken
       # und im Protokoll nachsehen, ob Push-to-Talk und „Taste aufnehmen“ ankommen.
@@ -79,12 +79,12 @@ jobs:
             }
           }
           "@
-          $exe = Join-Path $bin 'dictaflow.exe'
+          $exe = Join-Path $bin 'tonfeder.exe'
           function Lauf($name, $aufnehmen) {
             $d = Join-Path $env:RUNNER_TEMP "probe-$name"
             New-Item -ItemType Directory -Force -Path $d | Out-Null
-            $env:DICTAFLOW_DATEN = $d
-            if ($aufnehmen) { $env:DICTAFLOW_TASTE_AUFNEHMEN = '1' } else { Remove-Item Env:DICTAFLOW_TASTE_AUFNEHMEN -ErrorAction SilentlyContinue }
+            $env:TONFEDER_DATEN = $d
+            if ($aufnehmen) { $env:TONFEDER_TASTE_AUFNEHMEN = '1' } else { Remove-Item Env:TONFEDER_TASTE_AUFNEHMEN -ErrorAction SilentlyContinue }
             $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt') -RedirectStandardOutput (Join-Path $d 'stdout.txt')
             Start-Sleep -Seconds 15
             Write-Host "===== ${name} – läuft: $(-not $p.HasExited) ====="
@@ -94,7 +94,7 @@ jobs:
             Start-Sleep -Seconds 5
             if ($p.HasExited) { Write-Host "Exit-Code: $($p.ExitCode)" }
             Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
+            Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'Tonfeder.log') -ErrorAction SilentlyContinue
             Write-Host '--- stderr'; Get-Content (Join-Path $d 'stderr.txt') -ErrorAction SilentlyContinue | Select-Object -Last 30
           }
           Lauf 'ptt' $false
@@ -119,17 +119,17 @@ jobs:
           "@
           $d = Join-Path $env:RUNNER_TEMP 'probe-anzeige'
           New-Item -ItemType Directory -Force -Path $d | Out-Null
-          $env:DICTAFLOW_DATEN = $d
-          Remove-Item Env:DICTAFLOW_TASTE_AUFNEHMEN -ErrorAction SilentlyContinue
-          $env:DICTAFLOW_ANZEIGE = '1'
+          $env:TONFEDER_DATEN = $d
+          Remove-Item Env:TONFEDER_TASTE_AUFNEHMEN -ErrorAction SilentlyContinue
+          $env:TONFEDER_ANZEIGE = '1'
           $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt')
-          Remove-Item Env:DICTAFLOW_ANZEIGE
+          Remove-Item Env:TONFEDER_ANZEIGE
           Start-Sleep -Seconds 12
           # Nicht MainWindowHandle: das wäre womöglich die Anzeige (oberstes Fenster).
-          $haupt = [F]::FindWindowW([NullString]::Value, 'DictaFlow')
+          $haupt = [F]::FindWindowW([NullString]::Value, 'Tonfeder')
           [F]::ShowWindow($haupt, 6) | Out-Null   # SW_MINIMIZE
           Start-Sleep -Seconds 3
-          $h = [F]::FindWindowW('DictaFlowAnzeige', [NullString]::Value)
+          $h = [F]::FindWindowW('TonfederAnzeige', [NullString]::Value)
           $r = New-Object F+R; [F]::GetWindowRect($h, [ref]$r) | Out-Null
           $ex = [F]::GetWindowLongW($h, -20)
           [uint32]$k = 0; [byte]$a = 0; [uint32]$fl = 0; [F]::GetLayeredWindowAttributes($h, [ref]$k, [ref]$a, [ref]$fl) | Out-Null
@@ -147,9 +147,9 @@ jobs:
           $sichtbar = [F]::IsWindowVisible($h)
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Write-Host "===== anzeige: hwnd $h, sichtbar $([F]::IsWindowVisible($h)), Haupt minimiert $minimiert, Rahmen $($r.l),$($r.t)-$($r.r),$($r.b), ExStyle 0x$('{0:X}' -f $ex), Alpha $a, Fenster unter der Mitte $darunter"
-          Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
+          Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'Tonfeder.log') -ErrorAction SilentlyContinue
           # „Taste aufnehmen“ mit einer Maus-Seitentaste über dem Fenster: Danach
-          # darf DictaFlow die Maus nicht mehr fangen (sonst kommt kein Klick
+          # darf Tonfeder die Maus nicht mehr fangen (sonst kommt kein Klick
           # außerhalb an — gemeldet unter Windows 10).
           Add-Type -TypeDefinition @"
           using System; using System.Runtime.InteropServices;
@@ -173,12 +173,12 @@ jobs:
           "@
           $d = Join-Path $env:RUNNER_TEMP 'probe-maus'
           New-Item -ItemType Directory -Force -Path $d | Out-Null
-          $env:DICTAFLOW_DATEN = $d
-          $env:DICTAFLOW_TASTE_AUFNEHMEN = '1'
+          $env:TONFEDER_DATEN = $d
+          $env:TONFEDER_TASTE_AUFNEHMEN = '1'
           $p = Start-Process $exe -PassThru -RedirectStandardError (Join-Path $d 'stderr.txt')
-          Remove-Item Env:DICTAFLOW_TASTE_AUFNEHMEN
+          Remove-Item Env:TONFEDER_TASTE_AUFNEHMEN
           Start-Sleep -Seconds 12
-          $haupt = [G]::FindWindowW([NullString]::Value, 'DictaFlow')
+          $haupt = [G]::FindWindowW([NullString]::Value, 'Tonfeder')
           $r = New-Object G+R; [G]::GetWindowRect($haupt, [ref]$r) | Out-Null
           [G]::SetForegroundWindow($haupt) | Out-Null
           [G]::SetCursorPos([int](($r.l + $r.r) / 2), [int](($r.t + $r.b) / 2)) | Out-Null
@@ -190,25 +190,25 @@ jobs:
           $fang = [G]::Fang($haupt)
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
           Write-Host "===== maus: Hauptfenster $haupt, Mausfang danach $fang"
-          Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
-          $maus = Get-Content (Join-Path $d 'DictaFlow.log') -ErrorAction SilentlyContinue
+          Write-Host '--- Protokoll'; Get-Content (Join-Path $d 'Tonfeder.log') -ErrorAction SilentlyContinue
+          $maus = Get-Content (Join-Path $d 'Tonfeder.log') -ErrorAction SilentlyContinue
           Remove-Item "$bin/*.dll" -ErrorAction SilentlyContinue
-          if ($h -eq [IntPtr]::Zero) { throw 'Die Anzeige (DictaFlowAnzeige) fehlt.' }
+          if ($h -eq [IntPtr]::Zero) { throw 'Die Anzeige (TonfederAnzeige) fehlt.' }
           if (-not $minimiert) { throw 'Das Hauptfenster ließ sich für die Probe nicht minimieren.' }
           if (($ex -band 0x20) -eq 0 -or ($ex -band 0x80000) -eq 0) { throw 'Die Anzeige ist nicht mausdurchlässig (WS_EX_TRANSPARENT/LAYERED fehlt).' }
           if ($a -lt 200) { throw "Die Anzeige ist unsichtbar (Alpha $a)." }
           if ($darunter -eq $h) { throw 'Die Anzeige fängt Mausklicks ab.' }
           if (($r.r - $r.l) -lt 300) { throw 'Die Anzeige wurde nicht gezeigt (zu klein).' }
           # Muss ankommen: zweimal Push-to-Talk und die aufgenommene F8 (119).
-          $ptt = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-ptt/DictaFlow.log') -ErrorAction SilentlyContinue
-          $auf = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-aufnehmen/DictaFlow.log') -ErrorAction SilentlyContinue
+          $ptt = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-ptt/Tonfeder.log') -ErrorAction SilentlyContinue
+          $auf = Get-Content (Join-Path $env:RUNNER_TEMP 'probe-aufnehmen/Tonfeder.log') -ErrorAction SilentlyContinue
           $start = @($ptt | Select-String 'ptt: Starten').Count
           $ende = @($ptt | Select-String 'ptt: Beenden').Count
           if ($start -lt 2 -or $ende -lt 2) { throw "Push-to-Talk kam in der App nicht an (Starten $start, Beenden $ende)." }
           if (-not ($auf | Select-String 'Taste aufgenommen: Some\(Tastatur\(119\)\)')) { throw '„Taste aufnehmen“ sah F8 nicht.' }
           if (-not $sichtbar) { throw 'Die Anzeige war bei minimiertem Hauptfenster nicht sichtbar.' }
           if (-not ($maus | Select-String 'Taste aufgenommen: Some\(Maus\(4\)\)')) { throw '„Taste aufnehmen“ sah die Maus-Seitentaste nicht.' }
-          if ($fang -ne [IntPtr]::Zero) { throw ('Nach Taste-aufnehmen fängt DictaFlow die Maus weiter (Fenster ' + $fang + '), Klicks außerhalb kämen nicht an.') }
+          if ($fang -ne [IntPtr]::Zero) { throw ('Nach Taste-aufnehmen fängt Tonfeder die Maus weiter (Fenster ' + $fang + '), Klicks außerhalb kämen nicht an.') }
           Write-Host 'App-Probe bestanden.'
 
       - uses: actions/upload-artifact@v4
@@ -229,17 +229,17 @@ jobs:
 
       - name: Installer bauen
         shell: pwsh
-        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging/windows/dictaflow.iss'
+        run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" packaging/windows/tonfeder.iss'
 
       - name: Portable ZIP bauen
         shell: pwsh
         run: |
-          $ordner = "target/portable/DictaFlow"
+          $ordner = "target/portable/Tonfeder"
           New-Item -ItemType Directory -Force -Path $ordner | Out-Null
-          Copy-Item target/x86_64-pc-windows-msvc/release/dictaflow.exe $ordner/DictaFlow.exe
-          Set-Content -Path "$ordner/portable.txt" -Value "Diese Datei schaltet den portablen Modus ein: Einstellungen, Verlauf und Modelle bleiben im Ordner 'Daten' neben DictaFlow.exe. Ohne diese Datei nutzt DictaFlow %APPDATA%\DictaFlow."
+          Copy-Item target/x86_64-pc-windows-msvc/release/tonfeder.exe $ordner/Tonfeder.exe
+          Set-Content -Path "$ordner/portable.txt" -Value "Diese Datei schaltet den portablen Modus ein: Einstellungen, Verlauf und Modelle bleiben im Ordner 'Daten' neben Tonfeder.exe. Ohne diese Datei nutzt Tonfeder %APPDATA%\Tonfeder."
           Copy-Item LICENSE, NOTICE $ordner
-          Compress-Archive -Path $ordner -DestinationPath "target/windows-installer/DictaFlow-$env:VERSION-Windows-x64-portable.zip" -Force
+          Compress-Archive -Path $ordner -DestinationPath "target/windows-installer/Tonfeder-$env:VERSION-Windows-x64-portable.zip" -Force
 
       # MSI je Benutzer (WiX 5) — für Intune als Branchen-App (MSI).
       - name: MSI bauen
@@ -250,8 +250,8 @@ jobs:
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
           if (-not (Get-Command wix -ErrorAction SilentlyContinue)) { throw 'WiX ist nicht verfügbar.' }
           New-Item -ItemType Directory -Force -Path target/windows-installer | Out-Null
-          $msi = "target/windows-installer/DictaFlow-$env:VERSION-Windows-x64.msi"
-          wix build -arch x64 -d "Version=$env:VERSION" -d "Quelle=$(Resolve-Path target\x86_64-pc-windows-msvc\release)" -d "Wurzel=$PWD" -d "Symbol=$PWD\packaging\icons\dictaflow.ico" -o $msi packaging\windows\dictaflow.wxs
+          $msi = "target/windows-installer/Tonfeder-$env:VERSION-Windows-x64.msi"
+          wix build -arch x64 -d "Version=$env:VERSION" -d "Quelle=$(Resolve-Path target\x86_64-pc-windows-msvc\release)" -d "Wurzel=$PWD" -d "Symbol=$PWD\packaging\icons\tonfeder.ico" -o $msi packaging\windows\tonfeder.wxs
           if ($LASTEXITCODE -ne 0) { throw 'wix build fehlgeschlagen.' }
 
       - name: "MSI-Probe (still installieren, deinstallieren)"
@@ -261,25 +261,25 @@ jobs:
           $msi = Get-ChildItem target/windows-installer/*.msi | Select-Object -First 1
           $p = Start-Process msiexec -ArgumentList '/i', "`"$($msi.FullName)`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "msiexec /i endet mit $($p.ExitCode)" }
-          $ziel = Join-Path $env:LOCALAPPDATA 'Programs\DictaFlow\DictaFlow.exe'
+          $ziel = Join-Path $env:LOCALAPPDATA 'Programs\Tonfeder\Tonfeder.exe'
           if (-not (Test-Path $ziel)) { throw "$ziel fehlt nach der Installation." }
           $p = Start-Process msiexec -ArgumentList '/x', "`"$($msi.FullName)`"", '/qn' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "msiexec /x endet mit $($p.ExitCode)" }
-          if (Test-Path $ziel) { throw 'DictaFlow.exe ist nach der Deinstallation noch da.' }
+          if (Test-Path $ziel) { throw 'Tonfeder.exe ist nach der Deinstallation noch da.' }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DictaFlow-Windows-Installer
+          name: Tonfeder-Windows-Installer
           path: |
-            target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
-            target/windows-installer/DictaFlow-*-Windows-x64-portable.zip
-            target/windows-installer/DictaFlow-*-Windows-x64.msi
+            target/windows-installer/Tonfeder-*-Windows-x64-Setup.exe
+            target/windows-installer/Tonfeder-*-Windows-x64-portable.zip
+            target/windows-installer/Tonfeder-*-Windows-x64.msi
 
       - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            target/windows-installer/DictaFlow-*-Windows-x64-Setup.exe
-            target/windows-installer/DictaFlow-*-Windows-x64-portable.zip
-            target/windows-installer/DictaFlow-*-Windows-x64.msi
+            target/windows-installer/Tonfeder-*-Windows-x64-Setup.exe
+            target/windows-installer/Tonfeder-*-Windows-x64-portable.zip
+            target/windows-installer/Tonfeder-*-Windows-x64.msi

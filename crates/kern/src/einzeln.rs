@@ -1,4 +1,4 @@
-//! Eine laufende Instanz: `dictaflow --toggle` (an ein Tastenkürzel des
+//! Eine laufende Instanz: `tonfeder --toggle` (an ein Tastenkürzel des
 //! Desktops gebunden) schickt der laufenden App „toggle“.
 //!
 //! Unter Unix über einen Socket im Laufzeitverzeichnis, unter Windows über
@@ -19,7 +19,7 @@ mod unix {
         let ordner = std::env::var_os("XDG_RUNTIME_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        ordner.join(format!("dictaflow-{}.sock", unsafe { libc::getuid() }))
+        ordner.join(format!("tonfeder-{}.sock", unsafe { libc::getuid() }))
     }
 
     /// Schickt einen Befehl an die laufende App. `false`: keine läuft.
@@ -68,7 +68,7 @@ mod windows {
 
     use crate::protokoll;
 
-    /// Fester Port auf dem eigenen Rechner — nur für `dictaflow --toggle`.
+    /// Fester Port auf dem eigenen Rechner — nur für `tonfeder --toggle`.
     const ADRESSE: &str = "127.0.0.1:53817";
 
     pub fn senden(befehl: &str) -> bool {

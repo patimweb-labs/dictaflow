@@ -1,4 +1,4 @@
-//! Das Sprachmodell, das DictaFlow lädt.
+//! Das Sprachmodell, das Tonfeder lädt.
 //!
 //! Auf dem Mac rechnet Phonon-2.5 (CoreML, Neural Engine), auf Windows und
 //! Linux dasselbe Grundmodell — NVIDIA Parakeet TDT 0.6B mit Fermions

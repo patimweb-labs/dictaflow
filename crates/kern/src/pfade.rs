@@ -1,9 +1,9 @@
-//! Wo DictaFlow seine Dateien ablegt.
+//! Wo Tonfeder seine Dateien ablegt.
 //!
 //! macOS: `~/Library/Application Support/PhononDiktat` — derselbe Ordner wie
 //! die Swift-Fassung, damit Modelle (346 MB) und Verlauf beim Umstieg bleiben.
-//! Linux: die XDG-Verzeichnisse. Windows: `%APPDATA%\DictaFlow` für Daten,
-//! das Protokoll nach `%LOCALAPPDATA%\DictaFlow`.
+//! Linux: die XDG-Verzeichnisse. Windows: `%APPDATA%\Tonfeder` für Daten,
+//! das Protokoll nach `%LOCALAPPDATA%\Tonfeder`.
 
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
@@ -39,9 +39,9 @@ fn portabel_in(ordner: &std::path::Path) -> Option<PathBuf> {
         .then(|| ordner.join("Daten"))
 }
 
-/// Daten: Modelle, Verlauf, Aufnahmen. `DICTAFLOW_DATEN` überschreibt (Tests).
+/// Daten: Modelle, Verlauf, Aufnahmen. `TONFEDER_DATEN` überschreibt (Tests).
 pub fn daten() -> PathBuf {
-    if let Some(p) = umgebung("DICTAFLOW_DATEN") {
+    if let Some(p) = umgebung("TONFEDER_DATEN") {
         return p;
     }
     if let Some(p) = portabel() {
@@ -50,13 +50,11 @@ pub fn daten() -> PathBuf {
     if cfg!(target_os = "macos") {
         zuhause().join("Library/Application Support/PhononDiktat")
     } else if cfg!(target_os = "windows") {
-        umgebung("APPDATA")
-            .unwrap_or_else(zuhause)
-            .join("DictaFlow")
+        umgebung("APPDATA").unwrap_or_else(zuhause).join("Tonfeder")
     } else {
         umgebung("XDG_DATA_HOME")
             .unwrap_or_else(|| zuhause().join(".local/share"))
-            .join("dictaflow")
+            .join("tonfeder")
     }
 }
 
@@ -76,7 +74,7 @@ pub fn modelle() -> PathBuf {
 
 /// Setzt den Modellordner (`None` = Standard). Zeigt die Wahl auf den Ordner
 /// eines einzelnen Modells (`…/Models/phonon-2.5`), gilt sein Elternordner —
-/// so findet DictaFlow das Modell, egal welche der beiden Ebenen gewählt wurde.
+/// so findet Tonfeder das Modell, egal welche der beiden Ebenen gewählt wurde.
 pub fn modelle_setzen(ordner: Option<PathBuf>, modellordner: &[&str]) {
     let ordner = ordner.map(|p| modelle_wurzel(&p, modellordner));
     if let Ok(mut g) = MODELLE.write() {
@@ -116,7 +114,7 @@ pub fn einstellungen() -> PathBuf {
     if cfg!(target_os = "linux") {
         umgebung("XDG_CONFIG_HOME")
             .unwrap_or_else(|| zuhause().join(".config"))
-            .join("dictaflow/settings.json")
+            .join("tonfeder/settings.json")
     } else {
         // macOS und Windows legen die Einstellungen zu den Daten.
         daten().join("settings.json")
@@ -124,19 +122,113 @@ pub fn einstellungen() -> PathBuf {
 }
 
 pub fn protokoll() -> PathBuf {
-    if let Some(p) = umgebung("DICTAFLOW_DATEN").or_else(portabel) {
-        return p.join("DictaFlow.log");
+    if let Some(p) = umgebung("TONFEDER_DATEN").or_else(portabel) {
+        return p.join("Tonfeder.log");
     }
     if cfg!(target_os = "macos") {
-        zuhause().join("Library/Logs/DictaFlow.log")
+        zuhause().join("Library/Logs/Tonfeder.log")
     } else if cfg!(target_os = "windows") {
         umgebung("LOCALAPPDATA")
             .unwrap_or_else(zuhause)
-            .join("DictaFlow/DictaFlow.log")
+            .join("Tonfeder/Tonfeder.log")
     } else {
         umgebung("XDG_STATE_HOME")
             .unwrap_or_else(|| zuhause().join(".local/state"))
-            .join("dictaflow/DictaFlow.log")
+            .join("tonfeder/Tonfeder.log")
+    }
+}
+
+/// Ergebnis einer Ordnerübernahme (alter → neuer Name).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Uebernahme {
+    /// Alter Ordner war da und wurde verschoben.
+    Verschoben,
+    /// Verschieben ging nicht (andere Partition): rekursiv kopiert, der alte
+    /// Ordner bleibt stehen.
+    Kopiert,
+    /// Beide da oder keiner da: nichts angefasst.
+    Uebersprungen,
+    /// Fehler beim Verschieben und Kopieren: nur protokolliert, nie Absturz.
+    Fehlgeschlagen,
+}
+
+/// Übernimmt den alten Ordner, wenn es ihn gibt und den neuen noch nicht:
+/// erst `rename`, bei Fehler (z. B. andere Partition) rekursiv kopieren und den
+/// alten Ordner stehen lassen. Reine Funktion — testbar ohne Umgebungsvariablen.
+pub fn uebernehmen(alt: &Path, neu: &Path) -> Uebernahme {
+    if !alt.exists() {
+        return Uebernahme::Uebersprungen;
+    }
+    if neu.exists() {
+        return Uebernahme::Uebersprungen;
+    }
+    match std::fs::rename(alt, neu) {
+        Ok(()) => Uebernahme::Verschoben,
+        Err(_) => match kopieren(alt, neu) {
+            Ok(()) => Uebernahme::Kopiert,
+            Err(_) => Uebernahme::Fehlgeschlagen,
+        },
+    }
+}
+
+/// Rekursiv kopieren (Dateien und Ordner), für die Fälle, in denen `rename`
+/// über Partitionsgrenzen nicht geht.
+fn kopieren(von: &Path, nach: &Path) -> std::io::Result<()> {
+    if von.is_dir() {
+        std::fs::create_dir_all(nach)?;
+        for eintrag in std::fs::read_dir(von)? {
+            let eintrag = eintrag?;
+            kopieren(&eintrag.path(), &nach.join(eintrag.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(von, nach)?;
+        Ok(())
+    }
+}
+
+/// Übernimmt beim ersten Start nach der Umbenennung (DictaFlow → Tonfeder) die
+/// alten Ordner. Läuft nicht im portablen Modus und nicht, wenn `TONFEDER_DATEN`
+/// gesetzt ist (dann liegt der Ort absichtlich woanders). Fehler werden nur
+/// protokolliert, nie abgestürzt. macOS: der Ordner hieß nie DictaFlow.
+pub fn alte_ordner_uebernehmen() {
+    if umgebung("TONFEDER_DATEN").is_some() || portabel().is_some() {
+        return;
+    }
+    if cfg!(target_os = "windows") {
+        let basis = umgebung("APPDATA").unwrap_or_else(zuhause);
+        uebernehmen_mit_protokoll(&basis.join("DictaFlow"), &basis.join("Tonfeder"));
+    } else if cfg!(target_os = "linux") {
+        let daten = umgebung("XDG_DATA_HOME").unwrap_or_else(|| zuhause().join(".local/share"));
+        uebernehmen_mit_protokoll(&daten.join("dictaflow"), &daten.join("tonfeder"));
+        let einstellungen =
+            umgebung("XDG_CONFIG_HOME").unwrap_or_else(|| zuhause().join(".config"));
+        uebernehmen_mit_protokoll(
+            &einstellungen.join("dictaflow"),
+            &einstellungen.join("tonfeder"),
+        );
+    }
+    // macOS braucht nichts: der Datenordner hieß nie DictaFlow (PhononDiktat bleibt).
+}
+
+fn uebernehmen_mit_protokoll(alt: &Path, neu: &Path) {
+    match uebernehmen(alt, neu) {
+        Uebernahme::Verschoben => crate::protokoll::schreiben(&format!(
+            "umzug: {} nach {} verschoben",
+            alt.display(),
+            neu.display()
+        )),
+        Uebernahme::Kopiert => crate::protokoll::schreiben(&format!(
+            "umzug: {} nach {} kopiert (rename ging nicht)",
+            alt.display(),
+            neu.display()
+        )),
+        Uebernahme::Fehlgeschlagen => crate::protokoll::schreiben(&format!(
+            "umzug: {} ließ sich nicht nach {} übernehmen",
+            alt.display(),
+            neu.display()
+        )),
+        Uebernahme::Uebersprungen => {}
     }
 }
 
@@ -155,11 +247,58 @@ mod tests {
 
     #[test]
     fn portabel_nur_mit_markierungsdatei() {
-        let d = std::env::temp_dir().join(format!("dictaflow-portabel-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("tonfeder-portabel-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         assert_eq!(portabel_in(&d), None);
         std::fs::write(d.join("portable.txt"), "").unwrap();
         assert_eq!(portabel_in(&d), Some(d.join("Daten")));
         let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn uebernehmen_verschiebt_wenn_nur_alt_da_ist() {
+        let d = std::env::temp_dir().join(format!("tonfeder-umzug-a-{}", std::process::id()));
+        let alt = d.join("alt");
+        let neu = d.join("neu");
+        std::fs::create_dir_all(alt.join("unter")).unwrap();
+        std::fs::write(alt.join("unter/x.txt"), "inhalt").unwrap();
+        let _ = std::fs::remove_dir_all(&neu);
+
+        assert_eq!(uebernehmen(&alt, &neu), Uebernahme::Verschoben);
+        assert!(!alt.exists());
+        assert_eq!(
+            std::fs::read_to_string(neu.join("unter/x.txt")).unwrap(),
+            "inhalt"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn uebernehmen_laesst_beide_in_ruhe_wenn_beide_da_sind() {
+        let d = std::env::temp_dir().join(format!("tonfeder-umzug-b-{}", std::process::id()));
+        let alt = d.join("alt");
+        let neu = d.join("neu");
+        std::fs::create_dir_all(&alt).unwrap();
+        std::fs::write(alt.join("a.txt"), "alt").unwrap();
+        std::fs::create_dir_all(&neu).unwrap();
+        std::fs::write(neu.join("n.txt"), "neu").unwrap();
+
+        assert_eq!(uebernehmen(&alt, &neu), Uebernahme::Uebersprungen);
+        assert!(alt.exists());
+        assert_eq!(std::fs::read_to_string(alt.join("a.txt")).unwrap(), "alt");
+        assert_eq!(std::fs::read_to_string(neu.join("n.txt")).unwrap(), "neu");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn uebernehmen_tut_nichts_wenn_alt_fehlt() {
+        let d = std::env::temp_dir().join(format!("tonfeder-umzug-c-{}", std::process::id()));
+        let alt = d.join("alt");
+        let neu = d.join("neu");
+        std::fs::create_dir_all(&d).unwrap();
+
+        assert_eq!(uebernehmen(&alt, &neu), Uebernahme::Uebersprungen);
+        assert!(!neu.exists());
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

@@ -1,17 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>com.patimweb.DictaFlow</id>
+  <id>com.patimweb.Tonfeder</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT</project_license>
   <developer id="com.patimweb">
     <name>Patrick Weppelmann</name>
   </developer>
-  <name>DictaFlow</name>
+  <name>Tonfeder</name>
   <summary>Local dictation — text into any app</summary>
 
   <description>
     <p>
-      Hold a key, speak, let go — and the text is in any app. DictaFlow is a
+      Hold a key, speak, let go — and the text is in any app. Tonfeder is a
       single voice input for every program: fully local, no account, no cloud.
     </p>
     <p>
@@ -22,21 +22,21 @@
     </p>
   </description>
 
-  <launchable type="desktop-id">com.patimweb.DictaFlow.desktop</launchable>
+  <launchable type="desktop-id">com.patimweb.Tonfeder.desktop</launchable>
 
-  <url type="homepage">https://github.com/patimweb-labs/dictaflow</url>
+  <url type="homepage">https://github.com/patimweb-labs/tonfeder</url>
 
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/patimweb-labs/dictaflow/main/docs/bilder/dictaflow-dark.png</image>
+      <image>https://raw.githubusercontent.com/patimweb-labs/tonfeder/main/docs/bilder/tonfeder-dark.png</image>
       <caption>Finished dictation, text in the window, history on the left</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/patimweb-labs/dictaflow/main/docs/bilder/live.png</image>
+      <image>https://raw.githubusercontent.com/patimweb-labs/tonfeder/main/docs/bilder/live.png</image>
       <caption>Live transcript while dictating</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/patimweb-labs/dictaflow/main/docs/bilder/einstellungen.png</image>
+      <image>https://raw.githubusercontent.com/patimweb-labs/tonfeder/main/docs/bilder/einstellungen.png</image>
       <caption>Settings</caption>
     </screenshot>
   </screenshots>
@@ -48,14 +48,17 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.4.0" date="2026-12-10">
+      <description><p>Renamed to Tonfeder (formerly DictaFlow). Settings, history and models are taken over (permissions stay granted on macOS).</p></description>
+    </release>
     <release version="0.3.7" date="2026-12-09">
-      <description><p>Windows: after recording a new push-to-talk key, especially a mouse button, clicks outside DictaFlow work again.</p></description>
+      <description><p>Windows: after recording a new push-to-talk key, especially a mouse button, clicks outside Tonfeder work again.</p></description>
     </release>
     <release version="0.3.6" date="2026-12-09">
       <description><p>Conversations: the header adapts to narrow windows instead of overlapping. Recognized voices can be given names, and two voices that belong to the same person can be merged.</p></description>
     </release>
     <release version="0.3.5" date="2026-12-09">
-      <description><p>Windows: the small overlay while dictating is visible again, also when DictaFlow is minimized, and clicks pass through it. The model folder can now be chosen in the settings; a missing model is downloaded there.</p></description>
+      <description><p>Windows: the small overlay while dictating is visible again, also when Tonfeder is minimized, and clicks pass through it. The model folder can now be chosen in the settings; a missing model is downloaded there.</p></description>
     </release>
     <release version="0.3.4" date="2026-12-08">
       <description><p>Windows: push-to-talk and "record key" work again. Conversations: no more crash after long stretches of background noise; on Windows, sound from every output device (e.g. a headset in Teams) is captured; different voices on the other side are shown as Person 1, Person 2, and so on.</p></description>

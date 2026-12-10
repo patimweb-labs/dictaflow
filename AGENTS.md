@@ -1,4 +1,4 @@
-# AGENTS.md — DictaFlow
+# AGENTS.md — Tonfeder
 
 > Verbindliche Arbeitsanweisung für Menschen und Agenten, nach der Vorlage aller
 > Weppelmann-Projekte (mcp-quiver). Abweichungen nur mit Vermerk hier.
@@ -49,21 +49,21 @@ Abhängigkeiten: `domain ← kern`, `domain ← erkennung`, `oberflaeche`, alle 
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
 
 # Vorschaubilder aller Zustände nach target/vorschau/ (auch 1× für Nicht-Retina)
-cargo test -p dictaflow-fenster --test vorschau
+cargo test -p tonfeder-fenster --test vorschau
 
-# macOS-App bauen: build/DictaFlow.app (gleiche Bündel-ID wie früher → Freigaben bleiben)
+# macOS-App bauen: build/Tonfeder.app (Bündel-ID bleibt `de.weppelmann.phonondiktat` → Freigaben bleiben)
 Scripts/bundle-macos.sh
 
 # Linux im Container
-docker build -t dictaflow-egui -f packaging/linux/Dockerfile .
+docker build -t tonfeder-egui -f packaging/linux/Dockerfile .
 ```
 
 Auf dem Mac überdeckt Homebrews älteres `cargo` rustup — `~/.rustup/toolchains/stable-*/bin`
 vorn in den `PATH`.
 
-Entwicklerhilfen: `DICTAFLOW_DATEI=<audio>` transkribiert nach dem Start,
-`DICTAFLOW_BILD=<png>` (+ `DICTAFLOW_BILD_NACH=<s>`) speichert ein Bild des Fensters
-und beendet, `DICTAFLOW_DATEN=<ordner>` lenkt alle Daten um (Tests).
+Entwicklerhilfen: `TONFEDER_DATEI=<audio>` transkribiert nach dem Start,
+`TONFEDER_BILD=<png>` (+ `TONFEDER_BILD_NACH=<s>`) speichert ein Bild des Fensters
+und beendet, `TONFEDER_DATEN=<ordner>` lenkt alle Daten um (Tests).
 
 ## 5. Definition of Done
 

@@ -9,9 +9,9 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dictaflow_domain::einstellungen::Taste;
-use dictaflow_domain::ptt::Ereignis;
-use dictaflow_kern::system::{Lauscher, Tasten};
+use tonfeder_domain::einstellungen::Taste;
+use tonfeder_domain::ptt::Ereignis;
+use tonfeder_kern::system::{Lauscher, Tasten};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP,
     VK_F9, VK_LCONTROL, VK_LWIN, VK_RCONTROL, VK_RMENU,

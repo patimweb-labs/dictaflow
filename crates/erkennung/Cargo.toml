@@ -1,16 +1,16 @@
 [package]
-name = "dictaflow-erkennung"
+name = "tonfeder-erkennung"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 authors.workspace = true
-description = "DictaFlow: Spracherkennung — Phonon-2.5 (Neural Engine) auf dem Mac, sherpa-onnx auf Windows und Linux"
+description = "Tonfeder: Spracherkennung — Phonon-2.5 (Neural Engine) auf dem Mac, sherpa-onnx auf Windows und Linux"
 build = "build.rs"
 links = "phononbruecke"
 
 [dependencies]
-dictaflow-domain.workspace = true
+tonfeder-domain.workspace = true
 thiserror.workspace = true
 # Phonon-2.5 als ONNX-Modell auf der CPU (Windows, Linux); statisch gelinkt,
 # kein C++-Build.

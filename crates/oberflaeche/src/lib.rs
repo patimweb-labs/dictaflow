@@ -1,4 +1,4 @@
-//! Der Bausatz des DictaFlow-Fensters: Themes aus den Token-Dateien,
+//! Der Bausatz des Tonfeder-Fensters: Themes aus den Token-Dateien,
 //! eingebettete Schrift (Inter Tight), Icons (Lucide) und Bausteine.
 //! Kennt weder Aufnahme noch Modell — nur Aussehen.
 

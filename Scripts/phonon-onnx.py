@@ -462,7 +462,7 @@ def main() -> None:
             ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")}
     sizes = {name: (out_dir / name).stat().st_size for name in sums}
     readme = ["# sherpa-onnx-phonon-2.5-int8", "",
-              "Phonon-2.5 (FermionResearch), als sherpa-onnx-Modell (int8) für DictaFlow.",
+              "Phonon-2.5 (FermionResearch), als sherpa-onnx-Modell (int8) für Tonfeder.",
               "Erzeugt durch Tausch der Gewichte in den sherpa-onnx-Graphen von",
               "`csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3` (gleiche Architektur",
               "und gleicher Tokenizer). Encoder und Joiner sind gewichts-quantisiert",

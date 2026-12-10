@@ -4,10 +4,10 @@
 
 use std::collections::{HashSet, VecDeque};
 
-use dictaflow_domain::einstellungen::Einstellungen;
-use dictaflow_domain::gespraech::Gespraech;
-use dictaflow_domain::katalog::{self, Modell as KModell, Motor};
-use dictaflow_domain::verlauf::Verlauf;
+use tonfeder_domain::einstellungen::Einstellungen;
+use tonfeder_domain::gespraech::Gespraech;
+use tonfeder_domain::katalog::{self, Modell as KModell, Motor};
+use tonfeder_domain::verlauf::Verlauf;
 
 /// Balken der Pegelanzeige.
 pub const BALKEN: usize = 72;
@@ -229,7 +229,7 @@ pub struct Modell {
     /// Linux: Stand der evdev-Freigabe (Gruppe „input“).
     pub linux_freigabe: FreigabeStand,
     /// Linux: Stand der globalen Taste beim Desktop-Portal.
-    pub portal: dictaflow_domain::ptt::PortalStand,
+    pub portal: tonfeder_domain::ptt::PortalStand,
     /// Laufende Apps (Name, Kennung) für die feste Ziel-App.
     pub laufende_apps: Vec<(String, String)>,
     pub beim_anmelden: bool,
@@ -326,7 +326,7 @@ impl Modell {
             gespraech: GespraechZustand::Start,
             gespraech_titel_bearbeiten: false,
             gespraech_mikrofon_ich: true,
-            systemton_hinweis: dictaflow_kern::system::systemton_hinweis().map(str::to_string),
+            systemton_hinweis: tonfeder_kern::system::systemton_hinweis().map(str::to_string),
         }
     }
 

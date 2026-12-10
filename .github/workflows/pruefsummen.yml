@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir pakete && cd pakete
-          gh release download "$TAG" --repo "$REPO" --pattern 'DictaFlow-*'
+          gh release download "$TAG" --repo "$REPO" --pattern 'Tonfeder-*'
           rm -f -- *.sha256
           sha256sum -- * > ../SHA256SUMS
           cat ../SHA256SUMS

@@ -48,7 +48,7 @@ def main() -> None:
     kachel(256).save(os.path.join(WURZEL, "crates/oberflaeche/icons/appicon.png"))
     # Linux: hicolor-Größen.
     for g in (16, 32, 48, 64, 128, 256, 512):
-        kachel(g).save(os.path.join(WURZEL, f"packaging/icons/dictaflow-{g}.png"))
+        kachel(g).save(os.path.join(WURZEL, f"packaging/icons/tonfeder-{g}.png"))
     # macOS: .icns über iconutil.
     with tempfile.TemporaryDirectory() as tmp:
         satz = os.path.join(tmp, "AppIcon.iconset")
@@ -61,9 +61,9 @@ def main() -> None:
         # Fenstersymbol für eframe: so, wie macOS das Icon im Dock zeigt. Dafür
         # braucht es ein vollständiges Bündel (mit Programmdatei) — sonst malt
         # macOS ein Verbotszeichen darüber. Also das gebaute Bündel kopieren.
-        gebaut = os.path.join(WURZEL, "build/DictaFlow.app")
+        gebaut = os.path.join(WURZEL, "build/Tonfeder.app")
         if os.path.isdir(gebaut):
-            app = os.path.join(tmp, "DictaFlow.app")
+            app = os.path.join(tmp, "Tonfeder.app")
             subprocess.run(["cp", "-R", gebaut, app], check=True)
             subprocess.run(["cp", os.path.join(WURZEL, "build/AppIcon.icns"), os.path.join(app, "Contents/Resources/AppIcon.icns")], check=True)
             subprocess.run(["swift", os.path.join(WURZEL, "Scripts/dock-icon.swift"), app,

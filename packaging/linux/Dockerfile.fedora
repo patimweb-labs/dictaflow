@@ -1,6 +1,6 @@
 # Fedora build check: same sources, Fedora's own native libs and Rust toolchain.
-#   docker build -t dictaflow-fedora -f packaging/linux/Dockerfile.fedora packaging/linux
-#   docker run --rm -v "$PWD":/src dictaflow-fedora
+#   docker build -t tonfeder-fedora -f packaging/linux/Dockerfile.fedora packaging/linux
+#   docker run --rm -v "$PWD":/src tonfeder-fedora
 ARG BASE=registry.fedoraproject.org/fedora:latest
 FROM ${BASE}
 

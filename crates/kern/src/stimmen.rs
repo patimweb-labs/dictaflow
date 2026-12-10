@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use dictaflow_domain::katalog::{STIMMEN, STIMMEN_DATEI, STIMMEN_SHA256};
+use tonfeder_domain::katalog::{STIMMEN, STIMMEN_DATEI, STIMMEN_SHA256};
 
 use crate::laden;
 use crate::protokoll;

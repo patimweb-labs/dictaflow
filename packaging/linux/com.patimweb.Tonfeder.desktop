@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=DictaFlow
+Name=Tonfeder
 GenericName=Diktat
 Comment=Lokales Diktat — Text in jede Anwendung
-Exec=dictaflow
-Icon=com.patimweb.DictaFlow
+Exec=tonfeder
+Icon=com.patimweb.Tonfeder
 Terminal=false
 Categories=Utility;Office;
 Keywords=dictation;speech;transcription;diktat;
-StartupWMClass=com.patimweb.DictaFlow
+StartupWMClass=com.patimweb.Tonfeder

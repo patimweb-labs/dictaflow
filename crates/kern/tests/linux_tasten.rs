@@ -8,11 +8,11 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use dictaflow_domain::einstellungen::Taste;
-use dictaflow_domain::ptt::Ereignis;
-use dictaflow_kern::system::{Lauscher, Tasten};
 use evdev::uinput::{VirtualDevice, VirtualDeviceBuilder};
 use evdev::{AttributeSet, EventType, InputEvent, Key};
+use tonfeder_domain::einstellungen::Taste;
+use tonfeder_domain::ptt::Ereignis;
+use tonfeder_kern::system::{Lauscher, Tasten};
 
 const KEY_LEFTALT: u16 = 56; // KEY_LEFTALT
 const KEY_F9: u16 = 67; // KEY_F9
@@ -29,7 +29,7 @@ fn reihe() -> std::sync::MutexGuard<'static, ()> {
 fn geraet() -> VirtualDevice {
     VirtualDeviceBuilder::new()
         .expect("uinput öffnen")
-        .name("dictaflow-test")
+        .name("tonfeder-test")
         .with_keys(&AttributeSet::<Key>::from_iter([
             Key::KEY_LEFTALT,
             Key::KEY_F9,

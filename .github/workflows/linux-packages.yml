@@ -66,7 +66,7 @@ jobs:
       - name: evdev-Probe (uinput)
         run: |
           sudo modprobe uinput
-          sudo -E env PATH="$PATH" cargo test -p dictaflow-kern --test linux_tasten -- --ignored
+          sudo -E env PATH="$PATH" cargo test -p tonfeder-kern --test linux_tasten -- --ignored
 
   packages:
     needs: test
@@ -103,7 +103,7 @@ jobs:
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Bauen
-        run: cargo build --release -p dictaflow-fenster
+        run: cargo build --release -p tonfeder-fenster
 
       - name: AppImage bauen
         run: ./packaging/linux/make-appimage.sh
@@ -113,18 +113,18 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DictaFlow-Linux
+          name: Tonfeder-Linux
           path: |
-            build/DictaFlow-*-x86_64.AppImage
-            build/DictaFlow-*-x86_64.deb
+            build/Tonfeder-*-x86_64.AppImage
+            build/Tonfeder-*-x86_64.deb
 
       - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            build/DictaFlow-*-x86_64.AppImage
-            build/DictaFlow-*-x86_64.deb
+            build/Tonfeder-*-x86_64.AppImage
+            build/Tonfeder-*-x86_64.deb
 
   flatpak:
     needs: packages
@@ -162,7 +162,7 @@ jobs:
 
       # Das Manifest baut nicht im Sandbox, sondern verpackt dieses Binary.
       - name: Bauen
-        run: cargo build --release -p dictaflow-fenster
+        run: cargo build --release -p tonfeder-fenster
 
       - name: Flatpak-Laufzeit
         run: |
@@ -172,17 +172,17 @@ jobs:
       - name: Flatpak bauen
         run: |
           flatpak-builder --user --force-clean --repo=build/flatpak-repo \
-            build/flatpak-build packaging/linux/com.patimweb.DictaFlow.yml
+            build/flatpak-build packaging/linux/com.patimweb.Tonfeder.yml
           flatpak build-bundle build/flatpak-repo \
-            "build/DictaFlow-$VERSION-x86_64.flatpak" com.patimweb.DictaFlow
+            "build/Tonfeder-$VERSION-x86_64.flatpak" com.patimweb.Tonfeder
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DictaFlow-Flatpak
-          path: build/DictaFlow-*-x86_64.flatpak
+          name: Tonfeder-Flatpak
+          path: build/Tonfeder-*-x86_64.flatpak
 
       - name: An Release anhängen
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/DictaFlow-*-x86_64.flatpak
+          files: build/Tonfeder-*-x86_64.flatpak

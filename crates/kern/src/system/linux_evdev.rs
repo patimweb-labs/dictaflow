@@ -3,7 +3,7 @@
 //!
 //! Der Desktop (KDE/GNOME) kann einzelne Modifikatortasten nicht als
 //! „Halten-und-Loslassen“-Kürzel melden (KDE Bug 484525, GNOME erst ab 48).
-//! Deshalb liest DictaFlow hier — wie Voxtype oder hyprwhspr — die Geräte
+//! Deshalb liest Tonfeder hier — wie Voxtype oder hyprwhspr — die Geräte
 //! selbst. Es wird **nur gelesen**, nie `grab` aufgerufen: andere Programme
 //! sehen die Tasten weiterhin.
 //!
@@ -16,8 +16,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dictaflow_domain::einstellungen::Taste;
-use dictaflow_domain::ptt::Ereignis;
+use tonfeder_domain::einstellungen::Taste;
+use tonfeder_domain::ptt::Ereignis;
 
 use evdev::{Device, EventType};
 
@@ -423,7 +423,7 @@ fn lauschen(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dictaflow_domain::einstellungen::Taste as T;
+    use tonfeder_domain::einstellungen::Taste as T;
 
     fn melden(taste: T, folge: &[(u16, i32)]) -> Vec<Ereignis> {
         let mut a = Auswerter::neu(taste).expect("Auswerter");

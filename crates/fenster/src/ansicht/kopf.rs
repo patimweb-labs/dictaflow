@@ -1,13 +1,13 @@
 //! Der Kopf der Hauptspalte: Status rechts, sonst Ziehfläche des Fensters.
 
-use dictaflow_domain::einstellungen::Einfuegen;
-use dictaflow_domain::ptt::PortalStand;
-use dictaflow_oberflaeche::bausteine::{self, iconknopf, knopf, pille, schalter, Knopfart};
-use dictaflow_oberflaeche::egui::{
+use tonfeder_domain::einstellungen::Einfuegen;
+use tonfeder_domain::ptt::PortalStand;
+use tonfeder_oberflaeche::bausteine::{self, iconknopf, knopf, pille, schalter, Knopfart};
+use tonfeder_oberflaeche::egui::{
     self, pos2, vec2, Align, CornerRadius, Layout, Rect, Sense, Stroke, Ui,
 };
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::ansicht::wahl;
@@ -44,7 +44,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
     }
     motor_pille(ui, m, f, a);
     let r = pille(ui, f, None, Some(Icon::Schloss), "Offline")
-        .on_hover_text("Nach dem Modelldownload spricht DictaFlow mit niemandem mehr.");
+        .on_hover_text("Nach dem Modelldownload spricht Tonfeder mit niemandem mehr.");
     let _ = r;
     ptt_pille(ui, m, f, a);
 }
@@ -282,11 +282,11 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
             let neuanmeldung =
                 m.plattform == Plattform::Linux && m.linux_freigabe == FreigabeStand::Neuanmeldung;
             let text = if m.plattform == Plattform::Mac {
-                "macOS muss DictaFlow die Bedienungshilfen erlauben, damit Tasten erkannt und Text eingefügt werden."
+                "macOS muss Tonfeder die Bedienungshilfen erlauben, damit Tasten erkannt und Text eingefügt werden."
             } else if neuanmeldung {
                 "Bitte einmal ab- und wieder anmelden."
             } else {
-                "DictaFlow braucht Lesezugriff auf Tastatur und Maus, um die Push-to-Talk-Taste zu erkennen. Dafür kommst du einmal in die Gruppe „input“ — danach ab- und wieder anmelden."
+                "Tonfeder braucht Lesezugriff auf Tastatur und Maus, um die Push-to-Talk-Taste zu erkennen. Dafür kommst du einmal in die Gruppe „input“ — danach ab- und wieder anmelden."
             };
             ui.horizontal_top(|ui| {
                 Icon::Hinweis.malen(ui, Rect::from_min_size(ui.cursor().min + vec2(0.0, 2.0), vec2(12.0, 12.0)), f.warnung_normal);
@@ -319,7 +319,7 @@ pub fn freigabe_hinweis(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>
                 ui.add(
                     egui::Label::new(
                         egui::RichText::new(
-                            "Wie bei den Bedienungshilfen auf dem Mac kann DictaFlow damit alle Tastendrücke lesen; es wertet nur die gewählte Taste aus.",
+                            "Wie bei den Bedienungshilfen auf dem Mac kann Tonfeder damit alle Tastendrücke lesen; es wertet nur die gewählte Taste aus.",
                         )
                         .font(schrift(11.0))
                         .color(f.text_faint),

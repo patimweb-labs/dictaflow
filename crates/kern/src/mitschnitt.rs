@@ -16,8 +16,8 @@ use anyhow::{Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SizedSample};
 
-use dictaflow_domain::gespraech::{ANDERE, ICH};
-use dictaflow_domain::pausen;
+use tonfeder_domain::gespraech::{ANDERE, ICH};
+use tonfeder_domain::pausen;
 
 use crate::aec::Echounterdruecker;
 use crate::aufnahme::{Umrechner, TARGET_RATE};

@@ -1,10 +1,10 @@
 //! Beispielzustände für Vorschaubilder und Oberflächentests — dieselben
-//! Szenen wie `dictaflow-snapshot` der Swift-Fassung.
+//! Szenen wie `tonfeder-snapshot` der Swift-Fassung.
 
-use dictaflow_domain::einstellungen::Einstellungen;
-use dictaflow_domain::gespraech::{self, Abschnitt, Gespraech, ANDERE, ICH};
-use dictaflow_domain::katalog::{self, Motor};
-use dictaflow_domain::verlauf::{Eintrag, Verlauf, APPLE_EPOCHE};
+use tonfeder_domain::einstellungen::Einstellungen;
+use tonfeder_domain::gespraech::{self, Abschnitt, Gespraech, ANDERE, ICH};
+use tonfeder_domain::katalog::{self, Motor};
+use tonfeder_domain::verlauf::{Eintrag, Verlauf, APPLE_EPOCHE};
 
 use crate::modell::{
     Bereich, FreigabeStand, GespraechLauf, GespraechZustand, Modell, MotorStatus, Offen,
@@ -111,7 +111,7 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
 
     let mut problem = bereit.clone();
     problem.problem = Some(crate::modell::Problem {
-        text: "Kein Mikrofonzugriff. Erlaube DictaFlow in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon.".into(),
+        text: "Kein Mikrofonzugriff. Erlaube Tonfeder in den Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon.".into(),
         aktion: Some(crate::modell::ProblemAktion::MikrofonEinstellungen),
     });
 
@@ -146,7 +146,7 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     ptt.hinweis = None;
     ptt.offen = Offen::PttSchnell;
     ptt.einstellungen.ptt_an = true;
-    ptt.einstellungen.ptt_taste = dictaflow_domain::einstellungen::Taste::BefehlRechts;
+    ptt.einstellungen.ptt_taste = tonfeder_domain::einstellungen::Taste::BefehlRechts;
     ptt.einstellungen.ziel_app = Some("com.apple.Notes".into());
     ptt.einstellungen.ziel_name = Some("Notizen".into());
     ptt.laufende_apps = vec![
@@ -192,7 +192,7 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     let mut viele = gespraech_bsp();
     viele.titel = "Abstimmung Sprintplanung mit Vertrieb, Support und Entwicklung".into();
     for n in 1..=4 {
-        let id = dictaflow_domain::gespraech::person_id(n);
+        let id = tonfeder_domain::gespraech::person_id(n);
         viele.abschnitte.push(Abschnitt {
             start_ms: 20_000 + n as u64 * 4_000,
             ende_ms: 22_000 + n as u64 * 4_000,

@@ -1,10 +1,10 @@
 //! Einführung: Modell wählen und laden, Fortschritt, Vorbereiten, Startfehler.
 
-use dictaflow_domain::katalog::{self, Motor};
-use dictaflow_oberflaeche::bausteine::{self, drehen, fortschritt, knopf, orb, Knopfart};
-use dictaflow_oberflaeche::egui::{self, vec2, Sense, Ui};
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{self, schrift, Farben};
+use tonfeder_domain::katalog::{self, Motor};
+use tonfeder_oberflaeche::bausteine::{self, drehen, fortschritt, knopf, orb, Knopfart};
+use tonfeder_oberflaeche::egui::{self, vec2, Sense, Ui};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, Farben};
 
 use crate::aktion::Aktion;
 use crate::ansicht::wahl;
@@ -87,7 +87,7 @@ fn untertitel(m: &Modell) -> String {
         MotorStatus::StartFehler(_) => "Beim Start des Modells ist etwas schiefgegangen. Meist hilft es, das Modell neu zu laden.".into(),
         MotorStatus::Startet { .. } if m.modell().motor == Motor::Phonon => "Das Modell wird für die Neural Engine vorbereitet. Beim ersten Mal dauert das etwa eine Minute.".into(),
         MotorStatus::Startet { .. } => "Das Modell wird gestartet. Das dauert ein paar Sekunden.".into(),
-        _ => format!("Das Modell läuft komplett lokal {wo}. Einmal laden – danach braucht DictaFlow kein Internet mehr."),
+        _ => format!("Das Modell läuft komplett lokal {wo}. Einmal laden – danach braucht Tonfeder kein Internet mehr."),
     }
 }
 

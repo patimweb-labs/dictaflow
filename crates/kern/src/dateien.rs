@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn decodes_a_wav_we_wrote() {
         let path =
-            std::env::temp_dir().join(format!("dictaflow-dekodieren-{}.wav", std::process::id()));
+            std::env::temp_dir().join(format!("tonfeder-dekodieren-{}.wav", std::process::id()));
         let samples: Vec<f32> = (0..16_000).map(|i| (i as f32 / 80.0).sin() * 0.5).collect();
         write_wav(&samples, TARGET_RATE, &path).unwrap();
 
@@ -132,7 +132,7 @@ mod tests {
     #[test]
     fn rejects_a_non_audio_file() {
         let path =
-            std::env::temp_dir().join(format!("dictaflow-kein-audio-{}.txt", std::process::id()));
+            std::env::temp_dir().join(format!("tonfeder-kein-audio-{}.txt", std::process::id()));
         std::fs::write(&path, "this is text").unwrap();
         assert!(decode_audio_file(&path).is_err());
         let _ = std::fs::remove_file(&path);

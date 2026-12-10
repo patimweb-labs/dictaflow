@@ -1,11 +1,11 @@
 //! Auswahllisten: Modelle (Popover, Einführung, Einstellungen) und kleine
 //! Aufklapplisten.
 
-use dictaflow_domain::katalog::{self, Modell as KModell};
-use dictaflow_oberflaeche::bausteine::{self, abzeichen, fortschritt, radio, textknopf};
-use dictaflow_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Sense, Stroke, Ui};
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, Farben};
+use tonfeder_domain::katalog::{self, Modell as KModell};
+use tonfeder_oberflaeche::bausteine::{self, abzeichen, fortschritt, radio, textknopf};
+use tonfeder_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Sense, Stroke, Ui};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, Farben};
 
 use crate::aktion::Aktion;
 use crate::modell::{Modell, Offen, Reiter};
@@ -168,7 +168,7 @@ pub fn option(ui: &mut Ui, m: &Modell, f: &Farben, k: &'static KModell) -> Optio
     aktion
 }
 
-/// Aufklappliste im DictaFlow-Stil: Rahmen, Wert, ⌃⌄; das Menü zeigt die
+/// Aufklappliste im Tonfeder-Stil: Rahmen, Wert, ⌃⌄; das Menü zeigt die
 /// Einträge mit Haken. Gibt den Index der neuen Wahl zurück. `name` ist
 /// zugleich Kennung und Name für Bildschirmleser.
 pub fn aufklapp(
@@ -343,8 +343,8 @@ pub fn tastenkappe(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, akt
 }
 
 pub fn tastenwahl(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>, aktiv: bool) {
-    use dictaflow_domain::einstellungen::Taste;
-    use dictaflow_oberflaeche::bausteine::{knopf, Knopfart};
+    use tonfeder_domain::einstellungen::Taste;
+    use tonfeder_oberflaeche::bausteine::{knopf, Knopfart};
     let aktuell = m.einstellungen.ptt_taste;
     if m.taste_aufnehmen {
         if knopf(ui, f, Knopfart::GeistKlein, None, "Abbrechen", true).clicked() {

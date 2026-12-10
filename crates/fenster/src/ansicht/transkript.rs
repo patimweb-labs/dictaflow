@@ -1,9 +1,9 @@
 //! Das Transkript: Kopf mit Statistik, Papier, Knöpfe.
 
-use dictaflow_oberflaeche::bausteine::{self, drehen, knopf, schimmer, statchip, Knopfart};
-use dictaflow_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Sense, Stroke, Ui};
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, Farben};
+use tonfeder_oberflaeche::bausteine::{self, drehen, knopf, schimmer, statchip, Knopfart};
+use tonfeder_oberflaeche::egui::{self, pos2, vec2, CornerRadius, Rect, Sense, Stroke, Ui};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, Farben};
 
 use crate::aktion::Aktion;
 use crate::modell::Modell;
@@ -249,7 +249,7 @@ fn gerippe(ui: &mut Ui, m: &Modell, f: &Farben) {
         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
         drehen(ui, r.center(), 6.0, f.akzent_normal, m.zeit);
         ui.add_space(8.0);
-        let ort = if m.modell().motor == dictaflow_domain::katalog::Motor::Phonon {
+        let ort = if m.modell().motor == tonfeder_domain::katalog::Motor::Phonon {
             "auf der Neural Engine"
         } else {
             "auf der CPU"

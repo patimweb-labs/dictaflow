@@ -13,8 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use dictaflow_domain::katalog::{Modell, Motor};
 use sha2::{Digest, Sha256};
+use tonfeder_domain::katalog::{Modell, Motor};
 
 use crate::protokoll;
 
@@ -107,7 +107,7 @@ pub fn laden(
     }
 
     let agent = crate::system::http_agent()
-        .user_agent(concat!("DictaFlow/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Tonfeder/", env!("CARGO_PKG_VERSION")))
         .timeout_connect(std::time::Duration::from_secs(20))
         .timeout_read(std::time::Duration::from_secs(60))
         .build();
@@ -245,10 +245,10 @@ pub fn entfernen(ordner: &Path) -> Result<()> {
 /// sortiert. Das aktuelle Modell liegt im Katalog und wird nie genannt.
 pub fn alte_modelle(motor: Motor, verzeichnis: &Path) -> Vec<(String, u64)> {
     // Das Stimmenmodell der Gespräche ist kein altes Modell.
-    let bekannte: Vec<&str> = dictaflow_domain::katalog::alle(motor)
+    let bekannte: Vec<&str> = tonfeder_domain::katalog::alle(motor)
         .iter()
         .map(|m| m.ordner)
-        .chain([dictaflow_domain::katalog::STIMMEN.ordner])
+        .chain([tonfeder_domain::katalog::STIMMEN.ordner])
         .collect();
     alte_ordner(&bekannte, verzeichnis)
 }
@@ -337,7 +337,7 @@ fn frei(pfad: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dictaflow_domain::katalog::Datei;
+    use tonfeder_domain::katalog::Datei;
 
     const MINI: Modell = Modell {
         id: "mini",
@@ -356,7 +356,7 @@ mod tests {
     };
 
     fn ordner(name: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("dictaflow-laden-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("tonfeder-laden-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d

@@ -12,8 +12,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dictaflow_domain::einstellungen::{Einfuegen, Taste};
-use dictaflow_domain::ptt::{Ereignis, PortalStand};
+use tonfeder_domain::einstellungen::{Einfuegen, Taste};
+use tonfeder_domain::ptt::{Ereignis, PortalStand};
 
 use super::Zustellung;
 use crate::protokoll;
@@ -218,7 +218,7 @@ pub fn freigabe() -> bool {
     evdev_tasten::freigabe()
 }
 
-/// Linux: den Nutzer in die Gruppe „input“ aufnehmen, damit DictaFlow die
+/// Linux: den Nutzer in die Gruppe „input“ aufnehmen, damit Tonfeder die
 /// Geräte unter `/dev/input` lesen darf. Danach ist Ab- und wieder Anmelden
 /// nötig. Im Flatpak läuft `pkexec` über `flatpak-spawn --host`.
 pub fn freigabe_anfragen() -> Result<(), String> {
@@ -294,7 +294,7 @@ fn standard_monitor(host: &cpal::Host) -> Result<cpal::Device, String> {
 /// aufnimmt (Loopback). Ohne Gerät (oder wenn das gewählte fehlt) wird der
 /// Standard-Sink namens `default_sink` genommen. Unter Flatpak braucht es dazu
 /// `--socket=pulseaudio` und `--filesystem=xdg-run/pipewire-0` (beides im
-/// Flatpak-Manifest `packaging/linux/com.patimweb.DictaFlow.yml` gesetzt).
+/// Flatpak-Manifest `packaging/linux/com.patimweb.Tonfeder.yml` gesetzt).
 pub(crate) fn systemton_oeffnen(
     geteilt: &std::sync::Arc<std::sync::Mutex<super::SystemtonPuffer>>,
     geraet: Option<&str>,
@@ -520,7 +520,7 @@ fn portal(nummer: u64) {
     let ergebnis = rt.block_on(async {
         // Ohne Flatpak kennt das Portal die App nur über diese Anmeldung —
         // erst dann merkt sich der Desktop die Taste über Neustarts hinweg.
-        if let Ok(id) = ashpd::AppID::try_from("com.patimweb.DictaFlow") {
+        if let Ok(id) = ashpd::AppID::try_from("com.patimweb.Tonfeder") {
             if let Err(f) = ashpd::register_host_app(id).await {
                 protokoll!("portal: App-Anmeldung nicht möglich ({f})");
             }
@@ -596,7 +596,7 @@ fn portal(nummer: u64) {
     }
     PORTAL_LAEUFT.store(false, Ordering::SeqCst);
     if let Err(f) = ergebnis {
-        protokoll!("portal: keine globale Taste ({f}) — dictaflow --toggle benutzen");
+        protokoll!("portal: keine globale Taste ({f}) — tonfeder --toggle benutzen");
         stand_setzen(PortalStand::Fehlt(f.to_string()));
     }
 }
@@ -646,7 +646,7 @@ fn autostart() -> PathBuf {
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
         });
-    basis.join("autostart/dictaflow.desktop")
+    basis.join("autostart/tonfeder.desktop")
 }
 
 /// Merker für den Autostart-Wunsch im Sandbox. Das Portal schreibt den Autostart
@@ -658,7 +658,27 @@ fn autostart_markierung() -> PathBuf {
         .unwrap_or_else(|| {
             PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
         });
-    basis.join("dictaflow/autostart")
+    basis.join("tonfeder/autostart")
+}
+
+/// Einmal beim Start: übernimmt die Autostart-Einträge aus der DictaFlow-Zeit.
+/// Existiert die alte Desktop-Datei oder die alte Markierung, werden sie gelöscht
+/// und die neuen geschrieben — der Autostart bleibt also an. Fehler nur protokolliert.
+pub fn autostart_uebernehmen() {
+    let basis = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+        });
+    let alt_desktop = basis.join("autostart/dictaflow.desktop");
+    let alt_markierung = basis.join("dictaflow/autostart");
+    if alt_desktop.exists() || alt_markierung.exists() {
+        let _ = std::fs::remove_file(&alt_desktop);
+        let _ = std::fs::remove_file(&alt_markierung);
+        if let Err(f) = beim_anmelden_setzen(true) {
+            protokoll!("autostart: Übernahme fehlgeschlagen ({f})");
+        }
+    }
 }
 
 pub fn beim_anmelden() -> bool {
@@ -683,7 +703,7 @@ pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
             std::fs::create_dir_all(eltern).map_err(|f| f.to_string())?;
         }
         let inhalt = format!(
-            "[Desktop Entry]\nType=Application\nName=DictaFlow\nExec={}\nIcon=com.patimweb.DictaFlow\nX-GNOME-Autostart-enabled=true\n",
+            "[Desktop Entry]\nType=Application\nName=Tonfeder\nExec={}\nIcon=com.patimweb.Tonfeder\nX-GNOME-Autostart-enabled=true\n",
             ich.display()
         );
         return std::fs::write(&pfad, inhalt).map_err(|f| f.to_string());
@@ -709,7 +729,7 @@ pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Fragt das Background-Portal, DictaFlow bei der Anmeldung zu starten. Der
+/// Fragt das Background-Portal, Tonfeder bei der Anmeldung zu starten. Der
 /// Aufruf blockiert, bis das Portal geantwortet hat; er läuft auf eigenem Thread.
 fn autostart_portal() {
     use ashpd::desktop::background::Background;
@@ -721,7 +741,7 @@ fn autostart_portal() {
     };
     let ergebnis = rt.block_on(async {
         Background::request()
-            .reason("DictaFlow bei der Anmeldung starten")
+            .reason("Tonfeder bei der Anmeldung starten")
             .auto_start(true)
             .send()
             .await?

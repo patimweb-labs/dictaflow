@@ -7,11 +7,11 @@
 //! `de.weppelmann.phonondiktat` und der Signatur „DictaFlow“ starten:
 //! `open -W --stdout datei EchoMessung.app --args 15 "Mikrofon"`
 //!
-//! `cargo run --release -p dictaflow-kern --example echo_messung -- [sekunden] [mikrofon]`
-use dictaflow_kern::aec::{ref_minus_mic, Echounterdruecker, VORLAUF};
-use dictaflow_kern::aufnahme::{Aufnahme, TARGET_RATE};
-use dictaflow_kern::system::Systemton;
+//! `cargo run --release -p tonfeder-kern --example echo_messung -- [sekunden] [mikrofon]`
 use std::time::{Duration, Instant};
+use tonfeder_kern::aec::{ref_minus_mic, Echounterdruecker, VORLAUF};
+use tonfeder_kern::aufnahme::{Aufnahme, TARGET_RATE};
+use tonfeder_kern::system::Systemton;
 
 fn leistung(v: &[f32]) -> f32 {
     v.iter().map(|x| x * x).sum::<f32>() / v.len().max(1) as f32

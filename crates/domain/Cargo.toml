@@ -1,11 +1,11 @@
 [package]
-name = "dictaflow-domain"
+name = "tonfeder-domain"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 authors.workspace = true
-description = "DictaFlow: Datenmodell und reine Logik — Katalog, Zustände, Verlauf, Einstellungen"
+description = "Tonfeder: Datenmodell und reine Logik — Katalog, Zustände, Verlauf, Einstellungen"
 
 [dependencies]
 serde.workspace = true

@@ -1,4 +1,4 @@
-//! Das Datenmodell von DictaFlow und alles, was sich daran ohne Gerät rechnen
+//! Das Datenmodell von Tonfeder und alles, was sich daran ohne Gerät rechnen
 //! lässt. Keine Ein- und Ausgabe, keine Plattform: Unterschiede zwischen macOS
 //! und Linux kommen als Daten herein (`Motor`).
 

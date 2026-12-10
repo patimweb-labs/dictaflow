@@ -1,18 +1,18 @@
 #!/bin/bash
-# Creates a stable self-signed code-signing identity ("DictaFlow Dev") in the login
+# Creates a stable self-signed code-signing identity ("Tonfeder Dev") in the login
 # keychain so that macOS keeps Accessibility grants across rebuilds.
 #
 # Why: an ad-hoc signature is pinned to the binary's cdhash. Every rebuild produces a
-# new cdhash, so System Settings keeps showing DictaFlow as allowed while the running
+# new cdhash, so System Settings keeps showing Tonfeder as allowed while the running
 # binary no longer matches — push-to-talk silently stops working. With a certificate,
 # TCC keys on "identifier + certificate leaf", which does not change between builds.
 #
 # This adds a certificate and a trust setting to YOUR login keychain. Nothing is sent
 # anywhere; the private key never leaves the keychain. Remove it again with:
-#   security delete-identity -c "DictaFlow Dev"
+#   security delete-identity -c "Tonfeder Dev"
 set -euo pipefail
 
-NAME="DictaFlow Dev"
+NAME="Tonfeder Dev"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 if security find-identity -v -p codesigning 2>/dev/null | grep -q "$NAME"; then
@@ -29,7 +29,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 "$OPENSSL" req -x509 -newkey rsa:2048 -sha256 -days 3650 -nodes \
     -keyout "$TMP/key.pem" -out "$TMP/cert.pem" \
-    -subj "/CN=$NAME/O=DictaFlow/OU=Local development" \
+    -subj "/CN=$NAME/O=Tonfeder/OU=Local development" \
     -addext "keyUsage=critical,digitalSignature" \
     -addext "extendedKeyUsage=critical,codeSigning" \
     -addext "basicConstraints=critical,CA:false" >/dev/null 2>&1

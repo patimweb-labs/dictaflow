@@ -1,13 +1,11 @@
 //! Seitenleiste: Marke, Verlauf, Modellkarte.
 
-use dictaflow_domain::gespraech::Gespraech;
-use dictaflow_domain::verlauf::{dauer, zeitpunkt, Eintrag};
-use dictaflow_oberflaeche::bausteine::{self, funke, iconknopf};
-use dictaflow_oberflaeche::egui::{
-    self, pos2, vec2, Align2, CornerRadius, Rect, Sense, Stroke, Ui,
-};
-use dictaflow_oberflaeche::icons::Icon;
-use dictaflow_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
+use tonfeder_domain::gespraech::Gespraech;
+use tonfeder_domain::verlauf::{dauer, zeitpunkt, Eintrag};
+use tonfeder_oberflaeche::bausteine::{self, funke, iconknopf};
+use tonfeder_oberflaeche::egui::{self, pos2, vec2, Align2, CornerRadius, Rect, Sense, Stroke, Ui};
+use tonfeder_oberflaeche::icons::Icon;
+use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mittel, Farben};
 
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::ansicht::wahl;
@@ -45,7 +43,7 @@ pub fn zeichnen(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
     k.label(bausteine::gesperrt(
-        "DictaFlow",
+        "Tonfeder",
         schrift_halbfett(thema::FONT_SIZE_LG),
         f.text_default,
         -0.1,

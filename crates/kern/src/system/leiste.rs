@@ -1,6 +1,6 @@
 //! Das Symbol in der Menüleiste (macOS) bzw. im Infobereich (Linux, über
 //! StatusNotifierItem): Aufnahme starten/stoppen, Fenster zeigen, Beenden.
-//! So läuft DictaFlow mit geschlossenem Fenster weiter.
+//! So läuft Tonfeder mit geschlossenem Fenster weiter.
 
 use std::sync::mpsc::{channel, Receiver};
 use std::sync::Arc;
@@ -34,8 +34,8 @@ impl Leiste {
         let (b, h) = bild.dimensions();
         let icon = Icon::from_rgba(bild.into_raw(), b, h).ok()?;
         let aufnahme = MenuItem::new("Aufnahme starten", true, None);
-        let zeigen = MenuItem::new("DictaFlow zeigen", true, None);
-        let beenden = MenuItem::new("DictaFlow beenden", true, None);
+        let zeigen = MenuItem::new("Tonfeder zeigen", true, None);
+        let beenden = MenuItem::new("Tonfeder beenden", true, None);
         let menue = Menu::new();
         menue.append(&aufnahme).ok()?;
         menue.append(&zeigen).ok()?;
@@ -52,7 +52,7 @@ impl Leiste {
         #[cfg(not(target_os = "macos"))]
         let bauer = TrayIconBuilder::new().with_icon(icon);
         let symbol = match bauer
-            .with_tooltip("DictaFlow")
+            .with_tooltip("Tonfeder")
             .with_menu(Box::new(menue))
             .build()
         {

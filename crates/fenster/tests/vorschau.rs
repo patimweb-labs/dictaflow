@@ -1,11 +1,11 @@
 //! Rendert alle Szenen als PNG nach `target/vorschau/` (zum Vergleich mit
 //! der Swift-Fassung) und prüft nebenbei, dass jede Szene ohne Panik zeichnet.
-//! `cargo test -p dictaflow-fenster --test vorschau -- --nocapture`
+//! `cargo test -p tonfeder-fenster --test vorschau -- --nocapture`
 
-use dictaflow_domain::katalog::Motor;
-use dictaflow_fenster::modell::Plattform;
-use dictaflow_fenster::{ansicht, vorschau};
-use dictaflow_oberflaeche::thema::{self, Thema};
+use tonfeder_domain::katalog::Motor;
+use tonfeder_fenster::modell::Plattform;
+use tonfeder_fenster::{ansicht, vorschau};
+use tonfeder_oberflaeche::thema::{self, Thema};
 
 fn rendern(plattform: Plattform, motor: Motor, ordner: &str, ppp: f32) {
     let ziel = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -17,16 +17,16 @@ fn rendern(plattform: Plattform, motor: Motor, ordner: &str, ppp: f32) {
         let mut eingerichtet = false;
         // „…-schmal“: die kleinste Fenstergröße (min_inner_size in main.rs).
         let groesse = if name.ends_with("-schmal") {
-            dictaflow_oberflaeche::egui::vec2(960.0, 620.0)
+            tonfeder_oberflaeche::egui::vec2(960.0, 620.0)
         } else {
-            dictaflow_oberflaeche::egui::vec2(1080.0, 700.0)
+            tonfeder_oberflaeche::egui::vec2(1080.0, 700.0)
         };
         let mut h = egui_kittest::Harness::builder()
             .with_size(groesse)
             .with_pixels_per_point(ppp)
             .build_ui(move |ui| {
                 if !eingerichtet {
-                    dictaflow_oberflaeche::einrichten(ui.ctx());
+                    tonfeder_oberflaeche::einrichten(ui.ctx());
                     eingerichtet = true;
                 }
                 thema::anwenden(ui.ctx(), thema);

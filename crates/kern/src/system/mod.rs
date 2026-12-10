@@ -1,8 +1,8 @@
 //! Was je nach Betriebssystem anders geht. Die Oberfläche ruft nur diese
 //! Funktionen auf; `cfg` steht hier und nirgends sonst.
 
-use dictaflow_domain::einstellungen::{Einfuegen, Taste};
-use dictaflow_domain::ptt::Ereignis;
+use tonfeder_domain::einstellungen::{Einfuegen, Taste};
+use tonfeder_domain::ptt::Ereignis;
 
 #[cfg(target_os = "linux")]
 use cpal::traits::StreamTrait;
@@ -364,17 +364,17 @@ pub fn ton(start: bool) {
     plattform::ton(start)
 }
 
-/// Mit verstecktem Fenster verschwindet DictaFlow aus dem Dock und lebt nur in
+/// Mit verstecktem Fenster verschwindet Tonfeder aus dem Dock und lebt nur in
 /// der Menüleiste; beim Zeigen kommt es zurück (nur macOS).
 /// Linux: Stand der globalen Taste beim Desktop-Portal; sonst immer `Aus`.
-pub fn portal_stand() -> dictaflow_domain::ptt::PortalStand {
+pub fn portal_stand() -> tonfeder_domain::ptt::PortalStand {
     #[cfg(target_os = "linux")]
     {
         linux::portal_stand()
     }
     #[cfg(not(target_os = "linux"))]
     {
-        dictaflow_domain::ptt::PortalStand::Aus
+        tonfeder_domain::ptt::PortalStand::Aus
     }
 }
 
@@ -385,14 +385,14 @@ pub fn portal_neu_fragen() {
     linux::portal_neu_fragen();
 }
 
-/// Linux: DictaFlow läuft über XWayland (X11), wenn es das gibt. Wayland
+/// Linux: Tonfeder läuft über XWayland (X11), wenn es das gibt. Wayland
 /// selbst erlaubt keinem Fenster, sich zu verstecken (winit: `set_visible`
 /// ist dort leer) und kein minimiertes Fenster zurückzuholen — Schließen in
-/// den Infobereich ginge also nicht. `DICTAFLOW_WAYLAND=1` erzwingt Wayland.
+/// den Infobereich ginge also nicht. `TONFEDER_WAYLAND=1` erzwingt Wayland.
 pub fn x11_bevorzugen() -> bool {
     cfg!(target_os = "linux")
         && std::env::var_os("DISPLAY").is_some()
-        && std::env::var_os("DICTAFLOW_WAYLAND").is_none()
+        && std::env::var_os("TONFEDER_WAYLAND").is_none()
 }
 
 /// Lässt sich das Fenster verstecken (Schließen → Infobereich)? Nur unter
@@ -405,13 +405,21 @@ pub fn im_dock(zeigen: bool) {
     plattform::im_dock(zeigen)
 }
 
-/// Startet DictaFlow beim Anmelden?
+/// Startet Tonfeder beim Anmelden?
 pub fn beim_anmelden() -> bool {
     plattform::beim_anmelden()
 }
 
 pub fn beim_anmelden_setzen(an: bool) -> Result<(), String> {
     plattform::beim_anmelden_setzen(an)
+}
+
+/// Einmal beim Start: übernimmt Autostart-Einträge aus der DictaFlow-Zeit auf
+/// den neuen Namen. Linux: die alte Desktop-Datei bzw. Markierung; Windows: der
+/// alte Run-Wert. macOS: SMAppService hängt an der Bündel-ID, nichts zu tun
+/// (siehe `mac::autostart_uebernehmen`).
+pub fn autostart_uebernehmen() {
+    plattform::autostart_uebernehmen()
 }
 
 /// In die Zwischenablage legen (Knopf „Kopieren“).
@@ -421,7 +429,7 @@ pub fn kopieren(text: &str) -> bool {
         .is_ok()
 }
 
-/// Darf DictaFlow Tasten beobachten und in andere Apps tippen?
+/// Darf Tonfeder Tasten beobachten und in andere Apps tippen?
 pub fn freigabe() -> bool {
     plattform::freigabe()
 }
@@ -442,7 +450,7 @@ pub fn freigabe_anfragen() -> Result<(), String> {
     plattform::freigabe_anfragen()
 }
 
-/// Hat DictaFlow die Mikrofonfreigabe des Systems? `None`, wo es keine gibt
+/// Hat Tonfeder die Mikrofonfreigabe des Systems? `None`, wo es keine gibt
 /// oder noch nicht gefragt wurde. Nur macOS kennt sie.
 pub fn mikrofon_erlaubt() -> Option<bool> {
     #[cfg(target_os = "macos")]
