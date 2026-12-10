@@ -21,7 +21,7 @@ const MAX_ANFRAGE: u64 = 1 << 20;
 
 /// Ein laufender Server; stoppt beim Fallenlassen.
 pub struct McpServer {
-    server: Arc<Server>,
+    server: Option<Arc<Server>>,
     faden: Option<JoinHandle<()>>,
     port: u16,
 }
@@ -33,11 +33,25 @@ impl McpServer {
 }
 
 impl Drop for McpServer {
+    /// Stoppt und kehrt erst zurück, wenn der Port wieder frei ist: tiny_http
+    /// weckt seinen Annahme-Faden beim Fallenlassen nur und schließt den
+    /// Port danach. Ohne Warten scheiterte ein sofortiger Neustart auf
+    /// demselben Port (neues Token, aus/an) unter Linux.
     fn drop(&mut self) {
-        self.server.unblock();
+        if let Some(server) = &self.server {
+            server.unblock();
+        }
         if let Some(f) = self.faden.take() {
             let _ = f.join();
         }
+        drop(self.server.take());
+        for _ in 0..100 {
+            if std::net::TcpListener::bind(("127.0.0.1", self.port)).is_ok() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        protokoll!("mcp: Port {} nach dem Stoppen noch belegt", self.port);
     }
 }
 
@@ -68,7 +82,7 @@ pub fn starten(port: u16, token: &str) -> Result<McpServer, String> {
         .map_err(|e| format!("MCP-Faden startet nicht: {e}"))?;
     protokoll!("mcp: lauscht auf {}", mcp::adresse(port));
     Ok(McpServer {
-        server,
+        server: Some(server),
         faden: Some(faden),
         port,
     })
@@ -313,5 +327,9 @@ mod tests {
 
         drop(server);
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+        // Sofort wieder auf demselben Port (neues Token, aus/an).
+        let wieder = starten(port, "neu").unwrap();
+        assert_eq!(senden(port, Some("Bearer neu"), init).0, 200);
+        drop(wieder);
     }
 }
