@@ -48,6 +48,9 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="0.6.0" date="2026-12-11">
+      <description><p>Tonfeder updates itself: it checks GitHub, verifies the package against SHA256SUMS, tests the new version and swaps it in, automatically only while nothing is being recorded. If the new version does not start, the old one comes back. Works for the macOS app, the per-user MSI, the portable ZIP and the AppImage.</p></description>
+    </release>
     <release version="0.5.0" date="2026-12-10">
       <description><p>Local MCP server: AI assistants such as Claude Code read and search your conversations (read-only, this computer only, with token). Windows: multi-channel output devices are mixed down without losing level; a "System audio" chip shows whether sound from the computer arrives.</p></description>
     </release>
