@@ -34,6 +34,7 @@ crates/domain        Katalog, Einstellungen, Verlauf (Swift-kompatibel), PTT-Zus
 crates/erkennung     Phonon über Swift-Brücke (macOS, Neural Engine) · sherpa-onnx (Linux, CPU)
   phonon-bruecke/    die einzige Swift-Datei: C-Schnittstelle um PhononCoreML
 crates/kern          Aufnahme (cpal, Resampler im Strom), Download+Prüfsummen, Speicher, MCP-Server (127.0.0.1:29813),
+                     Selbst-Aktualisieren (aktualisierung.rs: GitHub, SHA256SUMS, Selbsttest, Tausch mit Rückfall),
                      system/{mac,linux}.rs: Einfügen, globale Taste, Freigaben
 crates/oberflaeche   Themes aus Tokens, Inter Tight, Lucide-Icons, Bausteine
 crates/fenster       eframe-App: modell, ansicht/*, logik, vorschau (Szenen für Tests)
@@ -64,6 +65,9 @@ vorn in den `PATH`.
 Entwicklerhilfen: `TONFEDER_DATEI=<audio>` transkribiert nach dem Start,
 `TONFEDER_BILD=<png>` (+ `TONFEDER_BILD_NACH=<s>`) speichert ein Bild des Fensters
 und beendet, `TONFEDER_DATEN=<ordner>` lenkt alle Daten um (Tests).
+`TONFEDER_UPDATE=aus` schaltet das Selbst-Aktualisieren ab, `TONFEDER_UPDATE_BASIS=<url>`
+fragt einen anderen Server als GitHub. Ende-zu-Ende mit echtem DMG:
+`TONFEDER_E2E_APP=build/Tonfeder.app cargo test -p tonfeder-kern -- --ignored echtes_dmg`.
 
 ## 5. Definition of Done
 

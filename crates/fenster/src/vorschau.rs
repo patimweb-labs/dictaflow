@@ -8,7 +8,7 @@ use tonfeder_domain::verlauf::{Eintrag, Verlauf, APPLE_EPOCHE};
 
 use crate::modell::{
     Bereich, FreigabeStand, GespraechLauf, GespraechZustand, McpStatus, Modell, MotorStatus, Offen,
-    OffenerAbschnitt, Plattform, Statistik, BALKEN,
+    OffenerAbschnitt, Plattform, Statistik, UpdateLage, UpdateSchritt, BALKEN,
 };
 
 pub const BRIEF: &str = "Liebe Frau Albrecht,\n\nvielen Dank für Ihre schnelle Rückmeldung. Wie besprochen schicke ich Ihnen die überarbeitete Fassung bis Freitag. Die offenen Punkte zur Gliederung klären wir am besten in einem kurzen Telefonat Anfang nächster Woche.\n\nHerzliche Grüße";
@@ -142,6 +142,25 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
     let mut einst_allgemein_aus = einst_allgemein.clone();
     einst_allgemein_aus.einstellungen.echo_filtern = false;
 
+    // Aktualisierung: bereit zum Einspielen, lädt gerade, nur ein Hinweis.
+    let mut einst_update = einst_allgemein.clone();
+    einst_update.update = UpdateLage::Verfuegbar {
+        fassung: "0.6.0".into(),
+        hinweis: None,
+    };
+    let mut einst_update_laedt = einst_update.clone();
+    einst_update_laedt.update = UpdateLage::Arbeit {
+        schritt: UpdateSchritt::Laedt,
+        anteil: 0.42,
+    };
+    let mut einst_update_hinweis = einst_update.clone();
+    einst_update_hinweis.update = UpdateLage::Verfuegbar {
+        fassung: "0.6.0".into(),
+        hinweis: Some(tonfeder_domain::aktualisierung::hinweis(
+            tonfeder_domain::aktualisierung::Grund::KeinSchreibrecht,
+        )),
+    };
+
     let mut einst_mcp = fertig.clone();
     einst_mcp.hinweis = None;
     einst_mcp.offen = Offen::Einstellungen(crate::modell::Reiter::Daten);
@@ -266,6 +285,17 @@ pub fn szenen(plattform: Plattform, motor: Motor) -> Vec<(&'static str, Modell, 
         ("31-gespraech-teilnehmer-schmal", teilnehmer, true),
         ("32-einstellungen-mcp", einst_mcp, false),
         ("33-einstellungen-mcp-fehler-dunkel", einst_mcp_fehler, true),
+        ("34-einstellungen-update", einst_update, false),
+        (
+            "35-einstellungen-update-laedt-dunkel",
+            einst_update_laedt,
+            true,
+        ),
+        (
+            "36-einstellungen-update-hinweis",
+            einst_update_hinweis,
+            false,
+        ),
     ];
     // Die Freigabe-Karte gibt es nur unter Linux (Gruppe „input“).
     if plattform == Plattform::Linux {

@@ -514,6 +514,8 @@ pub struct Einstellungen {
     /// Token, das Clients als `Authorization: Bearer …` schicken; leer heißt:
     /// beim nächsten Start erzeugen.
     pub mcp_token: String,
+    /// Neue Fassungen im Leerlauf selbst einspielen (wie mcp-quiver).
+    pub auto_update: bool,
 }
 
 impl Default for Einstellungen {
@@ -543,6 +545,7 @@ impl Default for Einstellungen {
             thema: "system".into(),
             mcp_an: true,
             mcp_token: String::new(),
+            auto_update: true,
         }
     }
 }

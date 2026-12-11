@@ -151,6 +151,18 @@ All packages: **[Releases](https://github.com/patimweb-labs/tonfeder/releases/la
   bound to `tonfeder --toggle`. To insert into other apps, the host needs
   `ydotool` (Wayland) or `xdotool` (X11).
 
+### Updates
+
+Tonfeder updates itself (Settings › General › Updates): it checks GitHub every
+six hours, downloads the package for this installation, verifies it against
+`SHA256SUMS`, tests the new version (`--selbsttest`), swaps it in and restarts
+— automatically only while nothing is being recorded. If the new version does
+not start, the next start brings back the old one. Self-updating works for the
+macOS app, the per-user MSI, the portable ZIP and the AppImage. The Setup
+(all users), `.deb` and Flatpak are updated by their installer or package
+manager; Tonfeder only shows that a new version exists. Settings, history,
+conversations and models are never touched.
+
 ## Data and privacy
 
 - Speech recognition runs **only locally**. Audio and text never leave the

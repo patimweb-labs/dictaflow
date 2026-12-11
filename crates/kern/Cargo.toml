@@ -10,6 +10,7 @@ description = "Tonfeder: Geräte und Dateien — Aufnahme, Download, Speichern, 
 [dependencies]
 tonfeder-domain.workspace = true
 anyhow.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 cpal = "0.18"
 sonora = "0.3"

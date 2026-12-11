@@ -15,7 +15,9 @@ use tonfeder_oberflaeche::thema::{self, schrift, schrift_halbfett, schrift_mitte
 
 use crate::aktion::Aktion;
 use crate::ansicht::{kopf, wahl};
-use crate::modell::{FreigabeStand, McpStatus, Modell, Offen, Plattform, Reiter};
+use crate::modell::{
+    FreigabeStand, McpStatus, Modell, Offen, Plattform, Reiter, UpdateLage, UpdateSchritt,
+};
 
 pub fn zeichnen(ctx: &egui::Context, m: &Modell, f: &Farben, reiter: Reiter, a: &mut Vec<Aktion>) {
     let modal = egui::Modal::new(egui::Id::unique("einstellungen"))
@@ -247,6 +249,7 @@ fn zeile_mit_hinweis(
 }
 
 fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    aktualisierung(ui, m, f, a);
     let k = m.modell();
     let fuss = format!("{} erkennt die Sprache selbst. Die Auswahl zeigt im Hauptfenster nur die Fehlerrate für deine Sprache.", k.titel);
     gruppe(ui, f, None, Some(&fuss), |ui| {
@@ -357,6 +360,92 @@ fn allgemein(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
         );
     });
     let _ = Thema::ALLE;
+}
+
+/// Version, Stand der Aktualisierung und die Automatik.
+fn aktualisierung(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
+    let fuss = match &m.update {
+        UpdateLage::Verfuegbar {
+            hinweis: Some(h), ..
+        } => *h,
+        UpdateLage::Fehler(t) => t.as_str(),
+        _ => "Neue Fassungen kommen geprüft von GitHub. Automatisch eingespielt wird nur, wenn Tonfeder gerade nichts aufnimmt; Einstellungen, Verlauf und Modelle bleiben.",
+    };
+    gruppe(ui, f, Some("Aktualisierung"), Some(fuss), |ui| {
+        zeile(ui, f, false, &format!("Tonfeder {}", m.version), |ui| {
+            let frei = !m.beschaeftigt();
+            match &m.update {
+                UpdateLage::Unbekannt | UpdateLage::Aktuell | UpdateLage::Fehler(_) => {
+                    if knopf(ui, f, Knopfart::GeistKlein, None, "Jetzt prüfen", true).clicked() {
+                        a.push(Aktion::UpdateSuchen);
+                    }
+                    if m.update == UpdateLage::Aktuell {
+                        ui.label(
+                            egui::RichText::new("Aktuell")
+                                .font(schrift(12.5))
+                                .color(f.text_faint),
+                        );
+                    }
+                }
+                UpdateLage::Sucht => {
+                    ui.label(
+                        egui::RichText::new("Sucht …")
+                            .font(schrift(12.5))
+                            .color(f.text_faint),
+                    );
+                }
+                UpdateLage::Verfuegbar { fassung, hinweis } => {
+                    if hinweis.is_none()
+                        && knopf(
+                            ui,
+                            f,
+                            Knopfart::Haupt,
+                            None,
+                            &format!("Auf {fassung} aktualisieren"),
+                            frei,
+                        )
+                        .clicked()
+                    {
+                        a.push(Aktion::UpdateEinspielen);
+                    }
+                    if hinweis.is_some() {
+                        abzeichen(
+                            ui,
+                            &format!("{fassung} verfügbar"),
+                            f.akzent_normal,
+                            f.akzent_sanft,
+                        );
+                    }
+                }
+                UpdateLage::Arbeit { schritt, anteil } => {
+                    let text = match schritt {
+                        UpdateSchritt::Laedt => format!("Lädt … {} %", (anteil * 100.0) as u32),
+                        UpdateSchritt::Prueft => "Prüft …".to_string(),
+                    };
+                    ui.label(
+                        egui::RichText::new(text)
+                            .font(schrift(12.5))
+                            .color(f.text_muted),
+                    );
+                    ui.add_space(10.0);
+                    fortschritt(ui, f, *anteil, 120.0, 4.0);
+                }
+                UpdateLage::Neustart { fassung } => {
+                    ui.label(
+                        egui::RichText::new(format!("Startet {fassung} …"))
+                            .font(schrift(12.5))
+                            .color(f.text_muted),
+                    );
+                }
+            }
+        });
+        zeile(ui, f, true, "Automatisch aktualisieren", |ui| {
+            let mut an = m.einstellungen.auto_update;
+            if schalter(ui, f, &mut an, true, "Automatisch aktualisieren").changed() {
+                a.push(Aktion::UpdateAuto(an));
+            }
+        });
+    });
 }
 
 fn push_to_talk(ui: &mut Ui, m: &Modell, f: &Farben, a: &mut Vec<Aktion>) {
