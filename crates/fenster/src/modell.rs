@@ -132,6 +132,35 @@ pub enum McpStatus {
     Fehler(String),
 }
 
+/// Stand des Selbst-Aktualisierens (nach dem Muster von mcp-quiver).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum UpdateLage {
+    /// Noch nicht gefragt.
+    #[default]
+    Unbekannt,
+    /// Fragt gerade bei GitHub nach.
+    Sucht,
+    /// Nichts Neueres.
+    Aktuell,
+    /// Eine neuere Fassung. `hinweis`: warum es keinen Knopf gibt.
+    Verfuegbar {
+        fassung: String,
+        hinweis: Option<&'static str>,
+    },
+    /// Lädt, prüft oder tauscht.
+    Arbeit { schritt: UpdateSchritt, anteil: f32 },
+    /// Getauscht; Tonfeder startet gleich neu.
+    Neustart { fassung: String },
+    /// Fragen oder Einspielen gescheitert.
+    Fehler(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpdateSchritt {
+    Laedt,
+    Prueft,
+}
+
 /// Welches Popover oder welcher Dialog offen ist — immer höchstens eines.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Offen {
@@ -290,6 +319,10 @@ pub struct Modell {
     pub systemton_hinweis: Option<String>,
     /// Stand des lokalen MCP-Servers.
     pub mcp: McpStatus,
+    /// Die laufende Fassung.
+    pub version: &'static str,
+    /// Stand des Selbst-Aktualisierens.
+    pub update: UpdateLage,
 }
 
 impl Modell {
@@ -344,6 +377,8 @@ impl Modell {
             gespraech_mikrofon_ich: true,
             systemton_hinweis: tonfeder_kern::system::systemton_hinweis().map(str::to_string),
             mcp: McpStatus::default(),
+            version: env!("CARGO_PKG_VERSION"),
+            update: UpdateLage::default(),
         }
     }
 

@@ -152,6 +152,19 @@ Alle Pakete: **[Releases](https://github.com/patimweb-labs/tonfeder/releases/lat
   Tastenkürzel auf `tonfeder --toggle`. Zum Einfügen in andere Apps braucht der
   Host `ydotool` (Wayland) bzw. `xdotool` (X11).
 
+### Aktualisierung
+
+Tonfeder aktualisiert sich selbst (Einstellungen › Allgemein › Aktualisierung):
+alle sechs Stunden fragt es bei GitHub, lädt das Paket für diese Installation,
+prüft es gegen `SHA256SUMS`, testet die neue Fassung (`--selbsttest`), tauscht
+sie ein und startet neu — automatisch nur, wenn gerade nichts aufgenommen wird.
+Startet die neue Fassung nicht, holt der nächste Start die alte zurück. Selbst
+tauschen können die macOS-App, das MSI je Benutzer, das portable ZIP und das
+AppImage. Setup (für alle Benutzer), `.deb` und Flatpak aktualisiert ihr
+Installationsprogramm bzw. die Paketverwaltung; Tonfeder zeigt dann nur, dass es
+eine neue Fassung gibt. Einstellungen, Verlauf, Gespräche und Modelle bleiben
+unberührt.
+
 ## Daten und Datenschutz
 
 - Die Spracherkennung läuft **ausschließlich lokal**. Audio und Text verlassen

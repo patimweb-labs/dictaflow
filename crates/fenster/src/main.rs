@@ -8,6 +8,7 @@
 
 use tonfeder_fenster::logik::App;
 use tonfeder_fenster::modell::Plattform;
+use tonfeder_kern::aktualisierung;
 use tonfeder_oberflaeche::egui;
 
 struct Fenster(App);
@@ -31,6 +32,15 @@ impl eframe::App for Fenster {
 }
 
 fn main() -> eframe::Result {
+    // Der Selbsttest vor allem anderen: kein Protokoll, kein Fenster. Er ist
+    // die Frage „startet diese Fassung überhaupt?“ — vor jedem Tausch gestellt.
+    if std::env::args().any(|a| a == "--selbsttest") {
+        println!(
+            "Tonfeder {} – Selbsttest in Ordnung",
+            env!("CARGO_PKG_VERSION")
+        );
+        return Ok(());
+    }
     // Ein Absturz (Panik) im Hauptthread beendet die App ohne Absturzbericht;
     // aus dem Finder/Startmenü gestartet geht stderr verloren. Deshalb Ort und
     // Meldung ins Protokoll — nie Audio oder Text, nur was der Code meldet.
@@ -59,10 +69,28 @@ fn main() -> eframe::Result {
         eprintln!("Tonfeder läuft nicht.");
         std::process::exit(1);
     }
+    // Nach einem Update: die alte Fassung beendet sich gerade.
+    if args.iter().any(|a| a == aktualisierung::NACH_UPDATE) {
+        aktualisierung::auf_alte_warten();
+    }
     // Läuft schon eine? Dann nur nach vorn holen.
     if tonfeder_kern::einzeln::senden("zeigen") {
         return Ok(());
     }
+    // Die neue Fassung hat ihren Start nicht bewiesen: zurück auf die alte.
+    let daten = tonfeder_kern::pfade::daten();
+    if aktualisierung::marke_da(&daten) {
+        if let Some(alt) = aktualisierung::rueckfall(&daten, &aktualisierung::Aufstellung::dieses())
+        {
+            let _ = std::process::Command::new(alt)
+                .arg(aktualisierung::NACH_UPDATE)
+                .spawn();
+            return Ok(());
+        }
+    }
+    // Nach einem Update aus der Leiste heraus: wieder nur das Symbol.
+    let versteckt = args.iter().any(|a| a == aktualisierung::VERSTECKT)
+        && tonfeder_kern::system::fenster_versteckbar();
     let plattform = if cfg!(target_os = "macos") {
         Plattform::Mac
     } else if cfg!(target_os = "windows") {
@@ -87,7 +115,8 @@ fn main() -> eframe::Result {
         .with_app_id("com.patimweb.Tonfeder")
         .with_inner_size([1080.0, 700.0])
         .with_min_inner_size([960.0, 620.0])
-        .with_drag_and_drop(true);
+        .with_drag_and_drop(true)
+        .with_visible(!versteckt);
     if let Some(s) = symbol {
         viewport = viewport.with_icon(s);
     }

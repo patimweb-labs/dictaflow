@@ -91,6 +91,12 @@ pub enum Aktion {
     McpTokenKopieren,
     /// Neues Token erzeugen (alte Einträge in Clients gelten nicht mehr).
     McpTokenNeu,
+    /// Jetzt bei GitHub nach einer neuen Fassung fragen.
+    UpdateSuchen,
+    /// Die neue Fassung laden, prüfen, tauschen und neu starten.
+    UpdateEinspielen,
+    /// Neue Fassungen im Leerlauf selbst einspielen.
+    UpdateAuto(bool),
     Fenster(FensterBefehl),
 }
 

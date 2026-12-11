@@ -7,6 +7,7 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use tonfeder_domain::aktualisierung::{self as rechnung, Angebot, AutoSchritt};
 use tonfeder_domain::gespraech::{self, Abschnitt, Gespraech};
 use tonfeder_domain::katalog::{self, Modell as KModell};
 use tonfeder_domain::pausen;
@@ -15,6 +16,7 @@ use tonfeder_domain::text;
 use tonfeder_domain::verlauf::{Eintrag, APPLE_EPOCHE};
 use tonfeder_erkennung::Stimmerkennung;
 use tonfeder_erkennung::{Erkenner, MOTOR};
+use tonfeder_kern::aktualisierung;
 use tonfeder_kern::aufnahme::{Aufnahme, Unterbrechung, TARGET_RATE};
 use tonfeder_kern::laden::{self, Abbruch};
 use tonfeder_kern::mitschnitt::{Mitschnitt, Segment, Spur};
@@ -26,7 +28,7 @@ use tonfeder_oberflaeche::thema::{self, Thema};
 use crate::aktion::{Aktion, FensterBefehl};
 use crate::modell::{
     Bereich, FreigabeStand, GespraechLauf, GespraechZustand, McpStatus, Modell, MotorStatus, Offen,
-    OffenerAbschnitt, Plattform, Problem, ProblemAktion, Statistik,
+    OffenerAbschnitt, Plattform, Problem, ProblemAktion, Statistik, UpdateLage, UpdateSchritt,
 };
 
 /// Unter so vielen Proben (0,3 s) ist eine Aufnahme ein Versehen.
@@ -82,7 +84,24 @@ pub enum Nachricht {
         ende_ms: u64,
         ergebnis: Result<String, String>,
     },
+    /// Vom Selbst-Aktualisieren, mit der Nummer seines Laufs.
+    Update {
+        lauf: u64,
+        meldung: UpdateMeldung,
+    },
 }
+
+pub enum UpdateMeldung {
+    Angebot(Result<Angebot, String>),
+    Anteil(f32),
+    Prueft,
+    Eingespielt(Result<aktualisierung::Ergebnis, String>),
+}
+
+/// Erste Prüfung nach dem Start, Bestätigung der neuen Fassung, Takt der Automatik.
+const UPDATE_ERSTE: Duration = Duration::from_secs(30);
+const UPDATE_BESTAETIGEN: Duration = Duration::from_secs(10);
+const UPDATE_AUTO_TAKT: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 struct Live {
@@ -151,6 +170,16 @@ pub struct App {
     letzte_gespraech_sicherung: Instant,
     /// Der lokale MCP-Server, solange er läuft.
     mcp: Option<tonfeder_kern::mcp::McpServer>,
+    /// Selbst-Aktualisieren: Nummer des Laufs (veraltete Meldungen fallen weg),
+    /// letztes Angebot, nächste Prüfung, nächster Blick der Automatik.
+    update_lauf: u64,
+    update_angebot: Option<Angebot>,
+    update_naechste: Instant,
+    update_auto: Instant,
+    update_bestaetigt: bool,
+    /// Das Fenster ist versteckt (Symbol in der Leiste): nach einem Update
+    /// startet die neue Fassung ebenso.
+    versteckt: bool,
     /// Linux: Antwort der Passwortabfrage (pkexec läuft nebenher).
     freigabe_rx: Option<Receiver<Result<(), String>>>,
 }
@@ -242,10 +271,26 @@ impl App {
             gespraech_tx: None,
             letzte_gespraech_sicherung: Instant::now(),
             mcp: None,
+            update_lauf: 0,
+            update_angebot: None,
+            update_naechste: Instant::now() + UPDATE_ERSTE,
+            update_auto: Instant::now() + UPDATE_ERSTE,
+            update_bestaetigt: false,
+            versteckt: false,
             freigabe_rx: None,
         };
         app.leiste = system::Leiste::neu(app.wecker());
         app.m.leiste = app.leiste.is_some();
+        // Nach einem Update aus der Leiste heraus startet Tonfeder versteckt
+        // (main.rs); ohne Symbol in der Leiste muss das Fenster doch kommen.
+        if std::env::args().any(|a| a == aktualisierung::VERSTECKT) {
+            if app.leiste.is_some() && system::fenster_versteckbar() {
+                app.versteckt = true;
+                system::im_dock(false);
+            } else {
+                app.fenster_zeigen(ctx);
+            }
+        }
         app.m.beim_anmelden = system::beim_anmelden();
         app.geraete_lesen();
         app.installiert_lesen();
@@ -754,10 +799,231 @@ impl App {
         }
     }
 
+    // MARK: Selbst aktualisieren
+
+    /// Prüfen nach Plan, die neue Fassung bestätigen, die Automatik anstoßen.
+    fn update_takt(&mut self, ctx: &egui::Context) {
+        if std::env::var_os("TONFEDER_UPDATE").is_some_and(|w| w == "aus") {
+            return;
+        }
+        let jetzt = Instant::now();
+        if !self.update_bestaetigt && self.start.elapsed() >= UPDATE_BESTAETIGEN {
+            self.update_bestaetigt = true;
+            aktualisierung::bestaetigen(&pfade::daten(), &aktualisierung::Aufstellung::dieses());
+        }
+        if jetzt >= self.update_naechste {
+            let streuung = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos() as u64 % 1800);
+            self.update_naechste =
+                jetzt + Duration::from_secs(rechnung::ABSTAND_H * 3600 + streuung);
+            self.update_suchen();
+        }
+        if jetzt >= self.update_auto {
+            self.update_auto = jetzt + UPDATE_AUTO_TAKT;
+            self.update_automatik();
+        }
+        let bis = self.update_naechste.min(self.update_auto);
+        ctx.request_repaint_after(bis.saturating_duration_since(jetzt));
+    }
+
+    fn update_arbeitet(&self) -> bool {
+        matches!(
+            self.m.update,
+            UpdateLage::Sucht | UpdateLage::Arbeit { .. } | UpdateLage::Neustart { .. }
+        )
+    }
+
+    /// Nichts in Arbeit, was ein Neustart unterbräche.
+    fn muessig(&self) -> bool {
+        !self.m.beschaeftigt()
+            && self.aufnahme.is_none()
+            && self.mitschnitt.is_none()
+            && self.m.laedt.is_none()
+            && !matches!(self.m.gespraech, GespraechZustand::Laeuft(_))
+    }
+
+    fn update_suchen(&mut self) {
+        if self.update_arbeitet() {
+            return;
+        }
+        self.update_lauf += 1;
+        let lauf = self.update_lauf;
+        self.m.update = UpdateLage::Sucht;
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        let _ = std::thread::Builder::new()
+            .name("update-suchen".into())
+            .spawn(move || {
+                let aufstellung = aktualisierung::Aufstellung::dieses();
+                let ergebnis =
+                    aktualisierung::angebot_holen(&aktualisierung::basis(), &aufstellung)
+                        .map_err(|f| f.to_string());
+                let _ = tx.send(Nachricht::Update {
+                    lauf,
+                    meldung: UpdateMeldung::Angebot(ergebnis),
+                });
+                wecken();
+            });
+    }
+
+    fn update_automatik(&mut self) {
+        let Some(angebot @ Angebot::Bereit { fassung, .. }) = &self.update_angebot else {
+            return;
+        };
+        if self.update_arbeitet() {
+            return;
+        }
+        let versuche = aktualisierung::versuche(&pfade::daten(), *fassung);
+        let schritt = rechnung::auto_schritt(
+            angebot,
+            self.m.einstellungen.auto_update,
+            self.muessig(),
+            versuche,
+        );
+        if schritt == AutoSchritt::Einspielen {
+            protokoll!(
+                "update: spiele {fassung} automatisch ein (Versuch {})",
+                versuche + 1
+            );
+            self.update_einspielen(true);
+        }
+    }
+
+    fn update_einspielen(&mut self, automatisch: bool) {
+        let Some(Angebot::Bereit {
+            fassung,
+            paket,
+            sha256,
+        }) = self.update_angebot.clone()
+        else {
+            return;
+        };
+        if self.update_arbeitet() || !self.muessig() {
+            return;
+        }
+        let daten = pfade::daten();
+        if automatisch {
+            // Vor dem Tausch zählen: auch ein Absturz der neuen Fassung zählt.
+            if let Err(f) = aktualisierung::versuch_zaehlen(&daten, fassung) {
+                protokoll!("update: Versuch nicht gezählt: {f}");
+                return;
+            }
+        }
+        self.update_lauf += 1;
+        let lauf = self.update_lauf;
+        self.m.update = UpdateLage::Arbeit {
+            schritt: UpdateSchritt::Laedt,
+            anteil: 0.0,
+        };
+        let tx = self.tx.clone();
+        let wecken = self.wecker();
+        let _ = std::thread::Builder::new()
+            .name("update-einspielen".into())
+            .spawn(move || {
+                let melde = |meldung| {
+                    let _ = tx.send(Nachricht::Update { lauf, meldung });
+                    wecken();
+                };
+                let ordner = daten.join("Updates");
+                let mut zuletzt = -1i32;
+                let ergebnis = aktualisierung::laden(
+                    &aktualisierung::basis(),
+                    fassung,
+                    &paket,
+                    &sha256,
+                    &ordner,
+                    &mut |anteil| {
+                        let prozent = (anteil * 100.0) as i32;
+                        if prozent != zuletzt {
+                            zuletzt = prozent;
+                            melde(UpdateMeldung::Anteil(anteil));
+                        }
+                    },
+                )
+                .and_then(|datei| {
+                    melde(UpdateMeldung::Prueft);
+                    aktualisierung::einspielen(
+                        &aktualisierung::Aufstellung::dieses(),
+                        &datei,
+                        &ordner.join("arbeit"),
+                        &daten,
+                        &aktualisierung::selbsttest,
+                    )
+                })
+                .map_err(|f| f.to_string());
+                melde(UpdateMeldung::Eingespielt(ergebnis));
+            });
+    }
+
+    fn update_meldung(&mut self, meldung: UpdateMeldung) {
+        match meldung {
+            UpdateMeldung::Angebot(Ok(angebot)) => {
+                self.m.update = match &angebot {
+                    Angebot::Aktuell => UpdateLage::Aktuell,
+                    Angebot::Bereit { fassung, .. } => UpdateLage::Verfuegbar {
+                        fassung: fassung.to_string(),
+                        hinweis: None,
+                    },
+                    Angebot::Hinweis { fassung, grund } => UpdateLage::Verfuegbar {
+                        fassung: fassung.to_string(),
+                        hinweis: Some(rechnung::hinweis(*grund)),
+                    },
+                };
+                if self.update_angebot.as_ref() != Some(&angebot) {
+                    protokoll!("update: {:?}", self.m.update);
+                }
+                self.update_angebot = Some(angebot);
+                // Die Automatik sieht sofort nach, nicht erst im nächsten Takt.
+                self.update_auto = Instant::now();
+            }
+            UpdateMeldung::Angebot(Err(f)) => {
+                protokoll!("update: Prüfen gescheitert: {f}");
+                self.m.update = UpdateLage::Fehler(format!("Prüfen gescheitert: {f}"));
+            }
+            UpdateMeldung::Anteil(anteil) => {
+                self.m.update = UpdateLage::Arbeit {
+                    schritt: UpdateSchritt::Laedt,
+                    anteil,
+                };
+            }
+            UpdateMeldung::Prueft => {
+                self.m.update = UpdateLage::Arbeit {
+                    schritt: UpdateSchritt::Prueft,
+                    anteil: 1.0,
+                };
+            }
+            UpdateMeldung::Eingespielt(Err(f)) => {
+                protokoll!("update: Einspielen gescheitert: {f}");
+                self.m.update = UpdateLage::Fehler(f);
+            }
+            UpdateMeldung::Eingespielt(Ok(ergebnis)) => {
+                let fassung = match &self.update_angebot {
+                    Some(Angebot::Bereit { fassung, .. }) => fassung.to_string(),
+                    _ => String::new(),
+                };
+                self.m.update = UpdateLage::Neustart { fassung };
+                // Port und Socket frei machen, dann die neue Fassung starten.
+                self.mcp = None;
+                self.sichern();
+                if let Err(f) = aktualisierung::neu_starten(&ergebnis, self.versteckt) {
+                    protokoll!("update: Neustart gescheitert: {f}");
+                    self.m.update = UpdateLage::Fehler(f.to_string());
+                    self.mcp_anwenden();
+                }
+            }
+        }
+    }
+
     // MARK: Nachrichten
 
     fn nachricht(&mut self, n: Nachricht) {
         match n {
+            Nachricht::Update { lauf, meldung } => {
+                if lauf == self.update_lauf {
+                    self.update_meldung(meldung);
+                }
+            }
             Nachricht::Fortschritt { id, anteil, text } => {
                 if self.m.laedt == Some(id) && self.m.modell().id == id {
                     self.m.status = MotorStatus::Download { anteil, text };
@@ -1861,6 +2127,12 @@ impl App {
                 self.mcp_anwenden();
                 self.hinweis("Neues Token — in den Clients neu eintragen");
             }
+            Aktion::UpdateSuchen => self.update_suchen(),
+            Aktion::UpdateEinspielen => self.update_einspielen(false),
+            Aktion::UpdateAuto(an) => {
+                self.m.einstellungen.auto_update = an;
+                self.sichern();
+            }
             Aktion::GespraecheBehaltenTage(t) => {
                 self.m.einstellungen.gespraeche_behalten_tage = t;
                 self.sichern();
@@ -1958,6 +2230,7 @@ impl App {
         while let Ok(n) = self.rx.try_recv() {
             self.nachricht(n);
         }
+        self.update_takt(ctx);
         while let Ok(e) = self.tasten_rx.try_recv() {
             if !self.tasten_gesehen {
                 self.tasten_gesehen = true;
@@ -2022,6 +2295,7 @@ impl App {
             && ctx.input(|i| i.viewport().close_requested())
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.versteckt = true;
             if system::fenster_versteckbar() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
             } else {
@@ -2148,6 +2422,7 @@ impl App {
     }
 
     fn fenster_zeigen(&mut self, ctx: &egui::Context) {
+        self.versteckt = false;
         system::im_dock(true);
         ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);

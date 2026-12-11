@@ -2,6 +2,7 @@
 //! lässt. Keine Ein- und Ausgabe, keine Plattform: Unterschiede zwischen macOS
 //! und Linux kommen als Daten herein (`Motor`).
 
+pub mod aktualisierung;
 pub mod einstellungen;
 pub mod gespraech;
 pub mod katalog;

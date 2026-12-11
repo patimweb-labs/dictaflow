@@ -32,9 +32,13 @@ mod windows_anzeige;
 
 mod leiste;
 mod mischer;
+mod paket;
 pub use leiste::{Leiste, LeistenBefehl};
 #[cfg(target_os = "windows")]
 pub(crate) use mischer::Mischer;
+pub use paket::{
+    ausfuehrbar_machen, buendel_aus_dmg, msi_und_neustart, ohne_fenster, zip_entpacken,
+};
 
 /// Der cpal-Host für das Mikrofon (Diktat **und** Gesprächs-Mikrofonspur).
 ///
